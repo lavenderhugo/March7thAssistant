@@ -19,6 +19,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from utils import edition
 from utils.cli_entry import read_version
 from utils.pause import _atomic_write_json, _read_json
 from utils.version import Version
@@ -152,7 +153,7 @@ def sync_installed_skills() -> list:
     """
     global _last_results
     _last_results = []
-    if not getattr(sys, "frozen", False):
+    if edition.SMART_TEAM or not getattr(sys, "frozen", False):
         return []
     try:
         version = read_version()

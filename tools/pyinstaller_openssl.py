@@ -5,6 +5,8 @@ import sys
 OPENSSL_DLLS = ("libssl-3-x64.dll", "libcrypto-3-x64.dll")
 
 OPENSSL_RUNTIME_HOOKS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyi_rth_openssl_env.py")]
+if os.environ.get("M7A_BUILD_SMART_TEAM") == "1":
+    OPENSSL_RUNTIME_HOOKS.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyi_rth_smart_team.py"))
 
 
 def python_openssl_binaries() -> list[tuple[str, str]]:

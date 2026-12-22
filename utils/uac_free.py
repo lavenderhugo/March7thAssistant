@@ -17,6 +17,7 @@ import sys
 import time
 from subprocess import list2cmdline
 
+from utils import edition
 from utils.admin import current_user_sid, describe_com_error
 from utils.runs import EXIT_FAILED, STATUS_RUNNING, effective_status, load_run
 
@@ -55,7 +56,7 @@ def _same_text(a, b) -> bool:
 
 def state():
     """免 UAC 运行的状态：(STATE_*, 计划任务信息或 None)。读取失败按未开启处理。"""
-    if not IS_WINDOWS:
+    if edition.SMART_TEAM or not IS_WINDOWS:
         return STATE_OFF, None
     try:
         from utils.schedule import get_task_info
@@ -84,7 +85,7 @@ def task_sddl(user_sid: str) -> str:
 
 def enable() -> bool:
     """开启免 UAC 运行：注册（或覆盖）计划任务。需要管理员权限，由已提权的图形界面调用。"""
-    if not IS_WINDOWS:
+    if edition.SMART_TEAM or not IS_WINDOWS:
         return False
     try:
         from utils.schedule import create_on_demand_task
@@ -112,7 +113,7 @@ def enable() -> bool:
 
 def disable() -> bool:
     """关闭免 UAC 运行：删除计划任务。"""
-    if not IS_WINDOWS:
+    if edition.SMART_TEAM or not IS_WINDOWS:
         return False
     try:
         from utils.schedule import delete_task
@@ -157,6 +158,8 @@ def launch(args, run_id: str, timeout: float = START_TIMEOUT_SECONDS, poll_inter
 
     :raises LaunchError: 启动计划任务失败，或超过 timeout 秒仍没有生成运行记录。
     """
+    if edition.SMART_TEAM:
+        raise LaunchError("SmartTeam 独立版不使用免 UAC 计划任务")
     from utils.schedule import get_task_info, run_task
     try:
         run_task(TASK_NAME, list2cmdline(list(args)))

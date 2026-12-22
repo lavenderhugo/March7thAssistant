@@ -9,6 +9,7 @@ import os
 import sys
 from datetime import datetime
 
+from utils import edition
 from utils import paths
 from utils.pause import _atomic_write_json, _read_json
 from utils.runs import is_process_alive, process_create_time
@@ -22,7 +23,7 @@ def registry_path() -> str:
         base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, "March7thAssistant", "installs.json")
+    return os.path.join(base, edition.app_id(), "installs.json")
 
 
 def _same_path(a, b) -> bool:

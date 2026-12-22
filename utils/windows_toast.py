@@ -10,8 +10,10 @@ from uuid import UUID, uuid4
 from xml.etree import ElementTree as ET
 
 
-APP_ID = "March7thAssistant"
-APP_NAME = "三月七小助手"
+from utils import edition
+
+APP_ID = edition.app_id()
+APP_NAME = "三月七小助手 SmartTeam" if edition.SMART_TEAM else "三月七小助手"
 # 保留原通知等待横幅消失的间隔，避免后续游戏点击落到通知上；期间接收 Failed 回执。
 BANNER_SECONDS = 7.0
 _REGISTRATION_LOCK = threading.Lock()

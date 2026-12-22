@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CaptionLabel, ExpandSettingCard, SearchLineEdit, StrongBodyLabel, TitleLabel, qconfig
 
 from app.common.scroll_area import PageScrollArea
+from app.content.visibility import page_visible
 from app.content import PAGES, PageHost, build_page
 from app.content.base import card_for
 from app.content.visibility import setting_visible
@@ -203,7 +204,7 @@ class SettingInterface(QWidget):
         self.stack = QStackedWidget(self)
         # 只建当前分类和「外观」（主题、语言卡片在启动阶段就要用），其余分类等到
         # 用户点开时再建；十个分类全建约 0.65 秒。
-        specs = {page.id: page for page in PAGES if page.kind == "setting"}
+        specs = {page.id: page for page in PAGES if page.kind == "setting" and page_visible(page.id)}
         self.pages = LazyPageMap(specs, self._create_page)
         for page_id, page in specs.items():
             self.categoryList.addCategory(page_id, page.icon, tr(page.name))

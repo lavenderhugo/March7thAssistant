@@ -1,4 +1,5 @@
 """Application icon for the current theme."""
+from utils import edition
 
 
 def application_icon_path(evernight=False):
@@ -9,7 +10,8 @@ def application_icon_path(evernight=False):
 
 
 def application_name(evernight):
-    return 'Evernight Assistant' if evernight else 'March7th Assistant'
+    name = 'Evernight Assistant' if evernight else 'March7th Assistant'
+    return name + ' SmartTeam' if edition.SMART_TEAM else name
 
 
 def sponsor_image_path(evernight, dark):

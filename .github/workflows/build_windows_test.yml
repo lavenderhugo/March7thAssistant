@@ -1,0 +1,196 @@
+name: Build Windows Test Package
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    name: Build & Smoke-Test Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      M7A_BUILD_SMART_TEAM: "1"
+      PYTHONHASHSEED: 0
+      SOURCE_DATE_EPOCH: 315532800
+      MARCH7TH_LOG_LEVEL: DEBUG
+      MARCH7TH_BROWSER_DOWNLOAD_USE_MIRROR: false
+      PYTHONIOENCODING: utf-8
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: "false"
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          version: "0.13.0"
+          python-version: "3.14.8"
+          enable-cache: true
+          cache-python: true
+          prune-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked --group build
+
+      - name: Compile translation catalogs
+        run: uv run --no-sync python -m tools.i18n compile
+
+      - name: Test SmartTeam and challenge dialogs on Windows
+        run: >-
+          uv run --no-sync python -m pytest -q
+          tests/test_app/test_team_builder_ui.py
+          tests/test_app/test_challenge_config_dialog.py
+          tests/test_app/test_smart_team_isolation_ui.py
+
+      - name: Prepare OCR resources
+        run: uv run --no-sync python build.py --task ocr
+
+      - name: Generate program
+        run: |
+          $p1 = Start-Process -FilePath "uv" -ArgumentList 'run --no-sync pyinstaller --distpath ".\dist" ".\March7th Assistant.spec" -y' -PassThru -NoNewWindow
+          $p2 = Start-Process -FilePath "uv" -ArgumentList 'run --no-sync pyinstaller --distpath ".\dist" ".\March7th Launcher.spec" -y' -PassThru -NoNewWindow
+          $p3 = Start-Process -FilePath "uv" -ArgumentList 'run --no-sync pyinstaller --distpath ".\dist\March7thAssistant" ".\March7th Updater.spec" -y' -PassThru -NoNewWindow
+          $p1.WaitForExit(); $p2.WaitForExit(); $p3.WaitForExit()
+          if ($p1.ExitCode -ne 0 -or $p2.ExitCode -ne 0 -or $p3.ExitCode -ne 0) {
+            Write-Host "Exit codes: Assistant=$($p1.ExitCode) Launcher=$($p2.ExitCode) Updater=$($p3.ExitCode)"
+            exit 1
+          }
+
+      - name: Move assets to dist directory
+        run: |
+          Copy-Item -Path ".\dist\March7th Assistant\*" -Destination ".\dist\March7thAssistant\" -Recurse -Force
+          Copy-Item -Path ".\dist\March7th Launcher\*" -Destination ".\dist\March7thAssistant\" -Recurse -Force
+          Copy-Item -Path ".\assets\" -Destination ".\dist\March7thAssistant\assets\" -Recurse -Force
+          Copy-Item -Path ".\README.md" -Destination ".\dist\March7thAssistant\" -Force
+          Copy-Item -Path ".\assets\agent\AGENTS.md" -Destination ".\dist\March7thAssistant\" -Force
+
+      - name: Build and stage ADB device service
+        shell: pwsh
+        run: ./.github/scripts/stage-adb-service.ps1 -PackageRoot ./dist/March7thAssistant
+
+      - name: Stage verified Windows runtime dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $manifest = Join-Path $env:RUNNER_TEMP 'windows-release-dependencies.json'
+          uv run --no-sync python .github/scripts/windows_release_dependencies.py resolve $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync python .github/scripts/windows_release_dependencies.py stage $manifest
+
+      - name: Include integrated browser and third-party tools
+        run: |
+          uv run --no-sync python build.py --task browser
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item .\3rdparty .\dist\March7thAssistant\3rdparty -Recurse -Force
+
+      - name: Smoke-test built m7a.exe
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:RUNNER_TEMP 'check_m7a.py'
+          @'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          from tempfile import TemporaryDirectory
+          from ruamel.yaml import YAML
+
+          root = Path("dist/March7thAssistant").resolve()
+          exe = root / "m7a.exe"
+          assets = root / "assets"
+          names = json.loads((assets / "config/character_names.json").read_text(encoding="utf-8"))
+          specs = json.loads((assets / "config/team_builder_catalog.json").read_text(encoding="utf-8"))
+          groups = {key: spec["exclusivity_group"] for base, spec in specs.items()
+                    for key in (base, *spec["aliases"])}
+          assert groups.keys() == names.keys()
+          assert all((assets / "images/share/character" / f"{key}.png").is_file() for key in names)
+          for program in ("March7th Assistant.exe", "March7th Launcher.exe", "March7th Updater.exe", "m7a.exe"):
+              assert (root / program).is_file(), program
+          assert (assets / "binary/m7a-device-service.jar").is_file()
+          runtime = root / "3rdparty"
+          for path in ("Auto_Simulated_Universe/diver.exe", "Auto_Simulated_Universe/simul.exe",
+                       "Fhoe-Rail/Fhoe-Rail.exe", "Genshin_StarRail_fps_unlocker/unlocker.exe"):
+              assert (runtime / path).stat().st_size > 0, path
+          browser = runtime / "WebBrowser"
+          assert any((p.parent / "chrome.dll").is_file() and
+                     (browser / "chromedriver" / p.parent.relative_to(browser / "chrome") / "chromedriver.exe").is_file()
+                     for p in browser.glob("chrome/*/*/chrome.exe"))
+
+          def run(*args):
+              print("===", exe.name, *args, flush=True)
+              result = subprocess.run([exe, *args], cwd=work, capture_output=True, encoding="utf-8",
+                                      timeout=60, env={**os.environ, "M7A_DATA_DIR": str(work / "data")})
+              print(result.stdout, result.stderr, flush=True)
+              result.check_returncode()
+              return result.stdout
+
+          def check(prefix, count, *args):
+              text = run("--team-recommend", *args)
+              data = YAML(typ="safe").load(text)
+              assert set(data) == {f"{prefix}_team{i+1}" for i in range(count)}, data
+              seen = set()
+              for team in data.values():
+                  assert isinstance(team, list) and len(team) == 4, team
+                  assert sum(tech == -1 for _, tech in team) <= 1, team
+                  for name, tech in team:
+                      assert type(tech) is int and tech in (-1, 0, 1, 2), team
+                      assert groups[name] not in seen, name
+                      seen.add(groups[name])
+              print("YAML/constraints passed", prefix, count, flush=True)
+              return text
+
+          with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+              work = Path(tmp)
+              assert run("--version").strip() == (assets / "config/version.txt").read_text(encoding="utf-8").strip()
+              listing = run("--list")
+              assert "daily" in listing and "app_update" not in listing
+              status = json.loads(run("--status", "--data-dir", str(work / "mainline")))
+              assert Path(status["data_dir"]) == root / "userdata-smartteam"
+              assert status["uac_free"] == "off" and status["elevation"] != "task"
+              assert not (work / "mainline").exists() and not (work / "data").exists()
+              check("forgottenhall", 2, "--team-demo")
+              check("purefiction", 3, "--team-demo", "--team-mode", "PF", "--team-nodes", "3",
+                    "--team-weaknesses", "Ice,Fire", "Wind", "Quantum")
+              check("apocalyptic", 2, "--team-demo", "--team-mode", "AS", "--team-nodes", "2")
+              rows = [dict(name=name, level=80, eidolon=0) for name in "流萤 忘归人 阮·梅 灵砂 乱破 椒丘 杰帕德".split()]
+              rows.append(dict(name="星", path="同谐", is_trailblazer=True, level=80, eidolon=6))
+              fixture = work / "中文 卡池" / "characters.json"
+              fixture.parent.mkdir()
+              fixture.write_text(json.dumps(dict(schema_version=1, characters=rows), ensure_ascii=False), encoding="utf-8")
+              text = check("forgottenhall", 2, "--team-roster", str(fixture.relative_to(work)))
+              assert "StelleImaginary" in text and "阮·梅" in text
+              assert Path(status["install_registry"]).parent.name == "March7thAssistantSmartTeam"
+              rejected = subprocess.run([exe, "app_update"], cwd=work, capture_output=True, timeout=15)
+              assert rejected.returncode == 2 and b"SmartTeam" in rejected.stderr, rejected
+              for program, args in (("March7th Launcher.exe", ["--autostart", "--list"]),
+                                    ("March7th Assistant.exe", ["app_update"]),
+                                    ("March7th Updater.exe", ["--help"])):
+                  result = subprocess.run([root / program, *args], cwd=work, capture_output=True, timeout=30)
+                  assert result.returncode == 2, (program, result)
+                  print(program, "rejected restricted entry", flush=True)
+              print("SmartTeam data, registry, UAC and update isolation passed")
+              print("Chinese roster passed")
+          '@ | Set-Content -LiteralPath $script -Encoding utf8NoBOM
+          uv run --no-sync python -X utf8 $script
+
+      - name: Create test zip archive
+        run: |
+          .\assets\binary\7za.exe a -tzip .\dist\March7thAssistant_test.zip .\dist\March7thAssistant\ "-x!March7thAssistant\userdata-smartteam"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: march7th-windows-test
+          path: ./dist/March7thAssistant_test.zip
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true

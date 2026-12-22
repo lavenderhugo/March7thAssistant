@@ -1,0 +1,161 @@
+from dataclasses import dataclass, field
+import logging
+from pathlib import Path
+import re
+
+from .catalog import INPUT_ERRORS, SKINS, load_catalog, read_json
+from .models import PATHS_ZH, RosterEntry
+
+PREFIX = {"MOC": "forgottenhall", "PF": "purefiction", "AS": "apocalyptic"}
+
+
+def _entry(row, catalog, gender):
+    name = row.get("name", "")
+    path = row.get("path", "")
+    hero = row.get("is_trailblazer", False)
+    if type(hero) is not bool or not isinstance(name, str) or not isinstance(path, str):
+        raise ValueError("角色标识格式错误")
+    avatar = catalog.identify(name, path, hero, gender)
+    spec = catalog.specs.get(SKINS.get(avatar, avatar))
+    if not spec or (path and PATHS_ZH.get(path) != spec.path):
+        raise ValueError("未知角色或命途不匹配")
+    level, eidolon = row["level"], row.get("eidolon", 0)
+    if type(level) is not int or not 1 <= level <= 80 or type(eidolon) is not int or not 0 <= eidolon <= 6:
+        raise ValueError("等级或星魂无效")
+    maximum = row.get("max_level", 80)
+    skills = row.get("skills", [])
+    if type(maximum) is not int or not level <= maximum <= 80 or not isinstance(skills, list):
+        raise ValueError("等级上限或行迹格式无效")
+    ratios = []
+    for skill in skills:
+        cap = skill.get("max_level")
+        if cap is None:
+            cap = 6 if skill.get("type") == "普攻" else 10
+        value = skill["level"]
+        if type(cap) is not int or type(value) is not int or not 1 <= value <= 20 or not 1 <= cap <= 20:
+            raise ValueError("行迹等级无效")
+        ratios.append(min(1, value / cap))
+    cone = row.get("light_cone")
+    if cone is not None and not isinstance(cone, dict):
+        raise ValueError("光锥格式错误")
+    return RosterEntry(spec, level, sum(ratios) / len(ratios) if ratios else .8,
+                       eidolon, 1 if cone else .8, avatar)
+
+
+@dataclass
+class RosterReport:
+    entries: list[RosterEntry] = field(default_factory=list)
+    exported_at: str = ""
+    complete: bool = False
+    failed: list = field(default_factory=list)
+    warning_count: int = 0
+    skipped_count: int = 0
+    account_claim: str = ""
+    account_uid_masked: str = ""
+    has_newer_partial: bool = False
+    error: str = ""
+
+
+def roster_ownership(report, uid, *, game_path=""):
+    from module.accounts.layers import claim_matches, parse_shared_state_claim
+
+    if not uid or not parse_shared_state_claim(report.account_claim):
+        return "unknown"
+    try:
+        return "matched" if claim_matches(report.account_claim, uid, game_path=game_path) else "mismatch"
+    except Exception:
+        return "unknown"
+
+
+def load_roster_report(path, catalog=None, *, gender=None, partial_path=None):
+    report = RosterReport()
+    catalog = catalog or load_catalog()
+    if not catalog:
+        report.error = "角色资料加载失败，请检查安装文件。"
+        return report
+    try:
+        path = Path(path)
+        if not path.is_file():
+            report.error = "未找到角色导出，请先导出角色。"
+            return report
+        if path.stat().st_size > 8_388_608:
+            report.error = "角色文件超过 8 MiB，请重新导出。"
+            return report
+        data = read_json(path)
+        if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+                or data["schema_version"] != 1 or not isinstance(data.get("characters"), list)):
+            report.error = "不支持的角色导出格式，请重新导出。"
+            return report
+        partial = Path(partial_path) if partial_path is not None else path.with_suffix(".partial.json")
+        report.has_newer_partial = partial.is_file() and partial.stat().st_mtime_ns > path.stat().st_mtime_ns
+    except INPUT_ERRORS:
+        report.error = "角色文件已损坏或无法读取，请重新导出。"
+        return report
+    stamp = data.get("exported_at")
+    if isinstance(stamp, str):
+        report.exported_at = stamp[:40]
+    report.complete = data.get("complete") is True
+    failed = data.get("failed", [])
+    if isinstance(failed, list):
+        report.failed = failed
+    else:
+        report.complete = False
+    claim, masked = data.get("account_claim"), data.get("account_uid_masked")
+    if isinstance(claim, str) and re.fullmatch(r"[0-9a-f]{16}:(cn|global):[0-9a-f]{32}", claim):
+        report.account_claim = claim
+    if isinstance(masked, str) and re.fullmatch(r"[0-9]•••(?:[0-9]{3})?", masked):
+        report.account_uid_masked = masked
+    if data.get("complete") is False:
+        logging.warning("导出未完成，仅使用已读取角色")
+    entries = {}
+    for index, row in enumerate(data["characters"], 1):
+        if isinstance(row, dict) and row.get("warnings"):
+            report.warning_count += 1
+        try:
+            entry = _entry(row, catalog, gender)
+            if entry.id in entries:
+                report.skipped_count += 1
+            entries.setdefault(entry.id, entry)
+        except INPUT_ERRORS as error:
+            report.skipped_count += 1
+            logging.warning("跳过第 %d 条角色记录：%s", index, error)
+    report.entries = list(entries.values())
+    return report
+
+
+def load_roster(path, catalog=None, *, gender=None):
+    report = load_roster_report(path, catalog, gender=gender)
+    if report.error:
+        logging.warning("无法读取角色导出：%s", report.error)
+    return report.entries
+
+
+def challenge_config(result, mode, catalog=None):
+    catalog = catalog or load_catalog()
+    if not catalog:
+        return {}
+    try:
+        if len(result.teams) not in (2, 3):
+            raise ValueError("需要两队或三队")
+        config, used = {}, set()
+        for index, team in enumerate(result.teams, 1):
+            if not 1 <= len(team.members) <= 4:
+                raise ValueError("队伍人数无效")
+            members = []
+            starter = False
+            for entry in team.members:
+                key = entry.avatar_id or entry.id
+                spec = catalog.specs[entry.id]
+                if SKINS.get(key, key) != spec.id or spec.exclusivity_group in used:
+                    raise ValueError("角色重复、形态冲突或头像错误")
+                used.add(spec.exclusivity_group)
+                count = spec.default_technique_count
+                if count == -1:
+                    count = 0 if starter else -1
+                    starter = True
+                members.append([key, count])
+            config[f"{PREFIX[mode]}_team{index}"] = members
+        return config
+    except INPUT_ERRORS as error:
+        logging.warning("无法生成挑战队伍：%s", error)
+        return {}

@@ -709,6 +709,9 @@ def check_for_update(
     Raises:
         VersionCheckError: 检测失败。mirrorchyan_fallback=False 时 Mirror酱 错误会直接抛出。
     """
+    from utils import edition
+    if edition.SMART_TEAM:
+        return None
     need_asset = supports_in_app_update() if require_asset is None else bool(require_asset)
     current_version = get_local_version()
     request_proxies = get_update_download_requests_proxies()

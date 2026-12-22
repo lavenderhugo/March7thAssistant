@@ -15,6 +15,7 @@ import sys
 import time
 from typing import Literal
 
+from utils import edition
 from module.config import cfg
 from module.localization import tr
 from module.logger import log
@@ -135,9 +136,9 @@ def _is_adb_executable(path: Path) -> bool:
 
 def managed_adb_directory() -> Path:
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "March7thAssistant" / "PlatformTools"
+        return Path.home() / "Library" / "Application Support" / edition.app_id() / "PlatformTools"
     base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
-    return Path(base) / "March7thAssistant" / "PlatformTools"
+    return Path(base) / edition.app_id() / "PlatformTools"
 
 
 def find_managed_adb() -> Path | None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import platform
 import sys
 
+from utils import edition
 from utils import paths
 
 
@@ -58,6 +59,8 @@ def is_macos_bundle_update_supported(
 
 def supports_in_app_update(platform_name: str | None = None) -> bool:
     """Windows 与 Apple Silicon macOS 15+ 打包版（.app）支持应用内自动下载并更新。"""
+    if edition.SMART_TEAM:
+        return False
     plat = sys.platform if platform_name is None else platform_name
     if plat == "win32":
         return True

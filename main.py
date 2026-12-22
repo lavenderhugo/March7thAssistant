@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager, nullcontext
 from utils.paths import init_process_paths
 # 将当前工作目录设置为程序所在的目录，确保无论从哪里执行，其工作目录都正确设置为程序本身的位置，避免路径错误。
+CALLER_DIR = os.getcwd()
 init_process_paths(__file__)
 
 from utils.console import ensure_utf8_output
@@ -192,6 +193,17 @@ def parse_args():
     # 内部参数：由免 UAC 计划任务启动时最小化自身窗口（计划任务无法指定窗口状态）
     agent.add_argument('--minimize-console', action='store_true', help=argparse.SUPPRESS)
 
+    # 配队推荐（只读查询，不启动游戏，无需管理员权限）
+    team = parser.add_argument_group('配队推荐')
+    team.add_argument('--team-recommend', action='store_true', help='根据本地导出角色推荐挑战配队（只读，不启动游戏，无需管理员权限）')
+    team_source = team.add_mutually_exclusive_group()
+    team_source.add_argument('--team-demo', action='store_true', help='使用内置演示角色池运行配队推荐')
+    team_source.add_argument('--team-roster', metavar='PATH', help='指定 characters.json 路径（默认读取本地导出文件）')
+    team.add_argument('--team-mode', type=str.upper, choices=('MOC', 'PF', 'AS'), help='挑战模式：MOC / PF / AS（默认 MOC）')
+    team.add_argument('--team-nodes', type=int, choices=(2, 3), help='节点数：2 或 3（默认 2）')
+    team.add_argument('--team-gender', choices=('Stelle', 'Caelum'), help='指定开拓者头像（Stelle 或 Caelum）')
+    team.add_argument('--team-weaknesses', nargs='+', metavar='EL', help='各节点弱点，如 Fire,Ice Wind Lightning')
+
     optional.add_argument("--data-dir", help="指定数据文件夹（直接使用，不迁移）")
     optional.add_argument("--data-session", help=argparse.SUPPRESS)
     from module.overview.plan import PAGE_RETRY_STEPS, STEPS, STEP_NAMES
@@ -201,6 +213,10 @@ def parse_args():
     optional.add_argument('--scheduled', action='store_true', help=argparse.SUPPRESS)
     optional.add_argument('--self-check-ocr', metavar='IMAGE_PATH', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.team_recommend:
+        os.environ["MARCH7TH_CONFIG_READONLY"] = "1"
+    elif args.team_demo or args.team_roster is not None or args.team_mode or args.team_nodes or args.team_gender or args.team_weaknesses:
+        parser.error("配队选项需要 --team-recommend")
     if args.account is not None and (not args.account.strip() or any(ord(c) < 32 for c in args.account)):
         parser.error("--account 需要有效的 UID 或名称")
     if args.account_timeout <= 0:
@@ -213,6 +229,9 @@ def parse_args():
     if args.retry_step and (args.task != "routine" or args.workflow_name):
         parser.error("--retry-step 只能与 routine 一起使用")
     from utils import paths
+    from utils import edition
+    if edition.SMART_TEAM and args.task == "app_update":
+        parser.error("SmartTeam 独立版不支持主线更新")
     from utils.data_migration import initialize
     initialize(override=args.data_dir, session=args.data_session)
 
@@ -287,6 +306,22 @@ def parse_args():
         sys.exit(0)
 
     # 查询类命令：无需管理员权限，不运行任务
+    if args.team_recommend:
+        from module.team_builder.__main__ import main as run_team_builder
+        team_argv = ['--mode', args.team_mode or 'MOC', '--nodes', str(args.team_nodes or 2)]
+        if args.team_demo:
+            team_argv.append('--demo')
+        elif args.team_roster is not None:
+            if not args.team_roster.strip():
+                parser.error("--team-roster 需要有效的文件路径")
+            team_argv.extend(['--roster', os.path.join(CALLER_DIR, args.team_roster)])
+        if args.team_gender:
+            team_argv.extend(['--gender', args.team_gender])
+        if args.team_weaknesses:
+            team_argv.append('--weaknesses')
+            team_argv.extend(args.team_weaknesses)
+        sys.exit(run_team_builder(team_argv))
+
     if args.report is not None:
         from utils.cli_entry import report_command
         sys.exit(report_command(args.report, note=args.report_note,

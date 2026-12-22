@@ -9,12 +9,13 @@ import win32con
 import win32cred
 from PySide6.QtCore import QLockFile, QStandardPaths
 
+from utils import edition
 from module.localization import tr
 
 
-CREDENTIAL_TARGET = "March7thAssistant/DesktopTwin/localhost"
+CREDENTIAL_TARGET = edition.app_id() + "/DesktopTwin/localhost"
 _EDIT_LOCK_PATH = (QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation)
-                   + "/March7thAssistant-DesktopTwin-credential.lock")
+                   + f"/{edition.app_id()}-DesktopTwin-credential.lock")
 
 
 def saved_account():

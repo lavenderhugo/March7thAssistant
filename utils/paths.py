@@ -6,6 +6,8 @@ import re
 from pathlib import Path, PurePosixPath
 import sys
 
+from utils import edition
+
 USERDATA = "userdata"
 CONFIG = "config.yaml"
 MIGRATION_RECORD = "migration.json"
@@ -246,6 +248,11 @@ def legacy_name(member):
 
 def select(install, override=None):
     install = Path(install).absolute()
+    if edition.SMART_TEAM:
+        root = install / "userdata-smartteam"
+        if root.is_symlink() or root.is_junction():
+            raise ValueError("SmartTeam 数据目录不能是链接，请重新解压到新文件夹")
+        return Layout(install, root, "custom")
     if override:
         return Layout(install, resolve_custom_data_dir(install, override), "custom")
     new = default_data_dir(install)
@@ -265,6 +272,8 @@ def select(install, override=None):
 
 
 def inherited(install, value):
+    if edition.SMART_TEAM:
+        return None
     if value:
         try:
             install_path = Path(install).absolute()

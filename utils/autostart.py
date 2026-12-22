@@ -15,6 +15,7 @@ import os
 import sys
 import subprocess
 
+from utils import edition
 from utils.admin import describe_com_error
 
 IS_WINDOWS = sys.platform == "win32"
@@ -27,7 +28,7 @@ TASK_NAME = "March7thAssistantAutostart"
 
 def is_supported() -> bool:
     """开机自启仅支持 Windows"""
-    return IS_WINDOWS
+    return IS_WINDOWS and not edition.SMART_TEAM
 
 
 def launcher_command() -> tuple:
@@ -52,6 +53,8 @@ def cli_command(task_id: str) -> list:
 
 def is_legacy_task_enabled() -> bool:
     """旧版开机启动是否仍然存在"""
+    if edition.SMART_TEAM:
+        return False
     try:
         from utils.schedule import is_task_exists
         return bool(is_task_exists(LEGACY_TASK_NAME))
@@ -61,6 +64,8 @@ def is_legacy_task_enabled() -> bool:
 
 def remove_legacy_task() -> bool:
     """删除旧版计划任务（不会中断它已经启动的程序）"""
+    if edition.SMART_TEAM:
+        return False
     try:
         from utils.schedule import delete_task
         delete_task(LEGACY_TASK_NAME)
@@ -71,6 +76,8 @@ def remove_legacy_task() -> bool:
 
 def remove_legacy_for_setup():
     """先保留旧注册定义，后续注册或保存失败时可以原样恢复。"""
+    if edition.SMART_TEAM:
+        raise OSError("SmartTeam 独立版不管理开机启动任务")
     import win32com.client
     from module.localization import tr
 
@@ -90,7 +97,7 @@ def remove_legacy_for_setup():
 
 def is_enabled() -> bool:
     """新版开机启动是否开启（登录触发的计划任务是否存在）"""
-    if not IS_WINDOWS:
+    if not is_supported():
         return False
     try:
         from utils.schedule import is_task_exists
@@ -101,7 +108,7 @@ def is_enabled() -> bool:
 
 def enable() -> bool:
     """创建开机自启计划任务（登录时触发、以最高权限运行、延迟30秒）"""
-    if not IS_WINDOWS:
+    if not is_supported():
         return False
     try:
         from utils.schedule import create_task
@@ -122,7 +129,7 @@ def enable() -> bool:
 
 def disable() -> bool:
     """删除开机自启计划任务"""
-    if not IS_WINDOWS:
+    if not is_supported():
         return False
     try:
         from utils.schedule import delete_task
@@ -138,6 +145,8 @@ def launch_headless_task(task_id: str) -> bool:
     不隐藏窗口：命令行窗口实时显示日志，结束行为（是否等待回车等）与手动运行
     March7th Assistant.exe 完全一致，避免“游戏莫名自己启动了”的观感。
     """
+    if edition.SMART_TEAM:
+        return False
     try:
         subprocess.Popen(
             cli_command(task_id),
