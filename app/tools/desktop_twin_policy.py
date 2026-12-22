@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QLockFile, QStandardPaths
 
+from utils import edition
 from module.localization import tr
 from utils.data_files import atomic_json
 
@@ -17,7 +18,7 @@ class TwinAuthPolicy:
     def __init__(self, record_path=None):
         self.record_path = Path(record_path) if record_path is not None else (
             Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation))
-            / "March7thAssistant" / "desktop-twin-auth-policy.json"
+            / edition.app_id() / "desktop-twin-auth-policy.json"
         )
 
     @property

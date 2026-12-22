@@ -4,6 +4,7 @@ from utils.desktop_twin import in_desktop_twin
 from app.common.icon import UiIcon
 from app.card.comboboxsettingcard2 import ComboBoxSettingCard2, ComboBoxSettingCardLog
 from app.card.switchsettingcard1 import SwitchSettingCard1, SwitchSettingCardWithAction
+from utils import edition
 from app.card.autostart_setting_card import AutostartSettingCard
 from app.card.uac_free_setting_card import UacFreeSettingCard
 from module.localization import tr
@@ -50,7 +51,7 @@ def build(host):
         },
         parent=host.card_parent,
     )
-    if sys.platform == 'win32':
+    if sys.platform == 'win32' and not edition.SMART_TEAM:
         host.autostartCard = AutostartSettingCard(
             FIF.GAME,
             tr('在用户登录时启动'),
@@ -63,6 +64,7 @@ def build(host):
             tr("开启后，AI 助手或脚本通过 m7a.exe 运行任务时不再弹出 UAC 确认，适合让 AI 助手远程运行任务"),
             parent=host.card_parent,
         )
+    if sys.platform == 'win32':
         host.debugModeEnableCard = SwitchSettingCard1(
             FIF.DEVELOPER_TOOLS,
             tr('启用调试模式'),

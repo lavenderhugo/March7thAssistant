@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt
 from qfluentwidgets import InfoBar, InfoBarPosition
 
 from ..card.messagebox_custom import MessageBoxDisclaimer
+from utils import edition
 from module.config import cfg
 from module.localization import tr
 from module.logger import log
@@ -35,7 +36,7 @@ a {
         from module.setup.state import save_confirmation
         save_confirmation(cfg, base64.b64decode("YXV0b191cGRhdGU=").decode("utf-8"), True)
         if sys.platform == 'win32':
-            path = os.path.join(os.environ[base64.b64decode("UHJvZ3JhbURhdGE=").decode("utf-8")],base64.b64decode("TWFyY2g3dGhBc3Npc3RhbnQvZGlzY2xhaW1lcg==").decode("utf-8"))
+            path = edition.windows_disclaimer_path()
         else:
             path = os.path.join(os.path.expanduser("~"),base64.b64decode("Lm1hcmNoN3RoYXNzaXN0YW50L2Rpc2NsYWltZXI=").decode("utf-8"))
         os.makedirs(os.path.dirname(path), exist_ok=True)

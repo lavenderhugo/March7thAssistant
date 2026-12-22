@@ -1,7 +1,11 @@
 import os
 import sys
+from utils import edition
 from utils.paths import init_process_paths
 
+
+if edition.SMART_TEAM:
+    raise SystemExit(2)
 
 # 更新器/清理器只是旁观进程：只读取配置、绝不写入。
 # 必须在导入 module.*（连带 module.config）之前声明，避免启动时与主程序并发写配置。

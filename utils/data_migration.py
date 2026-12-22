@@ -8,7 +8,7 @@ import sys
 import tempfile
 import zipfile
 
-from utils import paths
+from utils import edition, paths
 from utils.gacha_transaction import recover_import
 from utils.data_files import (atomic_json, critical_items, data_lock, install_stream, linked, move, remove, remove_retired, stamp,
                               verified_copy, verify_zip, walk_files, write_zip)
@@ -592,6 +592,11 @@ def initialize(install=None, override=None, session=None):
         os.environ.pop(paths.RECOVERY_ENV, None)
     paths._layout = chosen
     os.environ[paths.SESSION_ENV] = chosen.serialize()
+    if edition.SMART_TEAM:
+        for key in ("MARCH7TH_CONTROL_FILE", "M7A_ROTATION_CANCEL"):
+            value = os.getenv(key)
+            if value and not Path(value).resolve().is_relative_to(chosen.root.resolve()):
+                os.environ.pop(key, None)
     if chosen.mode == "custom":
         os.environ["M7A_DATA_DIR"] = str(chosen.root)
     elif session and inherited:

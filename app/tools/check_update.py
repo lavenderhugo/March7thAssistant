@@ -222,6 +222,9 @@ def checkUpdate(self, timeout: int = 5, flag: bool = False, silent: bool = False
     """检查更新，并根据更新状态显示不同的信息或执行更新操作。"""
     from utils.desktop_twin import in_desktop_twin
 
+    from utils import edition
+    if edition.SMART_TEAM:
+        return
     if getattr(self, "_quitting", False) or (in_desktop_twin() and (flag or silent)):
         return
 

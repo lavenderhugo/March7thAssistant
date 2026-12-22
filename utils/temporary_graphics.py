@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from utils import edition
 import psutil
 
 
@@ -114,7 +115,7 @@ def backup_exists(path):
 
 def backup_path():
     # 同一 Windows 用户的多个助手安装共用备份，避免 --force/不同目录互相覆盖。
-    return Path(os.environ.get("LOCALAPPDATA", "settings")) / "March7thAssistant" / "temporary-graphics.json"
+    return Path(os.environ.get("LOCALAPPDATA", "settings")) / edition.app_id() / "temporary-graphics.json"
 
 
 @contextmanager

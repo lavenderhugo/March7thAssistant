@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CaptionLabel, FluentIcon as FIF, PrimaryPushButton, PushButton, TitleLabel, isDarkTheme, qconfig
 
+from utils import edition
 from app.common.mascot import Mascot
 from app.common.theme_assets import application_icon_path
 from app.overview.greeting import MascotWidget
@@ -38,6 +39,8 @@ class AboutHeader(QWidget):
         self.updateButton = PrimaryPushButton(FIF.UPDATE, tr("检查更新"), self)
         self.homeButton = PushButton(FIF.GITHUB, tr("项目主页"), self)
         self.changelogButton = LinkButton(tr("更新日志") + " ›", self, size=14)
+        if edition.SMART_TEAM:
+            self.updateButton.hide()
         self.updateButton.clicked.connect(self.updateClicked)
         self.homeButton.clicked.connect(self.homeClicked)
         self.changelogButton.clicked.connect(self.changelogClicked)

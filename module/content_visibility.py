@@ -7,6 +7,7 @@ from module.content_pages import PAGE_BY_ID
 from module.game_clients import find_game_client
 from module.update.capabilities import supports_in_app_update
 from tasks.weekly.currency_wars_strategy import STRATEGY_NAMES
+from utils import edition
 from utils.desktop_twin import in_desktop_twin
 
 TOUCH_PAGES = {"power", "echo", "reward", "daily"}
@@ -50,12 +51,16 @@ class Visibility:
                    in_app_update)
 
     def page(self, page):
+        if edition.SMART_TEAM and page == "update":
+            return False
         if page == "accounts":
             return True
         return not self.touch or getattr(PAGE_BY_ID.get(page), "kind", None) != "task" or page in TOUCH_PAGES
 
     def setting(self, item):
         if not self.page(item.page):
+            return False
+        if edition.SMART_TEAM and item.id in {"autostart_open_gui", "uacFreeCard", "agentPromptCard"}:
             return False
         if self.twin and item.id == "script_path":
             return False

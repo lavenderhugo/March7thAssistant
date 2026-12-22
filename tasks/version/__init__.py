@@ -1,4 +1,5 @@
 """主循环中的版本检测（仅通知，不执行更新）。"""
+from utils import edition
 from module.config import cfg
 from module.logger import log
 from module.notification import notif
@@ -7,7 +8,7 @@ from module.update.version_check import check_for_update
 
 
 def start():
-    if not cfg.check_update:
+    if edition.SMART_TEAM or not cfg.check_update:
         return
     try:
         log.hr("开始检测更新", 0)

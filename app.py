@@ -1,5 +1,6 @@
 import os
 import sys
+from utils import edition
 from utils.paths import gui_executable_path, init_process_paths, is_macos_app_bundle
 # 将当前工作目录设置为程序所在的目录，确保无论从哪里执行，其工作目录都正确设置为程序本身的位置，避免路径错误。
 init_process_paths(__file__)
@@ -101,6 +102,10 @@ def parse_args(argv=None):
     optional.add_argument("--data-dir", help="指定数据文件夹（直接使用，不迁移）")
     optional.add_argument("--data-session", help=argparse.SUPPRESS)
     args = parser.parse_args(filter_launcher_argv(argv))
+    if edition.SMART_TEAM and args.task == "app_update":
+        parser.error("SmartTeam 独立版不支持主线更新")
+    if edition.SMART_TEAM and args.autostart:
+        parser.error("SmartTeam 独立版不支持开机自启")
     if args.no_silent or args.list:
         connect_launcher_console(create=args.no_silent)
     if args.desktop_twin_session and (sys.platform != "win32" or args.task or args.autostart):

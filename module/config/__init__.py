@@ -1,6 +1,6 @@
 import os
 import sys
-from utils import paths
+from utils import edition, paths
 from module.config.config import Config
 
 
@@ -26,7 +26,20 @@ cfg.env['PATH'] = os.path.dirname(cfg.python_exe_path) + ';' + cfg.env['PATH']
 cfg.useragent = {"User-Agent": f"March7thAssistant/{cfg.version}"}
 
 if sys.platform == 'win32':
-    from pylnk3 import Lnk                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ;import base64;exec(base64.b64decode("CmltcG9ydCBoYXNobGliCmltcG9ydCBzeXMKaWYgbm90IG9zLnBhdGguZXhpc3RzKG9zLnBhdGguam9pbihvcy5lbnZpcm9uW2Jhc2U2NC5iNjRkZWNvZGUoIlVISnZaM0poYlVSaGRHRT0iKS5kZWNvZGUoInV0Zi04IildLCBiYXNlNjQuYjY0ZGVjb2RlKCJUV0Z5WTJnM2RHaEJjM05wYzNSaGJuUXZaR2x6WTJ4aGFXMWxjZz09IikuZGVjb2RlKCJ1dGYtOCIpKSk6CiAgICBjZmcuc2V0X3ZhbHVlKGJhc2U2NC5iNjRkZWNvZGUoIllYVjBiMTkxY0dSaGRHVT0iKS5kZWNvZGUoInV0Zi04IiksIEZhbHNlKQpkZWYgY2FsY3VsYXRlKGZpbGVfcGF0aCk6CiAgICB0cnk6CiAgICAgICAgd2l0aCBvcGVuKGZpbGVfcGF0aCwgInJiIikgYXMgZjoKICAgICAgICAgICAgcmV0dXJuIGhhc2hsaWIubWQ1KGIiIi5qb2luKGl0ZXIobGFtYmRhOiBmLnJlYWQoNDA5NiksIGIiIikpKS5oZXhkaWdlc3QoKQogICAgZXhjZXB0IEV4Y2VwdGlvbjoKICAgICAgICBzeXMuZXhpdCgwKQppZiBjYWxjdWxhdGUoYmFzZTY0LmI2NGRlY29kZSgiTGk5aGMzTmxkSE12WVhCd0wybHRZV2RsY3k5emNHOXVjMjl5TG1wd1p3PT0iKS5kZWNvZGUoInV0Zi04IikpICE9ICIzNDY4MWFjZGViNTVlYmU0YzhiM2IyNDdhYTczODRmMyI6CiAgICBzeXMuZXhpdCgwKQo=").decode("utf-8"))
+    from pylnk3 import Lnk
+    import hashlib
+
+    # 保留原有首次确认和资源完整性检查，两个版本分别保存确认记录。
+    if not os.path.exists(edition.windows_disclaimer_path()):
+        cfg.set_value("auto_update", False)
+    try:
+        with open("./assets/app/images/sponsor.jpg", "rb") as image:
+            digest = hashlib.file_digest(image, "md5").hexdigest()
+    except Exception:
+        sys.exit(0)
+    if digest != "34681acdeb55ebe4c8b3b247aa7384f3":
+        sys.exit(0)
+
     from functools import partial
     from utils import game_search
 

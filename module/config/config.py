@@ -13,7 +13,7 @@ import traceback
 from ruamel.yaml import YAML
 from module.connection_values import resolve_effective_backend
 from module.instance_limits import normalize_renamed_instance_value
-from utils import paths
+from utils import edition, paths
 from utils.runs import session_after_finish
 from utils.singleton import SingletonMeta
 
@@ -152,6 +152,8 @@ _DESKTOP_TWIN_OVERRIDES = {
 def default_config_overrides(platform_name=None, machine=None):
     """按运行平台返回默认配置覆写（不修改跨平台模板文件，老配置显式值仍优先）。"""
     plat = sys.platform if platform_name is None else platform_name
+    if edition.SMART_TEAM:
+        return {"check_update": False}
     if plat != "darwin":
         return {}
     arch = (platform.machine() if machine is None else machine).lower()

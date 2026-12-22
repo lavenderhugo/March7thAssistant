@@ -229,6 +229,9 @@ def parse_args():
     if args.retry_step and (args.task != "routine" or args.workflow_name):
         parser.error("--retry-step 只能与 routine 一起使用")
     from utils import paths
+    from utils import edition
+    if edition.SMART_TEAM and args.task == "app_update":
+        parser.error("SmartTeam 独立版不支持主线更新")
     from utils.data_migration import initialize
     initialize(override=args.data_dir, session=args.data_session)
 
