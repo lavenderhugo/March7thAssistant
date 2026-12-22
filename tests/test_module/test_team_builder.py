@@ -364,3 +364,49 @@ def test_export_masked_account(tmp_path, monkeypatch, bound):
     assert "account_claim" not in json.loads(output.read_bytes())
     monkeypatch.setattr(platform, "get_control_backend", lambda _: "cloud")
     assert character_export._account_metadata() == {}
+
+
+def test_skip_portrait_scan(monkeypatch):
+    from unittest.mock import Mock
+    from module.team_builder import catalog as source
+    folder = Mock()
+    folder.glob.return_value = []
+    monkeypatch.setattr(source, "PORTRAITS", folder)
+    assert load_catalog(require_portraits=False)
+    folder.glob.assert_not_called()
+    assert load_catalog() is None
+    folder.glob.assert_called_once()
+
+
+def test_small_file_read_budget(tmp_path):
+    import tracemalloc
+    path = tmp_path / "tiny.json"
+    path.write_bytes(b" " * 2600 + b"[]")
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        before = tracemalloc.get_traced_memory()[0]
+        assert read_json(path) == []
+        assert tracemalloc.get_traced_memory()[1] - before < 1_000_000
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+
+
+def test_static_preview_cache(tmp_path, monkeypatch):
+    from module.team_builder import catalog as source
+    records = tmp_path / "catalog.json"
+    records.write_bytes(CATALOG.read_bytes())
+    monkeypatch.setattr(source, "CATALOG", records)
+    first = load_catalog(require_portraits=False)
+    assert first is load_catalog(require_portraits=False)
+    with pytest.raises(TypeError):
+        first.specs["Firefly"].mode_scores[Mode.AS] = 0
+    with pytest.raises(TypeError):
+        first.index["foo"] = "Firefly"
+    records.write_bytes(b"{}")
+    assert load_catalog(require_portraits=False) is None
+    records.write_bytes(CATALOG.read_bytes() + b" ")
+    assert load_catalog(require_portraits=False).specs == first.specs

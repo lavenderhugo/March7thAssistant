@@ -153,9 +153,18 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
     def ownership(self, report):
         from module.team_builder import roster_ownership
 
-        if not cfg.bound_account:
-            return "unknown"
-        return roster_ownership(report, cfg.bound_account, game_path=cfg.get_value("game_path", ""))
+        uid = cfg.bound_account
+        game_path = cfg.get_value("game_path", "")
+        if not uid and game_path and report.account_claim:
+            from module.accounts import runtime
+            from module.config.platform import get_control_backend
+
+            try:
+                if get_control_backend(cfg) == "local":
+                    uid = runtime.current_login(game_path, strict=False)
+            except Exception:
+                return "unknown"
+        return roster_ownership(report, uid, game_path=game_path)
 
     def save_problem(self):
         if reason := self.write_problem():
@@ -163,7 +172,10 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         if self.recommended:
             from app.team_builder_dialog import roster_revision
 
-            if self.ownership(self.recommended.report) == "mismatch":
+            owner = self.ownership(self.recommended.report)
+            if owner == "unknown" and not self.recommended.unknown_confirmed:
+                return tr("无法再次核对账号，请重新打开智能配队。")
+            if owner == "mismatch":
                 return tr("当前角色文件属于其他账号，请切回对应账号或重新导出")
             if self.recommended.revision != roster_revision():
                 return tr("角色文件已变化，请重新生成推荐并核对队伍。")

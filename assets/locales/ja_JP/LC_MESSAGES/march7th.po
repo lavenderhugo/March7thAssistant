@@ -15008,3 +15008,40 @@ msgstr "このまま反映"
 #: app/team_builder_dialog.py:350
 msgid "无法填入该推荐，请刷新角色并重试。"
 msgstr "反映できません。キャラを更新して再試行してください。"
+
+#: app/challenge_config_dialog.py:177
+msgid "无法再次核对账号，请重新打开智能配队。"
+msgstr "アカウントを再確認できません。スマート編成を開き直してください。"
+
+#: app/team_builder_dialog.py:122
+msgid "重新扫描游戏"
+msgstr "ゲームを再スキャン"
+
+#: app/team_builder_dialog.py:123
+msgid "刷新文件"
+msgstr "ファイルを再読込"
+
+#: app/team_builder_dialog.py:181
+msgid "停止扫描"
+msgstr "スキャンを停止"
+
+#: app/team_builder_dialog.py:260
+msgid "正在停止扫描…"
+msgstr "スキャンを停止中…"
+
+#: app/team_builder_dialog.py:285
+msgid "扫描未完成或没有新文件。请重试，或刷新文件核对已有角色。"
+msgstr "スキャンが完了しなかったか、新しいファイルがありません。再試行するか、ファイルを再読込して既存のキャラクターを確認してください。"
+
+#: app/team_builder_dialog.py:328
+msgid "扫描游戏获取角色"
+msgstr "ゲーム内のキャラクターをスキャン"
+
+#: app/team_builder_dialog.py:400
+msgid "扫描会自动操作游戏窗口，需要一些时间。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"
+msgstr ""
+"スキャン中はゲームを自動操作するため、時間がかかります。簡体字中国語のクライアントにログインし、スキャン中はゲームの操作や通常版の実行を控えてください。"
+
+#: app/team_builder_dialog.py:412
+msgid "正在扫描游戏，完成后将自动生成推荐。"
+msgstr "スキャン中です。完了後に編成を自動で提案します。"

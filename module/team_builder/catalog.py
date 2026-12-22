@@ -1,8 +1,10 @@
 """离线角色表。配置键、展示名和皮肤名共用同一索引。"""
 import json
+from functools import lru_cache
 import logging
 import math
 from pathlib import Path as FilePath
+from types import MappingProxyType
 
 from utils.paths import resource_dir
 
@@ -30,10 +32,13 @@ def read_json(path):
     path = FilePath(path)
     if not path.is_file():
         raise ValueError(f"文件不存在或不是普通文件：{path}")
-    with path.open("rb") as stream:
-        raw = stream.read(8_388_609)
-    if len(raw) > 8_388_608:
+    size = path.stat().st_size
+    if size > 8_388_608:
         raise ValueError("JSON 超过 8 MiB")
+    with path.open("rb") as stream:
+        raw = stream.read(size + 1)
+    if len(raw) != size:
+        raise ValueError("读取期间文件大小发生变化")
     return json.loads(raw)
 
 
@@ -85,9 +90,10 @@ class Catalog:
         expected = names.keys() - SKINS.keys()
         if records.keys() != expected or not SKINS.keys() <= names.keys():
             raise ValueError(f"角色 ID 不匹配：{expected ^ records.keys()}")
-        portraits = {p.stem for p in PORTRAITS.glob("*.png") if p.is_file()}
-        if require_portraits and names.keys() != portraits:
-            raise ValueError(f"头像与角色表不匹配：{names.keys() ^ portraits}")
+        if require_portraits:
+            portraits = {p.stem for p in PORTRAITS.glob("*.png") if p.is_file()}
+            if names.keys() != portraits:
+                raise ValueError(f"头像与角色表不匹配：{names.keys() ^ portraits}")
         self.specs = {k: parse_spec(k, v, names) for k, v in records.items()}
         self.index = {}
         for key, spec in self.specs.items():
@@ -122,9 +128,29 @@ class Catalog:
 INPUT_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError)
 
 
+@lru_cache(maxsize=1)
+def _preview_catalog(revision):
+    # 只共享随包发布的静态资料，异常不缓存，账号、卡池与推荐不进入缓存。
+    from dataclasses import replace
+
+    catalog = Catalog(read_json(CATALOG), read_json(NAMES), require_portraits=False)
+    catalog.specs = MappingProxyType({
+        key: replace(spec, mode_scores=MappingProxyType(spec.mode_scores))
+        for key, spec in catalog.specs.items()
+    })
+    catalog.index = MappingProxyType(catalog.index)
+    return catalog
+
+
 def load_catalog(*, require_portraits=True):
     try:
-        return Catalog(read_json(CATALOG), read_json(NAMES), require_portraits=require_portraits)
+        if require_portraits:
+            return Catalog(read_json(CATALOG), read_json(NAMES))
+        revision = []
+        for path in (CATALOG, NAMES):
+            stat = path.stat()
+            revision.append((path, stat.st_ino, stat.st_size, stat.st_mtime_ns))
+        return _preview_catalog(tuple(revision))
     except INPUT_ERRORS as error:
         logging.warning("角色表加载失败，已跳过配队：%s", error)
         return None

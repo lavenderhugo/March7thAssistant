@@ -9,6 +9,7 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CardWidget, CheckBox, Combo
                             PrimaryPushButton, PushButton, StrongBodyLabel, TransparentPushButton)
 
 from app.common.scroll_dialog import SplitFadeDialogMixin, available_host_size, build_scroll_area
+from app.run.log_view import LogView
 from module.localization import tr
 from module.search.setting_text import technique_labels
 from module.team_builder import (DisjointTeamSolver, Element, EncounterConfig, Mode, MultiNodeRecommendation,
@@ -39,6 +40,7 @@ class Preview:
     result: MultiNodeRecommendation | None = None
     config: dict | None = None
     message: str = ""
+    unknown_confirmed: bool = False
 
 
 def _compute(mode, weaknesses, gender, demo):
@@ -100,6 +102,11 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self.request_id = 0
         self.preview = None
         self.closed = False
+        self._portraits = {}
+        self._scanning = False
+        self._scan_started = False
+        self._stopping = False
+        self._switched = False
         self.yesButton.setText(tr("填入配置"))
         self.cancelButton.setText(tr("取消"))
         self.contentLabel.hide()
@@ -112,8 +119,8 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         header = QHBoxLayout()
         self.summary = _label("", body)
         header.addWidget(self.summary, 1)
-        self.exportButton = PushButton(tr("导出角色"), body)
-        self.refreshButton = PushButton(tr("刷新"), body)
+        self.exportButton = PushButton(tr("重新扫描游戏"), body)
+        self.refreshButton = PushButton(tr("刷新文件"), body)
         header.addWidget(self.exportButton)
         header.addWidget(self.refreshButton)
         layout.addLayout(header)
@@ -168,6 +175,13 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self._scroll.setMinimumSize(min(max(630, self._scroll.minimumWidth()), width - 100),
                                     max(140, min(530, height - 270)))
         self.textLayout.addWidget(self._scroll)
+        self.scanLog = LogView(self.widget)
+        self.scanLog.hide()
+        self.textLayout.addWidget(self.scanLog, 1)
+        self.stopButton = PushButton(tr("停止扫描"), self.widget)
+        self.stopButton.hide()
+        self.stopButton.clicked.connect(self._stop_scan)
+        self.textLayout.addWidget(self.stopButton)
         self.notice = _label("", self.widget)
         self.textLayout.addWidget(self.notice)
         self.textLayout.addWidget(_label(tr("评分基于等级、行迹、星魂、协同与弱点，未模拟遗器词条与具体光锥效果；开拓者与三月七仅包含导出时游戏内当前命途。"), self.widget, CaptionLabel))
@@ -182,8 +196,11 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self.gender.currentIndexChanged.connect(self._options_changed)
         host = editor.host
         controller = getattr(host, "runController", None)
+        self.controller = controller
         model = getattr(host, "accountModel", None)
-        for source, name, callback in ((controller, "taskFinished", self.refresh),
+        for source, name, callback in ((controller, "taskFinished", self._task_finished),
+                                       (controller, "logAppended", self._append_log),
+                                       (controller, "launchNotice", self._launch_notice),
                                        (controller, "taskStarted", self._task_started),
                                        (model, "bindingChanged", self._binding_changed)):
             signal = getattr(source, name, None)
@@ -211,17 +228,73 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self._invalidate(tr("选项已变化，请重新生成推荐。"))
 
     def _task_started(self):
-        if not self.closed:
-            self._invalidate(tr("任务运行中，结束后将刷新角色。可取消返回日志页查看进度。"))
+        if self.closed or self._switched:
+            return
+        if self._scanning and not self._scan_started:
+            self._scan_started = True
+            return
+        self._set_scanning(False)
+        self._invalidate(tr("任务运行中，结束后将刷新角色。可取消返回日志页查看进度。"))
+
+    def _set_scanning(self, active):
+        self._scanning = active
+        self._scan_started = False
+        self._stopping = False
+        self.scanLog.setVisible(active)
+        self.stopButton.setVisible(active)
+        self.stopButton.setEnabled(active)
+        self._scroll.setVisible(not active)
+        self._scroll.setEnabled(not active)
+        if active:
+            self.scanLog.setEntries([])
+
+    def _append_log(self, entries):
+        if self._scanning and not self.closed:
+            self.scanLog.append(entries)
+
+    def _stop_scan(self):
+        if (self._scanning and not self._stopping
+                and self.controller.current_task == "character_export"):
+            self._stopping = True
+            self.stopButton.setEnabled(False)
+            self.notice.setText(tr("正在停止扫描…"))
+            self.controller.stop()
+
+    def _launch_notice(self, level, message):
+        if not self.closed and self._scanning:
+            self._set_scanning(False)
+            self._invalidate(message)
+
+    def _task_finished(self, code):
+        if self.closed or self._switched:
+            return
+        if not self._scanning:
+            self._request(False, False)
+            return
+        # taskFinished 只携带退出码。不能把别的任务、旧文件或仅更新的 partial 当作成功。
+        after = roster_revision()
+        success = (self._scan_started and not self._stopping and code == 0
+                   and self.controller.current_task == "character_export"
+                   and after and after[0] and after[0] != self._before_scan)
+        self._set_scanning(False)
+        if success:
+            self.refresh()
+        else:
+            self.summary.clear()
+            self.partial.hide()
+            self._invalidate(tr("扫描未完成或没有新文件。请重试，或刷新文件核对已有角色。"))
 
     def _binding_changed(self):
         if not self.closed:
+            self._switched = True
+            self._set_scanning(False)
+            self._scroll.setEnabled(False)
             self._invalidate(tr("账号已切换，请重新打开挑战配置。"))
             self.summary.clear()
             self.partial.hide()
 
     def refresh(self):
-        self._request(False, False)
+        self.generate()
 
     def generate(self):
         self._request(True, False)
@@ -230,7 +303,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self._request(True, True)
 
     def _request(self, solve, demo):
-        if self.closed:
+        if self.closed or self._scanning or self._switched:
             return
         self._invalidate(tr("正在计算推荐…") if solve else tr("正在读取角色…"))
         rows = self.weaknesses[:self.nodes.currentData()] if solve else []
@@ -251,10 +324,18 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
                  count=len(report.entries), warnings=report.warning_count, failed=len(report.failed),
                  skipped=report.skipped_count))
         self.partial.setVisible(report.has_newer_partial)
-        reason = self._blocked()
+        missing = preview.revision is not None and preview.revision[0] is None
+        self.exportButton.setText(tr("扫描游戏获取角色") if missing else tr("重新扫描游戏"))
+        owner = self.editor.ownership(report) if not preview.demo else "unknown"
+        reason = self._blocked(owner)
         self.notice.setText(reason or tr("填入后请核对队伍，点击原窗口的「保存」才会生效。"))
         self.yesButton.setEnabled(not reason)
-        if preview.config:
+        # 首次进入无卡池时直接展示知情确认，取消后仍可试用演示池。
+        if (request_id == 1 and missing and self.isModal() and self.isVisible()
+                and not self.editor.write_problem() and not self.editor.recommended):
+            self.export()
+            return
+        if preview.config and owner != "mismatch":
             for i, team in enumerate(preview.result.teams, 1):
                 self._add_team(i, team, preview.config[f"{self.editor.prefix}_team{i}"])
 
@@ -267,11 +348,15 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         for col, ((avatar, count), member) in enumerate(zip(members, team.members)):
             icon = QLabel(card)
             icon.setFixedSize(42, 42)
-            image = QPixmap(str(paths.resource_dir() / "assets/images/share/character" / f"{avatar}.png"))
-            if image.isNull():
+            path = paths.resource_dir() / "assets/images/share/character" / f"{avatar}.png"
+            if path not in self._portraits:
+                image = QPixmap(str(path))
+                if not image.isNull():
+                    self._portraits[path] = image.scaled(42, 42, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            if path not in self._portraits:
                 icon.setText(tr("无头像"))
             else:
-                icon.setPixmap(image.scaled(42, 42, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                icon.setPixmap(self._portraits[path])
             grid.addWidget(icon, 1, col, Qt.AlignCenter)
             grid.setColumnStretch(col, 1)
             for row, text in ((2, tr("{n}号位 · {name}").format(n=col + 1, name=member.spec.name_zh)),
@@ -282,7 +367,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         grid.addWidget(_label(tr("，").join(map(tr, team.reasons)) or tr("无额外协同"), card), 4, 0, 1, 4)
         self.results.addWidget(card)
 
-    def _blocked(self):
+    def _blocked(self, owner):
         preview = self.preview
         if not preview:
             return tr("请先生成推荐。")
@@ -290,10 +375,10 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             return preview.message or tr("演示卡池仅供预览，不能填入配置。")
         if reason := self.editor.write_problem():
             return reason
+        if owner == "mismatch":
+            return tr("当前角色文件属于其他账号，请切回对应账号或重新导出")
         if preview.message or preview.report.error:
             return preview.message or tr(preview.report.error)
-        if self.editor.ownership(preview.report) == "mismatch":
-            return tr("当前角色文件属于其他账号，请切回对应账号或重新导出")
         if not preview.config:
             return tr("请先生成推荐。") if preview.report.entries else tr("没有有效角色，请重新导出。")
         if preview.revision is None or roster_revision() != preview.revision:
@@ -305,32 +390,53 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         dialog.contentLabel.setTextFormat(Qt.PlainText)
         dialog.yesButton.setText(action)
         dialog.cancelButton.setText(tr("取消"))
-        return dialog.exec()
+        try:
+            return dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def export(self):
-        if not self._confirm(tr("导出角色"), tr("请先登录简体中文游戏客户端。导出期间请勿操作游戏，也不要与主线小助手同时运行任务。"), tr("开始导出")):
+        if self.closed or self._scanning or self._switched:
             return
         if reason := self.editor.write_problem():
             self.notice.setText(reason)
             return
-        self._invalidate(tr("已请求导出，请等待任务结束或点击刷新。"))
+        if not self._confirm(tr("导出角色"), tr("扫描会自动操作游戏窗口，需要一些时间。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"), tr("开始导出")):
+            return
+        if self.closed or self._switched or self._scanning:
+            return
+        if reason := self.editor.write_problem():
+            self.notice.setText(reason)
+            return
+        revision = roster_revision()
+        if revision is None:
+            self._invalidate(tr("角色文件已变化或无法核对，请刷新后重新生成。"))
+            return
+        self._before_scan = revision[0]
+        self._invalidate(tr("正在扫描游戏，完成后将自动生成推荐。"))
+        self._set_scanning(True)
         try:
             from tasks.base.tasks import start_task
             start_task("character_export")
         except Exception:
-            self.notice.setText(tr("未能启动导出，请检查任务状态后重试。"))
+            self._launch_notice(None, tr("未能启动导出，请检查任务状态后重试。"))
+            return
+        # 主窗口在同一 Qt 线程中同步分发，前置检查也可能直接拒绝任务。
+        if self._scanning and not self._scan_started:
+            self._launch_notice(None, tr("未能启动导出，请检查任务状态后重试。"))
 
     def accept(self):
-        if self.closed:
-            return
-        if reason := self._blocked():
-            self.notice.setText(reason)
-            self.yesButton.setEnabled(False)
+        if self.closed or not self.preview or self._switched:
             return
         preview = self.preview
         report = preview.report
+        owner = self.editor.ownership(report)
+        if reason := self._blocked(owner):
+            self.notice.setText(reason)
+            self.yesButton.setEnabled(False)
+            return
         questions = []
-        if self.editor.ownership(report) == "unknown":
+        if owner == "unknown":
             questions.append(tr("无法核对账号。导出时间 {time}，有效角色 {count} 人，请确认属于当前账号。").format(
                 time=report.exported_at or tr("未知"), count=len(report.entries)))
         if not report.complete or report.failed or report.skipped_count:
@@ -342,7 +448,14 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             return
         if self.closed or self.preview is not preview:
             return
-        if reason := self._blocked():
+        if questions:
+            current = self.editor.ownership(report)
+            if current == "unknown" and owner != "unknown":
+                self.notice.setText(tr("无法再次核对账号，请重新打开智能配队。"))
+                return
+            preview.unknown_confirmed = owner == "unknown"
+            owner = current
+        if reason := self._blocked(owner):
             self.notice.setText(reason)
             self.yesButton.setEnabled(False)
             return

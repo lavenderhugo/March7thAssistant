@@ -18,6 +18,8 @@ class Host(QWidget):
     bindingChanged = Signal()
     taskFinished = Signal(int)
     taskStarted = Signal()
+    logAppended = Signal(list)
+    launchNotice = Signal(object, str)
 
 
 @pytest.fixture
@@ -29,7 +31,8 @@ def setup(qtbot, tmp_path, monkeypatch):
     host.resize(952, 635)
     host.accountModel = SimpleNamespace(bindingChanged=host.bindingChanged, binding_blocked=Mock(return_value=False))
     host.runController = SimpleNamespace(taskFinished=host.taskFinished, taskStarted=host.taskStarted,
-                                         isTaskRunning=Mock(return_value=False))
+                                         logAppended=host.logAppended, launchNotice=host.launchNotice,
+                                         stop=Mock(), current_task=None, isTaskRunning=Mock(return_value=False))
     state = {}
     config = SimpleNamespace(bound_account="123456789", _readonly=False, writes_suspended=False,
                              get_value=state.get, set_values=Mock(side_effect=state.update))
@@ -308,4 +311,155 @@ def test_modal_entry_and_scroll(setup, qtbot, monkeypatch):
     monkeypatch.setattr(builder.TeamBuilderDialog, "exec", inspect)
     editor.builderButton.click()
     assert seen and not editor.recommended
+    setup.cfg.set_values.assert_not_called()
+
+
+@pytest.mark.parametrize("login", [123456789, 987654321, None, OSError()])
+def test_single_account(qtbot, setup, monkeypatch, login):
+    from module.accounts import runtime
+    from module.config import platform
+    export_file(setup)
+    setup.cfg.bound_account = None
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(platform, "get_control_backend", lambda _: "local")
+    probe = Mock(return_value=login, side_effect=login if isinstance(login, OSError) else None)
+    monkeypatch.setattr(runtime, "current_login", probe)
+    editor = setup.make()
+    dialog = open_builder(qtbot, editor)
+    confirm = Mock(return_value=True)
+    monkeypatch.setattr(dialog, "_confirm", confirm)
+    probe.assert_called_with("StarRail.exe", strict=False)
+    if login == 987654321:
+        assert dialog.results.count() == 0
+        assert not dialog.yesButton.isEnabled()
+        dialog.accept()
+        assert not editor.recommended
+        confirm.assert_not_called()
+        return
+    assert dialog.preview.config and dialog.yesButton.isEnabled()
+    dialog.accept()
+    assert editor.recommended
+    assert confirm.call_count == int(login != 123456789)
+    probe.side_effect = None
+    probe.return_value = 987654321
+    save(setup, monkeypatch, editor)
+    setup.cfg.set_values.assert_not_called()
+
+
+def test_autogenerate_and_refresh(setup, qtbot):
+    export_file(setup)
+    dialog = open_builder(qtbot, setup.make())
+    assert dialog.yesButton.isEnabled() and dialog.results.count() == 2
+    dialog.refreshButton.click()
+    qtbot.waitUntil(dialog.yesButton.isEnabled)
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "unchanged", "stop", "blocked", "switch"])
+def test_scan_lifecycle(setup, qtbot, monkeypatch, outcome):
+    from module.overview.run_log import LogEntry
+    from tasks.base import tasks
+
+    export_file(setup)
+    dialog = open_builder(qtbot, setup.make())
+    controller = setup.host.runController
+
+    def start(command):
+        if outcome == "blocked":
+            controller.launchNotice.emit(None, "blocked")
+            return
+        controller.taskStarted.emit()
+        controller.current_task = command
+        controller.isTaskRunning.return_value = True
+
+    monkeypatch.setattr(tasks, "start_task", Mock(side_effect=start))
+    monkeypatch.setattr(dialog, "_confirm", Mock(return_value=False))
+    dialog.exportButton.click()
+    tasks.start_task.assert_not_called()
+    dialog._confirm.return_value = True
+    dialog.exportButton.click()
+    if outcome == "blocked":
+        assert dialog.exportButton.isEnabled() and not dialog.yesButton.isEnabled()
+        return
+    assert not dialog.scanLog.isHidden() and not dialog.stopButton.isHidden()
+    controller.logAppended.emit([LogEntry("12:34:56", "info", "selected")])
+    assert "selected" in dialog.scanLog.toPlainText()
+    dialog.exportButton.click()
+    tasks.start_task.assert_called_once_with("character_export")
+    assert not dialog.yesButton.isEnabled()
+    if outcome == "stop":
+        dialog.stopButton.click()
+        controller.stop.assert_called_once()
+    if outcome == "switch":
+        setup.host.bindingChanged.emit()
+    if outcome != "unchanged":
+        export_file(setup, exported_at="2026-12-23 10:00")
+    controller.isTaskRunning.return_value = False
+    controller.taskFinished.emit(int(outcome == "failure"))
+    if outcome == "success":
+        qtbot.waitUntil(dialog.yesButton.isEnabled)
+        assert dialog.preview.report.exported_at == "2026-12-23 10:00"
+    else:
+        assert not dialog.yesButton.isEnabled() and dialog.preview is None
+    assert dialog.stopButton.isHidden()
+    setup.cfg.set_values.assert_not_called()
+
+
+def test_first_open_requires_consent(qtbot, setup, monkeypatch):
+    from PySide6.QtCore import QTimer
+    from tasks.base import tasks
+
+    editor = setup.make()
+    setup.host.show()
+    editor.show()
+    dialog = builder.TeamBuilderDialog(editor)
+    qtbot.addWidget(dialog)
+    prompt = Mock(return_value=False)
+    monkeypatch.setattr(dialog, "_confirm", prompt)
+    monkeypatch.setattr(tasks, "start_task", Mock())
+    guard = QTimer(dialog)
+    guard.setSingleShot(True)
+    guard.timeout.connect(dialog.reject)
+    guard.start(5000)
+
+    def decline(*_):
+        QTimer.singleShot(0, dialog.reject)
+        return False
+
+    prompt.side_effect = decline
+    dialog.exec()
+    assert guard.isActive()
+    guard.stop()
+    prompt.assert_called_once()
+    tasks.start_task.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["before_fill", "before_save", "during_confirmation"])
+def test_single_account_identity_loss(setup, qtbot, monkeypatch, stage):
+    from module.accounts import runtime
+    from module.config import platform
+    export_file(setup, complete=stage != "during_confirmation")
+    setup.cfg.bound_account = None
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(platform, "get_control_backend", lambda _: "local")
+    probe = Mock(return_value=123456789)
+    monkeypatch.setattr(runtime, "current_login", probe)
+    editor = setup.make()
+    dialog = open_builder(qtbot, editor)
+    assert dialog.yesButton.isEnabled()
+
+    def confirm(*_):
+        probe.return_value = None
+        return True
+
+    monkeypatch.setattr(dialog, "_confirm", confirm)
+    if stage == "before_fill":
+        probe.return_value = 999999999
+    dialog.accept()
+    if stage == "before_save":
+        assert editor.recommended
+        probe.return_value = None
+        save(setup, monkeypatch, editor)
+        challenge.InfoBar.error.assert_called_once()
+    else:
+        assert not editor.recommended
     setup.cfg.set_values.assert_not_called()
