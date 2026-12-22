@@ -1,6 +1,6 @@
 from itertools import combinations
 
-from .models import TeamRecommendation
+from .models import EncounterConfig, Path, Role, RosterEntry, Tag, TeamRecommendation
 
 WEIGHTS = {
     "MOC": (.20, .30, .20, .15, .15),
@@ -24,46 +24,201 @@ def investment(c):
                   + .15 * min(1, c.eidolon / 2) + .15 * c.lc_score)
 
 
-def synergy(specs):
-    traits = {t for s in specs for t in (*s.roles, *s.tags)}
+_PARTNER_BONUS = 12
+_TRAIT = {t: 1 << i for i, t in enumerate((*Role, *Tag))}
+_RULE_MASKS = tuple((_TRAIT[a] | _TRAIT[b], _TRAIT[b], bonus, label) for a, b, bonus, label in RULES)
+
+
+def _traits(spec):
+    mask = 0
+    for trait in (*spec.roles, *spec.tags):
+        mask |= _TRAIT[trait]
+    return mask
+
+
+def _readiness(entry):
+    # 只折算低练辅助提供的协同，不对星魂或缺失光锥再扣分。
+    if Role.BUFFER in entry.spec.roles or Role.DEBUFFER in entry.spec.roles:
+        return min(1., entry.level / 60, entry.trace_ratio / .6)
+    return 1.
+
+
+class SearchContext:
+    """一次推荐共用一份索引，角色位用于搭档，互斥组位用于选人。"""
+
+    def __init__(self, members, encounter):
+        self.members = tuple(members)
+        self.weights = WEIGHTS[encounter.mode]
+        self.has_weakness = bool(encounter.weaknesses)
+        specs = [c.spec for c in self.members]
+        self.groups = tuple(s.exclusivity_group for s in specs)
+        group_ids = dict.fromkeys(self.groups)
+        bits = {g: 1 << i for i, g in enumerate(group_ids)}
+        self.group_bits = tuple(bits[g] for g in self.groups)
+        self.sustain = tuple("SUSTAIN" in s.roles for s in specs)
+        self.carry = tuple("HYPERCARRY_DPS" in s.roles for s in specs)
+        self.weight = tuple(1.4 if h else .8 if u else 1 for h, u in zip(self.carry, self.sustain))
+        self.invested = tuple(investment(c) * w for c, w in zip(self.members, self.weight))
+        self.sp = tuple(s.sp_delta for s in specs)
+        self.mode = tuple(s.mode_scores.get(encounter.mode, 70) for s in specs)
+        self.traits = tuple(map(_traits, specs))
+        self.readiness = tuple(map(_readiness, self.members))
+        self.low = sum(1 << i for i, value in enumerate(self.readiness) if value < 1)
+        self.acheron = next((i for i, s in enumerate(specs) if s.id == "Acheron"), None)
+        self.herta = next((i for i, s in enumerate(specs) if s.id == "TheHerta"), None)
+        self.nihility = sum(1 << i for i, s in enumerate(specs) if s.path == Path.Nihility)
+        self.erudition = sum(1 << i for i, s in enumerate(specs) if s.path == Path.Erudition)
+        self.match = tuple(s.element in encounter.weaknesses for s in specs)
+        self.hit = tuple(
+            (self.carry[i] or "SUB_DPS" in s.roles)
+            and (self.match[i] or "WEAKNESS_IMPLANT" in s.tags or "COLORLESS_BREAK" in s.tags)
+            for i, s in enumerate(specs)
+        )
+        # 搭档关系任一方向声明即可，双向声明也只加一次。
+        positions = {}
+        for i, s in enumerate(specs):
+            positions.setdefault(s.id, []).append(i)
+        partners = [0] * len(specs)
+        for i, s in enumerate(specs):
+            for key in s.synergy_partners:
+                for j in positions.get(key, ()):
+                    partners[i] |= 1 << j
+                    partners[j] |= 1 << i
+        self.partners = tuple(partners)
+
+
+def _synergy(indices, ctx, reasons):
+    traits = seen = sustains = carries = 0
     score = 20
+    for i in indices:
+        score += _PARTNER_BONUS * (ctx.partners[i] & seen).bit_count()
+        seen |= 1 << i
+        traits |= ctx.traits[i]
+        sustains += ctx.sustain[i]
+        carries += ctx.carry[i]
+    low = seen & ctx.low
+    if reasons is not None or low:
+        for i, j in combinations(indices, 2):
+            if ctx.partners[i] & (1 << j):
+                bonus = _PARTNER_BONUS * min(ctx.readiness[i], ctx.readiness[j])
+                if bonus < _PARTNER_BONUS:
+                    score -= _PARTNER_BONUS - bonus
+                if reasons is not None:
+                    a, b = ctx.members[i].spec, ctx.members[j].spec
+                    note = "（练度折算）" if bonus < _PARTNER_BONUS else ""
+                    reasons.append(f"{a.name_zh}与{b.name_zh}搭档{note} +{bonus:g}")
+    for mask, provider, base, label in _RULE_MASKS:
+        if traits & mask != mask:
+            continue
+        bonus = base
+        # 同一机制取最强提供者，低练专辅不能挤掉已有的兼任收益。
+        is_break = provider == _TRAIT[Tag.BREAK_SUPPORT]
+        if low or is_break:
+            best = -1
+            for i in indices:
+                if ctx.traits[i] & provider:
+                    secondary = is_break and ctx.sustain[i]
+                    factor = ctx.readiness[i] * (.5 if secondary else 1.)
+                    if factor > best:
+                        best, source, sustain_only = factor, i, secondary
+            bonus *= best
+            if reasons is not None:
+                if sustain_only:
+                    label += "（生存位兼任）"
+                if ctx.readiness[source] < 1:
+                    label += "（练度折算）"
+        score += bonus
+        if reasons is not None:
+            reasons.append(f"{label} +{bonus:g}")
+    if ctx.herta in indices and (seen & ctx.erudition).bit_count() >= 2:
+        # 已经计过的智识搭档分不再重复给。
+        bonus = max(0, 30 - _PARTNER_BONUS * (ctx.partners[ctx.herta] & ctx.erudition & seen).bit_count())
+        score += bonus
+        if reasons is not None:
+            reasons.append(f"大黑塔双智识（扣除已有智识搭档分） +{bonus}")
+    if sustains > 1:
+        cost = (sustains - 1) * 15
+        score -= cost
+        if reasons is not None:
+            reasons.append(f"生存位重叠 -{cost}")
+    if carries > 1 and not traits & _TRAIT["DUAL_DPS_SUPPORT"]:
+        cost = (carries - 1) * (15 if len(indices) == 4 else 12)
+        score -= cost
+        if reasons is not None:
+            reasons.append(f"主输出冲突 -{cost}")
+    elif carries > 1 and reasons is not None:
+        reasons.append("双核辅助在队，免主输出冲突扣分")
+    # 先封顶普通协同，再扣核心机制缺位，避免溢出奖励抵消缺位。
+    if reasons is not None and score > 100:
+        reasons.append(f"协同上限 -{score - 100:g}")
+    score = min(100, score)
+    if len(indices) == 4 and ctx.acheron in indices:
+        eidolon = ctx.members[ctx.acheron].eidolon
+        required = 1 if eidolon >= 2 else 2
+        other = (seen & ctx.nihility).bit_count() - 1
+        cost = max(0, required - other) * 18
+        score -= cost
+        if reasons is not None:
+            note = f" -{cost}" if cost else "（已满足）"
+            reasons.append(f"黄泉{eidolon}魂·其他虚无 {other}/{required}{note}")
+    if reasons is not None and score < 0:
+        reasons.append(f"协同下限 +{-score:g}")
+    return max(0, score)
+
+
+def synergy(specs):
+    ctx = SearchContext((RosterEntry(s) for s in specs), EncounterConfig())
     reasons = []
-    for a, b in combinations(specs, 2):
-        if a.id in b.synergy_partners or b.id in a.synergy_partners:
-            score += 12
-            reasons.append(f"{a.name_zh}与{b.name_zh}搭档 +12")
-    for a, b, bonus, label in RULES:
-        if a in traits and b in traits:
-            score += bonus
-            reasons.append(f"{label} +{bonus}")
-    for role, cost, label in (("SUSTAIN", 15, "生存位重叠"), ("HYPERCARRY_DPS", 12, "主输出冲突")):
-        extra = sum(role in s.roles for s in specs) - 1
-        if extra > 0 and (role == "SUSTAIN" or "DUAL_DPS_SUPPORT" not in traits):
-            score -= extra * cost
-            reasons.append(f"{label} -{extra * cost}")
-    return min(100, max(0, score)), tuple(reasons)
+    return _synergy(range(len(ctx.members)), ctx, reasons), tuple(reasons)
+
+
+def _sp_score(net):
+    return max(0, 100 + net * 35) if net < 0 else max(80, 100 - net * 5)
+
+
+def _sp_rating(net):
+    if net < 0:
+        return "SP-Negative"
+    return "SP-Positive" if net >= .5 else "SP-Neutral"
 
 
 def sp_economy(net):
-    if net < 0:
-        return max(0, 100 + net * 35), "SP-Negative"
-    return max(80, 100 - net * 5), "SP-Positive" if net >= .5 else "SP-Neutral"
+    return _sp_score(net), _sp_rating(net)
+
+
+def _eval_score(indices, ctx, *, parts=None, reasons=None):
+    # 保留原先 sum 的累加顺序与精度，只有最终入围者需要分项与解释。
+    inv = sum(map(ctx.invested.__getitem__, indices)) / sum(map(ctx.weight.__getitem__, indices))
+    syn = _synergy(indices, ctx, reasons)
+    elem = 50.0
+    if ctx.has_weakness:
+        matched = sum(map(ctx.match.__getitem__, indices))
+        hit = any(map(ctx.hit.__getitem__, indices))
+        elem = min(25, matched * 10)
+        if hit:
+            elem = 65
+            if matched > 1:
+                if any(ctx.match[i] and ctx.hit[i] for i in indices):
+                    elem = min(100, 65 + (matched - 1) * 12)
+                elif reasons is not None:
+                    reasons.append("仅靠植弱或无视弱点命中，弱点分为65，同属性辅助不追加分数")
+    net = round(sum(map(ctx.sp.__getitem__, indices)), 8)
+    sp = _sp_score(net)
+    mode = sum(map(ctx.mode.__getitem__, indices)) / len(indices)
+    if parts is not None:
+        parts.update(investment=inv, synergy=syn, weakness=elem, sp=sp, mode=mode, rating=_sp_rating(net))
+    a, b, c, d, e = ctx.weights
+    return round(sum((inv * a, syn * b, elem * c, sp * d, mode * e)), 8)
+
+
+def explain_team(indices, ctx):
+    parts, reasons = {}, []
+    score = _eval_score(indices, ctx, parts=parts, reasons=reasons)
+    members = tuple(ctx.members[i] for i in indices)
+    rating = parts.pop("rating")
+    return TeamRecommendation(members, score, parts, rating, tuple(reasons))
 
 
 def score_team(members, encounter):
-    specs = [c.spec for c in members]
-    weights = [1.4 if "HYPERCARRY_DPS" in s.roles else .8 if "SUSTAIN" in s.roles else 1 for s in specs]
-    inv = sum(investment(c) * w for c, w in zip(members, weights)) / sum(weights)
-    syn, reasons = synergy(specs)
-    matched = sum(s.element in encounter.weaknesses for s in specs)
-    hit = any(("HYPERCARRY_DPS" in s.roles or "SUB_DPS" in s.roles)
-              and (s.element in encounter.weaknesses or "WEAKNESS_IMPLANT" in s.tags
-                   or "COLORLESS_BREAK" in s.tags) for s in specs)
-    elem = min(100, 65 + max(0, matched - 1) * 12) if hit else min(25, matched * 10)
-    if not encounter.weaknesses:
-        elem = 50.0
-    sp, rating = sp_economy(round(sum(s.sp_delta for s in specs), 8))
-    mode = sum(s.mode_scores.get(encounter.mode, 70) for s in specs) / len(specs)
-    parts = dict(investment=inv, synergy=syn, weakness=elem, sp=sp, mode=mode)
-    total = sum(x * w for x, w in zip(parts.values(), WEIGHTS[encounter.mode]))
-    return TeamRecommendation(tuple(members), round(total, 8), parts, rating, reasons)
+    ctx = SearchContext(members, encounter)
+    return explain_team(range(len(ctx.members)), ctx)

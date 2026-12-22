@@ -1,7 +1,7 @@
 from itertools import combinations
 
 from .catalog import SKINS
-from .scoring import investment, score_team
+from .scoring import SearchContext, _eval_score, explain_team, investment
 
 
 def sustain(c):
@@ -35,26 +35,89 @@ def spread(items, groups):
     return selected + rest
 
 
-def beam(pool, size, encounter, width, fixed):
-    # 固定索引递增，避免同一组合的不同排列挤占搜索宽度。生存位放在末尾。
-    pool.sort(key=sustain)
+def beam(ctx, size, width, fixed, min_sustain):
+    # 锁定者排在索引前缀，spread 只比较自由位置，避免所有组合因锁定角色重叠。
     states = [()]
     for depth in range(1, size + 1):
         expanded = []
         for state in states:
-            for i in range(state[-1] + 1 if state else 0, len(pool) - size + depth):
-                indices = (*state, i)
-                members = fixed + tuple(pool[j] for j in indices)
-                if len({c.spec.exclusivity_group for c in members}) != depth + len(fixed) or sum(map(sustain, members)) > 2:
+            prefix = fixed + state
+            used = sum(ctx.group_bits[j] for j in prefix)
+            sustains = sum(ctx.sustain[j] for j in prefix)
+            start = state[-1] + 1 if state else len(fixed)
+            for i in range(start, len(ctx.members) - size + depth):
+                count = sustains + ctx.sustain[i]
+                if used & ctx.group_bits[i] or count > 2:
                     continue
                 if depth == size:
-                    if encounter.allow_sustainless or any(map(sustain, members)):
-                        yield members[len(fixed):]
+                    if count >= min_sustain:
+                        yield (*prefix, i)
                 else:
-                    expanded.append((score_team(members, encounter).score, indices))
+                    expanded.append((_eval_score((*prefix, i), ctx), (*state, i)))
         expanded.sort(key=lambda item: -item[0])
         expanded = spread(expanded, lambda item: item[1])
         states = [indices for _, indices in expanded[:width]]
+
+
+def _diverse(ranked, ctx, size, top_k):
+    if top_k <= 20 or len(ranked) <= top_k:
+        return ranked[:top_k]
+
+    # 保留预搜前 20 名，用原排名标识候选，确保同分时优先选排名靠前者。
+    head = 20
+    chosen = list(range(head))
+    picked = set(chosen)
+
+    # 不截断尾部。首遍避开榜首，随后每遍重新寻找一批彼此互斥的队伍。
+    disjoint_end = head + min(top_k // 4, top_k - head)
+    bits = ctx.group_bits
+    masks = [sum(map(bits.__getitem__, ids)) for _, ids in ranked]
+    for sweep in range(4):
+        used = masks[0] if sweep == 0 else 0
+        for rank in range(head, len(ranked)):
+            if rank in picked or used & masks[rank]:
+                continue
+            chosen.append(rank)
+            picked.add(rank)
+            used |= masks[rank]
+            if len(chosen) == disjoint_end:
+                break
+        if len(chosen) == disjoint_end:
+            break
+
+    # 频次按互斥组合并，含生存位的组每次入选计两次。惩罚只用于选队。
+    mmr_cap = min(top_k // 4, top_k - len(chosen))
+    if mmr_cap:
+        sustain = {g for g, flag in zip(ctx.groups, ctx.sustain) if flag}
+        frequency = dict.fromkeys(ctx.groups, 0)
+
+        def record(rank):
+            for i in ranked[rank][1]:
+                group = ctx.groups[i]
+                frequency[group] += 2 if group in sustain else 1
+
+        def priority(rank):
+            score, ids = ranked[rank]
+            return score - .6 * sum(frequency[ctx.groups[i]] for i in ids)
+
+        for rank in chosen:
+            record(rank)
+        end = min(len(ranked), max(250, top_k * 5))
+        window = [rank for rank in range(head, end) if rank not in picked]
+        for _ in range(mmr_cap):
+            best = max(window, key=priority)
+            window.remove(best)
+            chosen.append(best)
+            picked.add(best)
+            record(best)
+
+    # 剩余名额按原分补齐，最终仍按原分排序供分支定界使用。
+    for rank in range(head, len(ranked)):
+        if len(chosen) == top_k:
+            break
+        if rank not in picked:
+            chosen.append(rank)
+    return [ranked[i] for i in sorted(chosen)]
 
 
 def recommend(roster, encounter, top_k=5, *, beam_width=64, diverse=False):
@@ -78,26 +141,20 @@ def recommend(roster, encounter, top_k=5, *, beam_width=64, diverse=False):
         pool = shortlist(pool, encounter, locked)
     free = [c for c in pool if c.spec.exclusivity_group not in groups]
     slots = size - len(fixed)
-    candidates = combinations(free, slots)
     if large and slots:
-        candidates = beam(free, slots, encounter, beam_width, fixed)
-    ranked = []
-    for subset in candidates:
-        team = fixed + subset
-        if (len({c.spec.exclusivity_group for c in team}) == size
-                and (0 if encounter.allow_sustainless else 1) <= sum(map(sustain, team)) <= 2):
-            ranked.append(score_team(team, encounter))
-    ranked.sort(key=lambda t: -t.score)
-    if not diverse:
-        return ranked[:top_k]
-    # 初轮保留真实前 20 名，扩容时优先补入不争抢同一批角色的组合。
-    chosen = ranked[:20]
-    rest, seen = [], set()
-    for team in spread(ranked[20:], lambda t: t.groups):
-        cores = set(combinations(sorted(team.groups), max(1, size - 1)))
-        if seen.isdisjoint(cores):
-            chosen.append(team)
-            seen.update(cores)
-        else:
-            rest.append(team)
-    return sorted((chosen + rest)[:top_k], key=lambda t: -t.score)
+        free.sort(key=sustain)
+    ctx = SearchContext((*fixed, *free), encounter)
+    prefix = tuple(range(len(fixed)))
+    minimum = 0 if encounter.allow_sustainless else 1
+    if large and slots:
+        candidates = beam(ctx, slots, beam_width, prefix, minimum)
+    else:
+        candidates = (
+            prefix + subset for subset in combinations(range(len(fixed), len(ctx.members)), slots)
+            if len({ctx.groups[i] for i in subset}) == slots
+            and minimum <= sum(map(ctx.sustain.__getitem__, prefix + subset)) <= 2
+        )
+    ranked = [(_eval_score(indices, ctx), indices) for indices in candidates]
+    ranked.sort(key=lambda item: -item[0])
+    selected = _diverse(ranked, ctx, size, top_k) if diverse and top_k > 20 else ranked[:top_k]
+    return [explain_team(indices, ctx) for _, indices in selected]

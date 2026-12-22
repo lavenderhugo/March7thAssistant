@@ -410,3 +410,320 @@ def test_static_preview_cache(tmp_path, monkeypatch):
     assert load_catalog(require_portraits=False) is None
     records.write_bytes(CATALOG.read_bytes() + b" ")
     assert load_catalog(require_portraits=False).specs == first.specs
+
+
+# 固定 60 候选最优分，另用笛卡尔积核对完整 Top-5。
+@pytest.mark.parametrize("size, expected", [(10, 135.9725), (18, 210.3600)])
+def test_full_candidate_search(catalog, roster, size, expected):
+    from itertools import product
+
+    pool = (pick(catalog, "DanHeng Serval Huohuo Lynx Cipher Jiaoqiu Acheron RinTohsaka Gallagher Cerydra")
+            if size == 10 else roster[:18])
+    nodes = [EncounterConfig(weaknesses={w}) for w in ("Fire", "Wind", "Ice")[:2 if size == 10 else 3]]
+    options = [recommend(pool, e, 60, diverse=True) for e in nodes]
+    groups = {id(team): team.groups for teams in options for team in teams}
+    valid = [teams for teams in product(*options)
+             if len(set().union(*(groups[id(t)] for t in teams))) == 4 * len(nodes)]
+    valid.sort(key=lambda ts: (-round(sum(t.score for t in ts), 8), -min(t.score for t in ts)))
+    solver = DisjointTeamSolver()
+    assert solver.solve_nodes(pool, nodes)[0].total_score == expected
+    assert [r.teams for r in solver.solve_nodes(pool, nodes, 5)] == valid[:5]
+
+
+def test_warm_start_preserves_ties_and_does_not_duplicate(catalog, roster, monkeypatch):
+    from module.team_builder import solver
+
+    def candidate(ids, score):
+        return replace(score_team(pick(catalog, ids), EncounterConfig()), score=score)
+
+    a = candidate("Arlan Asta Hanya Bailu", 80)
+    b = candidate("Firefly RuanMei Gallagher Saber", 70)
+    # 前 20 只有 b + c。完整候选里的 a + d 总分相同，最低分更高。
+    c = candidate("Arlan Asta Hanya Bailu", 90)
+    d = candidate("Firefly RuanMei Gallagher Saber", 80)
+    blocked = [candidate(f"Arlan Saber Gallagher {x.id}", 85) for x in roster
+               if x.id not in {"Arlan", "Saber", "Gallagher"}][:19]
+    options = [[a, b], [c, *blocked, d]]
+    nodes = [EncounterConfig(weaknesses={w}) for w in ("Fire", "Ice")]
+    monkeypatch.setattr(solver, "recommend", lambda _, e, *args, **kwargs: options[nodes.index(e)])
+    result = DisjointTeamSolver().solve_nodes([], nodes)
+    assert result[0].teams == (a, d)
+    assert [r.teams for r in DisjointTeamSolver().solve_nodes([], nodes, 3)] == [(a, d), (b, c)]
+
+
+def test_scalar_search_only_explains_finalists(roster, monkeypatch):
+    from module.team_builder import engine
+
+    calls = []
+    original = engine.explain_team
+
+    def explain(indices, ctx):
+        calls.append(indices)
+        return original(indices, ctx)
+
+    monkeypatch.setattr(engine, "explain_team", explain)
+    for pool in (roster[:18], roster):
+        calls.clear()
+        encounter = EncounterConfig(Mode.AS, {"Fire"}, locked_ids={"Arlan"})
+        teams = recommend(pool, encounter, 5)
+        assert len(calls) == len(teams) == 5
+        for team in teams:
+            assert team == score_team(team.members, encounter)
+
+
+def test_duplicate_traits_do_not_carry_into_adjacent_bits(catalog):
+    from module.team_builder.scoring import SearchContext
+
+    team = pick(catalog, "Acheron Jiaoqiu Pela Aventurine")
+    spec = team[0].spec
+    duplicate = replace(spec, roles=spec.roles * 2, tags=spec.tags * 2)
+    changed = [replace(team[0], spec=duplicate), *team[1:]]
+    e = EncounterConfig()
+    assert SearchContext(changed, e).traits == SearchContext(team, e).traits
+    assert score_team(changed, e).score == score_team(team, e).score
+
+
+def test_acheron_requirement_only_for_full_team(catalog):
+    team = pick(catalog, "Acheron Pela Sunday Aventurine")
+    e = EncounterConfig()
+    e1 = [replace(team[0], eidolon=1), *team[1:]]
+    e2 = [replace(team[0], eidolon=2), *team[1:]]
+    assert score_team(e1[:3], e).components["synergy"] == score_team(e2[:3], e).components["synergy"]
+    assert score_team(e1, e).components["synergy"] == score_team(e2, e).components["synergy"] - 18
+    assert "黄泉1魂·其他虚无 1/2 -18" in score_team(e1, e).reasons
+    assert "黄泉2魂·其他虚无 1/1（已满足）" in score_team(e2, e).reasons
+
+
+@pytest.mark.parametrize("partner, bonus", [("Herta", 18), ("Serval", 30)])
+def test_erudition_partner_not_paid_twice(catalog, partner, bonus):
+    team = pick(catalog, f"TheHerta {partner} Tribbie Huohuo")
+    result = score_team(team, EncounterConfig())
+    assert f"大黑塔双智识（扣除已有智识搭档分） +{bonus}" in result.reasons
+
+
+def test_low_support_scaling_and_sustain_fallback(catalog):
+    from module.team_builder.scoring import SearchContext, _eval_score, explain_team
+
+    team = pick(catalog, "Firefly RuanMei Gallagher StelleImaginary")
+    team[1] = replace(team[1], trace_ratio=0)
+    team[3] = replace(team[3], level=40, trace_ratio=.2)
+    ctx = SearchContext(team, EncounterConfig())
+    result = explain_team(range(4), ctx)
+    assert result.score == _eval_score(range(4), ctx)
+    assert "击破辅助（生存位兼任） +12.5" in result.reasons
+    assert "超击破（练度折算） +10" in result.reasons
+    assert any("搭档（练度折算） +4" in reason for reason in result.reasons)
+    assert result.components["synergy"] == pytest.approx(20 + 12 + 4 + 12.5 + 10)
+
+
+def test_bypass_does_not_count_supports_as_natural_dps_hits(catalog):
+    team = pick(catalog, "Firefly Jiaoqiu Pela Aventurine")
+    e = EncounterConfig(weaknesses={"Ice", "Imaginary"})
+    result = score_team(team, e)
+    assert result.components["weakness"] == 65
+    assert any("仅靠植弱" in reason for reason in result.reasons)
+    assert score_team(team, EncounterConfig(weaknesses={"Fire"})).components["weakness"] == 77
+
+
+def test_three_carries_charge_each_extra_slot_and_explain_floor(catalog):
+    team = pick(catalog, "Arlan Saber Acheron Bailu")
+    result = score_team(team, EncounterConfig())
+    assert "主输出冲突 -30" in result.reasons
+    assert "黄泉0魂·其他虚无 0/2 -36" in result.reasons
+    assert result.components["synergy"] == 0
+    assert any(reason.startswith("协同下限 +") for reason in result.reasons)
+
+
+def test_diverse_keeps_high_scoring_ice_team_and_alternatives(roster):
+    pool = roster[:18]
+    ice = EncounterConfig(weaknesses={"Ice"})
+    raw = recommend(pool, ice, 60)
+    teams = recommend(pool, ice, 60, diverse=True)
+    assert {m.id for m in raw[44].members} == {"Asta", "Bronya", "Boothill", "DanHengPermansorTerrae"}
+    assert teams[:20] == raw[:20]
+    assert raw[44] in teams
+    assert len({t.groups for t in teams}) == 60
+    assert any(t not in raw for t in teams[45:])
+
+
+def test_acheron_penalty_after_synergy_cap(catalog):
+    from module.team_builder.scoring import SearchContext, _eval_score, explain_team
+
+    team = pick(catalog, "Acheron Gallagher Firefly Fugue")
+    ctx = SearchContext(team, EncounterConfig())
+    result = explain_team(range(4), ctx)
+    assert result.components["synergy"] == 82
+    assert result.reasons[-2:] == ("协同上限 -21", "黄泉0魂·其他虚无 1/2 -18")
+    assert _eval_score(range(4), ctx) == result.score
+
+
+def test_acheron_prefers_second_nihility_over_robin(catalog):
+    core = "Acheron Pela Aventurine"
+    pool = [replace(m, trace_ratio=1., lc_score=1.) for m in pick(catalog, core + " Guinaifen Robin")]
+    first, second = recommend(pool, EncounterConfig(locked_ids=frozenset(core.split())), 2)
+    assert "Guinaifen" in {m.id for m in first.members}
+    assert "黄泉0魂·其他虚无 1/2 -18" in second.reasons
+
+
+def test_moc_serval_activates_erudition_even_when_pela_competes(catalog):
+    core = "TheHerta Tribbie Huohuo"
+    pool = [replace(m, trace_ratio=1., lc_score=1.) for m in pick(catalog, core + " Serval Pela")]
+    options = recommend(pool, EncounterConfig(Mode.MOC, locked_ids=frozenset(core.split())), 2)
+    by_id = {m.id: t for t in options for m in t.members if m.id in {"Serval", "Pela"}}
+    serval, pela = by_id["Serval"], by_id["Pela"]
+    assert serval.components["synergy"] == pela.components["synergy"] + 30
+    # P2-A 希露瓦总分落后 0.12，允许缩小差距或反超。留出集仍按实际胜负计分。
+    assert round(pela.score - serval.score, 8) <= .12
+
+
+def test_free_nodes_share_jiaoqiu_with_acheron_instead_of_firefly(catalog):
+    pool = pick(catalog, "YaoGuang SilverWolf Hysilens Pela Acheron Jade Gepard March7th Luocha "
+                         "DanHengPermansorTerrae Lingsha Jiaoqiu Fugue Firefly CaelumRemembrance "
+                         "Tribbie StellePreservation")
+    nodes = [EncounterConfig(Mode.PF, weaknesses={w}) for w in ("Fire", "Wind")]
+    fire, wind = DisjointTeamSolver().solve_nodes(pool, nodes)[0].teams
+    assert "Firefly" in {m.id for m in fire.members}
+    assert {"Acheron", "Pela", "Jiaoqiu"} <= {m.id for m in wind.members}
+    assert fire.groups.isdisjoint(wind.groups)
+
+
+@pytest.mark.parametrize("mode, weakness, ids, baseline", [
+    # Seed 9999，18 人第 4 池与 20 人第 11 池（从零计数）。45+15 分别无解、跌 25.505 分。
+    (Mode.PF, "Wind", "DanHeng Boothill Huohuo Ashveil StelleImaginary BlackSwan Cyrene Evanescia "
+     "StellePreservation Clara Saber Luocha Pearl Xueyi JingYuan Argenti Cipher Jade", 181.515),
+    (Mode.AS, "Ice", "Phainon TheHerta Welt Jingliu Jiaoqiu Anaxa StelleRemembrance Luocha "
+     "StelleImaginary FuXuan Hysilens Yukong Robin HimekoNova Guinaifen Arlan Castorice Cerydra "
+     "Hyacine Misha", 203.71),
+])
+def test_same_weakness_three_nodes(catalog, mode, weakness, ids, baseline):
+    nodes = [EncounterConfig(mode, {weakness})] * 3
+    solutions = DisjointTeamSolver().solve_nodes(pick(catalog, ids), nodes)
+    assert solutions
+    best = solutions[0]
+    assert len(set().union(*(t.groups for t in best.teams))) == 12
+    assert best.total_score >= baseline
+
+
+@pytest.mark.parametrize("limit", [1, 20, 21, 24, 40, 60, 90, 400])
+def test_diverse_invariants_and_deep_tail(roster, limit):
+    from itertools import combinations
+    from module.team_builder.engine import _diverse
+    from module.team_builder.scoring import SearchContext
+
+    ctx = SearchContext(roster[:18], EncounterConfig())
+    # 前 320 队都含第一个角色，只有窗口外最后一队与榜首完全互斥。
+    ranked = [(100 - i // 5, (0, *ids)) for i, ids in enumerate(combinations(range(1, 17), 3)) if i < 320]
+    ranked.append((0, (10, 11, 12, 13)))
+    selected = _diverse(ranked, ctx, 4, limit)
+    assert selected == _diverse(ranked, ctx, 4, limit)
+    assert selected[:20] == ranked[:min(limit, 20)]
+    assert len(selected) == len(set(selected)) == min(limit, len(ranked))
+    assert set(selected) <= set(ranked)
+    assert all(a[0] >= b[0] for a, b in zip(selected, selected[1:]))
+    if limit > 20:
+        assert ranked[-1] in selected
+
+
+def test_golden_choice_candidates_are_available(catalog):
+    # 黄金集脚本只在本地维护，干净检出时不随生产代码分发。
+    from pathlib import Path
+
+    if not (Path(__file__).resolve().parents[2] / "docs" / "team_builder_eval_skeleton.py").is_file():
+        pytest.skip("本地黄金集脚本未随仓库分发")
+    from docs import team_builder_eval_skeleton as evaluation
+
+    class CheckedModel(evaluation.V1BaselineModel):
+        checked = 0
+
+        def solve(self, roster, encounters, top_k=1):
+            first, other = encounters
+            if first.locked_ids:
+                assert first.locked_ids.isdisjoint(other.locked_ids)
+                reserved = {m.spec.exclusivity_group for m in roster if m.id in other.locked_ids}
+                pool = [m for m in roster if m.id not in other.locked_ids]
+                assert reserved.isdisjoint(m.spec.exclusivity_group for m in pool)
+                alternatives = {m.id for m in pool} - first.locked_ids
+                assert len(alternatives) == 2
+                options = recommend(pool, first, 2)
+                assert len(options) == 2
+                assert {m.id for t in options for m in t.members} - first.locked_ids == alternatives
+                self.checked += 1
+            return super().solve(roster, encounters, top_k)
+
+    model = CheckedModel()
+    evaluation._check_sanity_cases(model, catalog)
+    assert model.checked == 9
+
+
+def test_diverse_counts_sustain_frequency_across_forms(catalog, roster):
+    from module.team_builder.engine import _diverse
+    from module.team_builder.scoring import SearchContext
+
+    members = pick(catalog, "Acheron StellePreservation Pela StelleImaginary")
+    groups = {m.spec.exclusivity_group for m in members}
+    for member in roster:
+        if member.spec.exclusivity_group not in groups:
+            members.append(member)
+            groups.add(member.spec.exclusivity_group)
+    ctx = SearchContext(members, EncounterConfig())
+    # 所有队共用黄泉，首遍无互斥队，接下来三遍各取一队。最后一个名额由 MMR 决定。
+    ranked = [(100, (0, 1, 2, i)) for i in range(4, 27)]
+    # 存护星和佩拉同频。同谐星沿用同一互斥组的生存权重，故佩拉队胜出。
+    ranked.extend([(80, (0, 3, 27, 28)), (79, (0, 2, 27, 28))])
+    assert ctx.groups[1] == ctx.groups[3]
+    assert _diverse(ranked, ctx, 4, 24) == ranked[:23] + [ranked[-1]]
+
+
+def test_expand_tight_three_node_partition(catalog):
+    # Seed 20261222，12 人第 3 池（从零计数），首轮各节点有队但无法组合。
+    pool = pick(catalog, "RinTohsaka FuXuan TheHerta Yunli StelleRemembrance Serval Evanescia "
+                         "Lynx March7th Kafka TheDahlia Seele")
+    nodes = [EncounterConfig(Mode.MOC, {w}) for w in ("Physical", "Imaginary", "Fire")]
+    solver = DisjointTeamSolver()
+    initial = [recommend(pool, node, 60, diverse=True) for node in nodes]
+    assert all(initial) and not solver._search(initial, 1)
+    results = solver.solve_nodes(pool, nodes)
+    assert results and not solver.diagnostic
+    best = results[0]
+    assert best.total_score >= 133.90
+    assert len(best.teams) == 3
+    assert all(len(t.members) == 4 and 1 <= sum("SUSTAIN" in m.spec.roles for m in t.members) <= 2
+               for t in best.teams)
+    assert len(set().union(*(t.groups for t in best.teams))) == 12
+    assert {m.id for t in best.teams for m in t.members} == {m.id for m in pool}
+
+
+def test_diverse_ties_preserve_original_rank(roster):
+    from itertools import combinations
+    from module.team_builder.engine import _diverse
+    from module.team_builder.scoring import SearchContext
+
+    ctx = SearchContext(roster[:18], EncounterConfig())
+    # 第 22 名与榜首互斥，先于第 21 名被选入，但同分时仍须按原排名返回。
+    ranked = [(90, (0, *ids)) for ids in list(combinations(range(1, 9), 3))[:20]]
+    ranked.extend([(80, (0, 1, 8, 9)), (80, (10, 11, 12, 13)), (1, (0, 1, 2, 14))])
+    assert _diverse(ranked, ctx, 4, 22) == ranked[:22]
+
+
+def test_only_retry_once_for_nonempty_incompatible_candidates(catalog, roster, monkeypatch):
+    from module.team_builder import solver
+
+    limits = []
+
+    def tracked(pool, node, limit, *, diverse):
+        assert diverse
+        limits.append(limit)
+        return recommend(pool, node, limit, diverse=diverse)
+
+    monkeypatch.setattr(solver, "recommend", tracked)
+    engine = DisjointTeamSolver()
+    nodes = [EncounterConfig(weaknesses={"Fire"})] * 3
+    pool = pick(catalog, "Bailu Gallagher Acheron Arlan Pela Sunday Robin Firefly Blade Herta Asta Hanya")
+    assert not engine.solve_nodes(pool, nodes)
+    assert engine.diagnostic and limits == [60, 120]
+    limits.clear()
+    assert engine.solve_nodes(roster, nodes)
+    assert not engine.diagnostic and limits == [60]
+    limits.clear()
+    assert not engine.solve_nodes(pool[2:], nodes)
+    assert engine.diagnostic and limits == [60]
