@@ -1,0 +1,2315 @@
+{
+  "Arlan": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "阿兰",
+    "name_en": "Arlan",
+    "path": "Destruction",
+    "element": "Lightning",
+    "rarity": 4,
+    "exclusivity_group": "Arlan",
+    "aliases": []
+  },
+  "Asta": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "艾丝妲",
+    "name_en": "Asta",
+    "path": "Harmony",
+    "element": "Fire",
+    "rarity": 4,
+    "exclusivity_group": "Asta",
+    "aliases": []
+  },
+  "Bailu": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "白露",
+    "name_en": "Bailu",
+    "path": "Abundance",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "Bailu",
+    "aliases": []
+  },
+  "Bronya": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "ACTION_ADVANCE"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 89,
+      "PF": 77,
+      "AS": 90
+    },
+    "synergy_partners": [
+      "Boothill",
+      "Jingliu",
+      "Blade"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "布洛妮娅",
+    "name_en": "Bronya",
+    "path": "Harmony",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Bronya",
+    "aliases": []
+  },
+  "Boothill": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "BREAK_DPS",
+      "WEAKNESS_IMPLANT"
+    ],
+    "sp_delta": -0.5,
+    "mode_scores": {
+      "MOC": 94,
+      "PF": 45,
+      "AS": 99
+    },
+    "synergy_partners": [
+      "RuanMei",
+      "Bronya",
+      "Fugue"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "波提欧",
+    "name_en": "Boothill",
+    "path": "Hunt",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Boothill",
+    "aliases": []
+  },
+  "DanHeng": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 80
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "丹恒",
+    "name_en": "Dan Heng",
+    "path": "Hunt",
+    "element": "Wind",
+    "rarity": 4,
+    "exclusivity_group": "DanHeng",
+    "aliases": []
+  },
+  "DanHengImbibitorLunae": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -2.0,
+    "mode_scores": {
+      "MOC": 89,
+      "PF": 74,
+      "AS": 85
+    },
+    "synergy_partners": [
+      "Sparkle",
+      "Tingyun"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "丹恒·饮月",
+    "name_en": "Dan Heng • Imbibitor Lunae",
+    "path": "Destruction",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "DanHengImbibitorLunae",
+    "aliases": []
+  },
+  "DanHengPermansorTerrae": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "丹恒·腾荒",
+    "name_en": "Dan Heng • Permansor Terrae",
+    "path": "Preservation",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "DanHengPermansorTerrae",
+    "aliases": []
+  },
+  "Jade": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "FUA_SUB_DPS"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 82,
+      "PF": 99,
+      "AS": 78
+    },
+    "synergy_partners": [
+      "TheHerta",
+      "Blade"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "翡翠",
+    "name_en": "Jade",
+    "path": "Erudition",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Jade",
+    "aliases": []
+  },
+  "Feixiao": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "FUA_DPS"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 98,
+      "PF": 68,
+      "AS": 96
+    },
+    "synergy_partners": [
+      "Robin",
+      "TopazandNumby",
+      "March7thImaginary",
+      "Aventurine"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "飞霄",
+    "name_en": "Feixiao",
+    "path": "Hunt",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Feixiao",
+    "aliases": []
+  },
+  "FuXuan": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "符玄",
+    "name_en": "Fu Xuan",
+    "path": "Preservation",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "FuXuan",
+    "aliases": []
+  },
+  "Guinaifen": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "桂乃芬",
+    "name_en": "Guinaifen",
+    "path": "Nihility",
+    "element": "Fire",
+    "rarity": 4,
+    "exclusivity_group": "Guinaifen",
+    "aliases": []
+  },
+  "Huohuo": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.0,
+    "mode_scores": {
+      "MOC": 95,
+      "PF": 93,
+      "AS": 90
+    },
+    "synergy_partners": [
+      "Yunli",
+      "Aglaea"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "藿藿",
+    "name_en": "Huohuo",
+    "path": "Abundance",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Huohuo",
+    "aliases": []
+  },
+  "Sparkle": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "ACTION_ADVANCE"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 92,
+      "PF": 84,
+      "AS": 89
+    },
+    "synergy_partners": [
+      "DanHengImbibitorLunae",
+      "Archer"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "花火",
+    "name_en": "Sparkle",
+    "path": "Harmony",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Sparkle",
+    "aliases": []
+  },
+  "Hook": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "虎克",
+    "name_en": "Hook",
+    "path": "Destruction",
+    "element": "Fire",
+    "rarity": 4,
+    "exclusivity_group": "Hook",
+    "aliases": []
+  },
+  "Acheron": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "DEBUFF_DPS",
+      "COLORLESS_BREAK"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 97,
+      "PF": 96,
+      "AS": 94
+    },
+    "synergy_partners": [
+      "Jiaoqiu",
+      "Pela",
+      "SilverWolf"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "黄泉",
+    "name_en": "Acheron",
+    "path": "Nihility",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "Acheron",
+    "aliases": []
+  },
+  "Herta": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "FUA_SUB_DPS"
+    ],
+    "sp_delta": -0.5,
+    "mode_scores": {
+      "MOC": 68,
+      "PF": 99,
+      "AS": 69
+    },
+    "synergy_partners": [
+      "Himeko",
+      "TheHerta"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "黑塔",
+    "name_en": "Herta",
+    "path": "Erudition",
+    "element": "Ice",
+    "rarity": 4,
+    "exclusivity_group": "Herta",
+    "aliases": []
+  },
+  "BlackSwan": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [
+      "DOT_DPS"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 90,
+      "PF": 96,
+      "AS": 86
+    },
+    "synergy_partners": [
+      "Kafka",
+      "Hysilens"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "黑天鹅",
+    "name_en": "Black Swan",
+    "path": "Nihility",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "BlackSwan",
+    "aliases": []
+  },
+  "Hanya": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "寒鸦",
+    "name_en": "Hanya",
+    "path": "Harmony",
+    "element": "Physical",
+    "rarity": 4,
+    "exclusivity_group": "Hanya",
+    "aliases": []
+  },
+  "Jingliu": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "镜流",
+    "name_en": "Jingliu",
+    "path": "Destruction",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "Jingliu",
+    "aliases": []
+  },
+  "Gallagher": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [
+      "BREAK_SUPPORT"
+    ],
+    "sp_delta": 1.0,
+    "mode_scores": {
+      "MOC": 86,
+      "PF": 78,
+      "AS": 95
+    },
+    "synergy_partners": [
+      "Firefly",
+      "Acheron"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "加拉赫",
+    "name_en": "Gallagher",
+    "path": "Abundance",
+    "element": "Fire",
+    "rarity": 4,
+    "exclusivity_group": "Gallagher",
+    "aliases": []
+  },
+  "Gepard": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "杰帕德",
+    "name_en": "Gepard",
+    "path": "Preservation",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "Gepard",
+    "aliases": []
+  },
+  "Jiaoqiu": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [
+      "DOT_DPS"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 94,
+      "PF": 98,
+      "AS": 87
+    },
+    "synergy_partners": [
+      "Acheron",
+      "Kafka"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "椒丘",
+    "name_en": "Jiaoqiu",
+    "path": "Nihility",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "Jiaoqiu",
+    "aliases": []
+  },
+  "JingYuan": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "FUA_DPS"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 91,
+      "PF": 96,
+      "AS": 86
+    },
+    "synergy_partners": [
+      "Sunday",
+      "Tingyun"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "景元",
+    "name_en": "Jing Yuan",
+    "path": "Erudition",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "JingYuan",
+    "aliases": []
+  },
+  "Himeko": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "FUA_DPS",
+      "BREAK_DPS"
+    ],
+    "sp_delta": -0.7,
+    "mode_scores": {
+      "MOC": 78,
+      "PF": 99,
+      "AS": 84
+    },
+    "synergy_partners": [
+      "Herta",
+      "Fugue"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "姬子",
+    "name_en": "Himeko",
+    "path": "Erudition",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "Himeko",
+    "aliases": []
+  },
+  "Kafka": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "DOT_DETONATOR"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 92,
+      "PF": 96,
+      "AS": 88
+    },
+    "synergy_partners": [
+      "BlackSwan",
+      "Hysilens",
+      "Sampo"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "卡芙卡",
+    "name_en": "Kafka",
+    "path": "Nihility",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "Kafka",
+    "aliases": []
+  },
+  "Clara": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "克拉拉",
+    "name_en": "Clara",
+    "path": "Destruction",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Clara",
+    "aliases": []
+  },
+  "Luocha": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "罗刹",
+    "name_en": "Luocha",
+    "path": "Abundance",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "Luocha",
+    "aliases": []
+  },
+  "Luka": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "卢卡",
+    "name_en": "Luka",
+    "path": "Nihility",
+    "element": "Physical",
+    "rarity": 4,
+    "exclusivity_group": "Luka",
+    "aliases": []
+  },
+  "Lynx": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "玲可",
+    "name_en": "Lynx",
+    "path": "Abundance",
+    "element": "Quantum",
+    "rarity": 4,
+    "exclusivity_group": "Lynx",
+    "aliases": []
+  },
+  "Rappa": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "BREAK_DPS",
+      "COLORLESS_BREAK"
+    ],
+    "sp_delta": -0.3,
+    "mode_scores": {
+      "MOC": 88,
+      "PF": 99,
+      "AS": 93
+    },
+    "synergy_partners": [
+      "Fugue",
+      "RuanMei",
+      "Lingsha"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "乱破",
+    "name_en": "Rappa",
+    "path": "Erudition",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "Rappa",
+    "aliases": []
+  },
+  "Lingsha": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [
+      "BREAK_SUPPORT",
+      "FUA_SUB_DPS"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 94,
+      "PF": 98,
+      "AS": 97
+    },
+    "synergy_partners": [
+      "Firefly",
+      "Rappa"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "灵砂",
+    "name_en": "Lingsha",
+    "path": "Abundance",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "Lingsha",
+    "aliases": []
+  },
+  "Firefly": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "BREAK_DPS",
+      "WEAKNESS_IMPLANT"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 95,
+      "PF": 74,
+      "AS": 98
+    },
+    "synergy_partners": [
+      "RuanMei",
+      "Fugue",
+      "Lingsha",
+      "CaelumImaginary",
+      "StelleImaginary"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "流萤",
+    "name_en": "Firefly",
+    "path": "Destruction",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "Firefly",
+    "aliases": [
+      "FireflySpringMissive"
+    ]
+  },
+  "Misha": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "米沙",
+    "name_en": "Misha",
+    "path": "Destruction",
+    "element": "Ice",
+    "rarity": 4,
+    "exclusivity_group": "Misha",
+    "aliases": []
+  },
+  "Moze": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "FUA_SUB_DPS"
+    ],
+    "sp_delta": 0.0,
+    "mode_scores": {
+      "MOC": 85,
+      "PF": 63,
+      "AS": 88
+    },
+    "synergy_partners": [
+      "Feixiao",
+      "DrRatio"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "貊泽",
+    "name_en": "Moze",
+    "path": "Hunt",
+    "element": "Lightning",
+    "rarity": 4,
+    "exclusivity_group": "Moze",
+    "aliases": []
+  },
+  "Natasha": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "娜塔莎",
+    "name_en": "Natasha",
+    "path": "Abundance",
+    "element": "Physical",
+    "rarity": 4,
+    "exclusivity_group": "Natasha",
+    "aliases": []
+  },
+  "Pela": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 1.0,
+    "mode_scores": {
+      "MOC": 86,
+      "PF": 88,
+      "AS": 85
+    },
+    "synergy_partners": [
+      "Acheron",
+      "Jingliu"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "佩拉",
+    "name_en": "Pela",
+    "path": "Nihility",
+    "element": "Ice",
+    "rarity": 4,
+    "exclusivity_group": "Pela",
+    "aliases": []
+  },
+  "Qingque": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 85,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "青雀",
+    "name_en": "Qingque",
+    "path": "Erudition",
+    "element": "Quantum",
+    "rarity": 4,
+    "exclusivity_group": "Qingque",
+    "aliases": []
+  },
+  "CaelumPreservation": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "穹（存护）",
+    "name_en": "{NICKNAME}",
+    "path": "Preservation",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "CaelumDestruction": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "穹（毁灭）",
+    "name_en": "{NICKNAME}",
+    "path": "Destruction",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "CaelumImaginary": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "SUPER_BREAK_ENABLER"
+    ],
+    "sp_delta": -0.33,
+    "mode_scores": {
+      "MOC": 89,
+      "PF": 80,
+      "AS": 96
+    },
+    "synergy_partners": [
+      "Firefly",
+      "RuanMei"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "穹（同谐）",
+    "name_en": "{NICKNAME}",
+    "path": "Harmony",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "CaelumRemembrance": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "ACTION_ADVANCE"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 91,
+      "PF": 88,
+      "AS": 92
+    },
+    "synergy_partners": [
+      "Castorice",
+      "TheHerta"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "穹（记忆）",
+    "name_en": "{NICKNAME}",
+    "path": "Remembrance",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "CaelumElation": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "穹（欢愉）",
+    "name_en": "{NICKNAME}",
+    "path": "Elation",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "Blade": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "刃",
+    "name_en": "Blade",
+    "path": "Destruction",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Blade",
+    "aliases": []
+  },
+  "RuanMei": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "BREAK_SUPPORT",
+      "DUAL_DPS_SUPPORT"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 94,
+      "AS": 99
+    },
+    "synergy_partners": [
+      "Firefly",
+      "Boothill",
+      "Rappa"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "阮·梅",
+    "name_en": "Ruan Mei",
+    "path": "Harmony",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "RuanMei",
+    "aliases": [
+      "RuanMeiPlumblossomLetter"
+    ]
+  },
+  "Sampo": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [
+      "DOT_DPS"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 75,
+      "PF": 79,
+      "AS": 72
+    },
+    "synergy_partners": [
+      "Kafka"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "桑博",
+    "name_en": "Sampo",
+    "path": "Nihility",
+    "element": "Wind",
+    "rarity": 4,
+    "exclusivity_group": "Sampo",
+    "aliases": []
+  },
+  "Aventurine": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [
+      "FUA_SUB_DPS"
+    ],
+    "sp_delta": 0.67,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 91,
+      "AS": 95
+    },
+    "synergy_partners": [
+      "Feixiao",
+      "Robin",
+      "DrRatio"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "砂金",
+    "name_en": "Aventurine",
+    "path": "Preservation",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "Aventurine",
+    "aliases": [
+      "AventurineWaveflair"
+    ]
+  },
+  "Sushang": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 80
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "素裳",
+    "name_en": "Sushang",
+    "path": "Hunt",
+    "element": "Physical",
+    "rarity": 4,
+    "exclusivity_group": "Sushang",
+    "aliases": []
+  },
+  "March7th": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "三月七（冰）",
+    "name_en": "March 7th",
+    "path": "Preservation",
+    "element": "Ice",
+    "rarity": 4,
+    "exclusivity_group": "march7th",
+    "aliases": [
+      "March7thNascentSpring"
+    ]
+  },
+  "March7thImaginary": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "FUA_SUB_DPS"
+    ],
+    "sp_delta": 0.7,
+    "mode_scores": {
+      "MOC": 87,
+      "PF": 68,
+      "AS": 90
+    },
+    "synergy_partners": [
+      "Feixiao",
+      "Boothill"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "三月七（虚数）",
+    "name_en": "March 7th",
+    "path": "Hunt",
+    "element": "Imaginary",
+    "rarity": 4,
+    "exclusivity_group": "march7th",
+    "aliases": []
+  },
+  "TopazandNumby": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "FUA_SUB_DPS",
+      "FUA_BUFFER"
+    ],
+    "sp_delta": 0.5,
+    "mode_scores": {
+      "MOC": 92,
+      "PF": 67,
+      "AS": 93
+    },
+    "synergy_partners": [
+      "Feixiao",
+      "DrRatio"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "托帕&账账",
+    "name_en": "Topaz & Numby",
+    "path": "Hunt",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "TopazandNumby",
+    "aliases": []
+  },
+  "Tingyun": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 85,
+      "PF": 86,
+      "AS": 84
+    },
+    "synergy_partners": [
+      "JingYuan",
+      "Yunli"
+    ],
+    "default_technique_count": 2,
+    "name_zh": "停云",
+    "name_en": "Tingyun",
+    "path": "Harmony",
+    "element": "Lightning",
+    "rarity": 4,
+    "exclusivity_group": "Tingyun",
+    "aliases": []
+  },
+  "Welt": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "瓦尔特",
+    "name_en": "Welt",
+    "path": "Nihility",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "Welt",
+    "aliases": []
+  },
+  "Seele": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 80
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "希儿",
+    "name_en": "Seele",
+    "path": "Hunt",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Seele",
+    "aliases": []
+  },
+  "Serval": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 85,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "希露瓦",
+    "name_en": "Serval",
+    "path": "Erudition",
+    "element": "Lightning",
+    "rarity": 4,
+    "exclusivity_group": "Serval",
+    "aliases": []
+  },
+  "Sunday": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "SUMMON_BUFFER",
+      "ACTION_ADVANCE"
+    ],
+    "sp_delta": 0.0,
+    "mode_scores": {
+      "MOC": 98,
+      "PF": 92,
+      "AS": 95
+    },
+    "synergy_partners": [
+      "JingYuan",
+      "Aglaea",
+      "Phainon"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "星期日",
+    "name_en": "Sunday",
+    "path": "Harmony",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "Sunday",
+    "aliases": []
+  },
+  "Xueyi": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "雪衣",
+    "name_en": "Xueyi",
+    "path": "Destruction",
+    "element": "Quantum",
+    "rarity": 4,
+    "exclusivity_group": "Xueyi",
+    "aliases": []
+  },
+  "StellePreservation": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "星（存护）",
+    "name_en": "{NICKNAME}",
+    "path": "Preservation",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "StelleDestruction": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "星（毁灭）",
+    "name_en": "{NICKNAME}",
+    "path": "Destruction",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "StelleImaginary": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "SUPER_BREAK_ENABLER"
+    ],
+    "sp_delta": -0.33,
+    "mode_scores": {
+      "MOC": 89,
+      "PF": 80,
+      "AS": 96
+    },
+    "synergy_partners": [
+      "Firefly",
+      "RuanMei"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "星（同谐）",
+    "name_en": "{NICKNAME}",
+    "path": "Harmony",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "StelleRemembrance": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "ACTION_ADVANCE"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 91,
+      "PF": 88,
+      "AS": 92
+    },
+    "synergy_partners": [
+      "Castorice",
+      "TheHerta"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "星（记忆）",
+    "name_en": "{NICKNAME}",
+    "path": "Remembrance",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "StelleElation": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "星（欢愉）",
+    "name_en": "{NICKNAME}",
+    "path": "Elation",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "trailblazer",
+    "aliases": []
+  },
+  "Yukong": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "驭空",
+    "name_en": "Yukong",
+    "path": "Harmony",
+    "element": "Imaginary",
+    "rarity": 4,
+    "exclusivity_group": "Yukong",
+    "aliases": []
+  },
+  "SilverWolf": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [
+      "WEAKNESS_IMPLANT"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 91,
+      "PF": 65,
+      "AS": 96
+    },
+    "synergy_partners": [
+      "Acheron",
+      "DrRatio"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "银狼",
+    "name_en": "Silver Wolf",
+    "path": "Nihility",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "SilverWolf",
+    "aliases": []
+  },
+  "SilverWolfLV999": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "银狼LV.999",
+    "name_en": "Silver Wolf LV.999",
+    "path": "Elation",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "SilverWolfLV999",
+    "aliases": []
+  },
+  "Yunli": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "FUA_DPS"
+    ],
+    "sp_delta": -0.6,
+    "mode_scores": {
+      "MOC": 93,
+      "PF": 96,
+      "AS": 82
+    },
+    "synergy_partners": [
+      "Huohuo",
+      "Robin"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "云璃",
+    "name_en": "Yunli",
+    "path": "Destruction",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Yunli",
+    "aliases": []
+  },
+  "Yanqing": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 80
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "彦卿",
+    "name_en": "Yanqing",
+    "path": "Hunt",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "Yanqing",
+    "aliases": []
+  },
+  "Argenti": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 85,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "银枝",
+    "name_en": "Argenti",
+    "path": "Erudition",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Argenti",
+    "aliases": []
+  },
+  "Robin": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "FUA_BUFFER",
+      "DUAL_DPS_SUPPORT"
+    ],
+    "sp_delta": 0.2,
+    "mode_scores": {
+      "MOC": 98,
+      "PF": 98,
+      "AS": 94
+    },
+    "synergy_partners": [
+      "Feixiao",
+      "DrRatio",
+      "Yunli"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "知更鸟",
+    "name_en": "Robin",
+    "path": "Harmony",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Robin",
+    "aliases": [
+      "RobinSummeretto"
+    ]
+  },
+  "DrRatio": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "FUA_DPS",
+      "DEBUFF_DPS"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 91,
+      "PF": 48,
+      "AS": 91
+    },
+    "synergy_partners": [
+      "TopazandNumby",
+      "SilverWolf"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "真理医生",
+    "name_en": "Dr. Ratio",
+    "path": "Hunt",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "DrRatio",
+    "aliases": []
+  },
+  "Fugue": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [
+      "SUPER_BREAK_ENABLER",
+      "BREAK_SUPPORT"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 94,
+      "PF": 92,
+      "AS": 98
+    },
+    "synergy_partners": [
+      "Rappa",
+      "Firefly",
+      "Himeko"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "忘归人",
+    "name_en": "Fugue",
+    "path": "Nihility",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "Fugue",
+    "aliases": []
+  },
+  "TheHerta": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 100,
+      "AS": 91
+    },
+    "synergy_partners": [
+      "Jade",
+      "Anaxa",
+      "Tribbie"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "大黑塔",
+    "name_en": "The Herta",
+    "path": "Erudition",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "TheHerta",
+    "aliases": []
+  },
+  "Aglaea": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "MEMOSPRITE_DPS"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 95,
+      "PF": 95,
+      "AS": 93
+    },
+    "synergy_partners": [
+      "Sunday",
+      "Huohuo"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "阿格莱雅",
+    "name_en": "Aglaea",
+    "path": "Remembrance",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "Aglaea",
+    "aliases": []
+  },
+  "Tribbie": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "DUAL_DPS_SUPPORT"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 98,
+      "PF": 100,
+      "AS": 96
+    },
+    "synergy_partners": [
+      "Castorice",
+      "TheHerta"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "缇宝",
+    "name_en": "Tribbie",
+    "path": "Harmony",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Tribbie",
+    "aliases": []
+  },
+  "Mydei": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "万敌",
+    "name_en": "Mydei",
+    "path": "Destruction",
+    "element": "Imaginary",
+    "rarity": 5,
+    "exclusivity_group": "Mydei",
+    "aliases": []
+  },
+  "Castorice": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "MEMOSPRITE_DPS"
+    ],
+    "sp_delta": 0.0,
+    "mode_scores": {
+      "MOC": 99,
+      "PF": 98,
+      "AS": 96
+    },
+    "synergy_partners": [
+      "Hyacine",
+      "Tribbie",
+      "Evernight"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "遐蝶",
+    "name_en": "Castorice",
+    "path": "Remembrance",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Castorice",
+    "aliases": [
+      "CastoriceGossamerFlutter"
+    ]
+  },
+  "Anaxa": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "WEAKNESS_IMPLANT"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 95,
+      "AS": 97
+    },
+    "synergy_partners": [
+      "TheHerta",
+      "Sunday"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "那刻夏",
+    "name_en": "Anaxa",
+    "path": "Erudition",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Anaxa",
+    "aliases": []
+  },
+  "Hyacine": {
+    "roles": [
+      "SUSTAIN"
+    ],
+    "tags": [],
+    "sp_delta": -0.33,
+    "mode_scores": {
+      "MOC": 97,
+      "PF": 98,
+      "AS": 94
+    },
+    "synergy_partners": [
+      "Castorice",
+      "Mydei"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "风堇",
+    "name_en": "Hyacine",
+    "path": "Remembrance",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Hyacine",
+    "aliases": [
+      "HyacineWarmCottonSkies"
+    ]
+  },
+  "Cipher": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "赛飞儿",
+    "name_en": "Cipher",
+    "path": "Nihility",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Cipher",
+    "aliases": []
+  },
+  "Phainon": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [
+      "WEAKNESS_IMPLANT"
+    ],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 98,
+      "PF": 89,
+      "AS": 97
+    },
+    "synergy_partners": [
+      "Sunday",
+      "Cerydra"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "白厄",
+    "name_en": "Phainon",
+    "path": "Destruction",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Phainon",
+    "aliases": []
+  },
+  "Archer": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -2.0,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 60,
+      "AS": 97
+    },
+    "synergy_partners": [
+      "Sparkle",
+      "SilverWolf"
+    ],
+    "default_technique_count": -1,
+    "name_zh": "Archer",
+    "name_en": "Archer",
+    "path": "Hunt",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "Archer",
+    "aliases": []
+  },
+  "Saber": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "Saber",
+    "name_en": "Saber",
+    "path": "Destruction",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Saber",
+    "aliases": []
+  },
+  "Hysilens": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [
+      "DOT_DPS"
+    ],
+    "sp_delta": -0.33,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 98,
+      "AS": 92
+    },
+    "synergy_partners": [
+      "Kafka",
+      "BlackSwan"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "海瑟音",
+    "name_en": "Hysilens",
+    "path": "Nihility",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Hysilens",
+    "aliases": []
+  },
+  "Cerydra": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 95,
+      "PF": 82,
+      "AS": 94
+    },
+    "synergy_partners": [
+      "Phainon",
+      "Anaxa"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "刻律德菈",
+    "name_en": "Cerydra",
+    "path": "Harmony",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "Cerydra",
+    "aliases": []
+  },
+  "Evernight": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [
+      "MEMOSPRITE_DPS"
+    ],
+    "sp_delta": -0.33,
+    "mode_scores": {
+      "MOC": 97,
+      "PF": 97,
+      "AS": 95
+    },
+    "synergy_partners": [
+      "Castorice",
+      "Hyacine"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "长夜月",
+    "name_en": "Evernight",
+    "path": "Remembrance",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "Evernight",
+    "aliases": []
+  },
+  "Cyrene": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "昔涟",
+    "name_en": "Cyrene",
+    "path": "Remembrance",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "Cyrene",
+    "aliases": []
+  },
+  "TheDahlia": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "大丽花",
+    "name_en": "The Dahlia",
+    "path": "Nihility",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "TheDahlia",
+    "aliases": []
+  },
+  "YaoGuang": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "DUAL_DPS_SUPPORT"
+    ],
+    "sp_delta": 0.33,
+    "mode_scores": {
+      "MOC": 94,
+      "PF": 96,
+      "AS": 93
+    },
+    "synergy_partners": [
+      "Sparxie",
+      "Evanescia"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "爻光",
+    "name_en": "Yao Guang",
+    "path": "Elation",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "YaoGuang",
+    "aliases": []
+  },
+  "Sparxie": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 95,
+      "PF": 95,
+      "AS": 91
+    },
+    "synergy_partners": [
+      "YaoGuang"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "火花",
+    "name_en": "Sparxie",
+    "path": "Elation",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "Sparxie",
+    "aliases": [
+      "SparxieCandyCoatedWaves"
+    ]
+  },
+  "Evanescia": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1.0,
+    "mode_scores": {
+      "MOC": 96,
+      "PF": 94,
+      "AS": 95
+    },
+    "synergy_partners": [
+      "YaoGuang"
+    ],
+    "default_technique_count": 1,
+    "name_zh": "绯英",
+    "name_en": "Evanescia",
+    "path": "Elation",
+    "element": "Physical",
+    "rarity": 5,
+    "exclusivity_group": "Evanescia",
+    "aliases": [
+      "EvanesciaLunarBlossoming"
+    ]
+  },
+  "Ashveil": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 80
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "不死途",
+    "name_en": "Ashveil",
+    "path": "Hunt",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "Ashveil",
+    "aliases": []
+  },
+  "MortenaxBlade": {
+    "roles": [
+      "DEBUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "千冶·刃",
+    "name_en": "Mortenax Blade",
+    "path": "Nihility",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "MortenaxBlade",
+    "aliases": []
+  },
+  "HimekoNova": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 85,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "姬子·启行",
+    "name_en": "Himeko • Nova",
+    "path": "Erudition",
+    "element": "Fire",
+    "rarity": 5,
+    "exclusivity_group": "HimekoNova",
+    "aliases": []
+  },
+  "RinTohsaka": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 85,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "远坂凛",
+    "name_en": "Rin Tohsaka",
+    "path": "Erudition",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "RinTohsaka",
+    "aliases": []
+  },
+  "Gilgamesh": {
+    "roles": [
+      "HYPERCARRY_DPS"
+    ],
+    "tags": [],
+    "sp_delta": -1,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "吉尔伽美什",
+    "name_en": "Gilgamesh",
+    "path": "Destruction",
+    "element": "Lightning",
+    "rarity": 5,
+    "exclusivity_group": "Gilgamesh",
+    "aliases": []
+  },
+  "Pearl": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "真珠",
+    "name_en": "Pearl",
+    "path": "Elation",
+    "element": "Ice",
+    "rarity": 5,
+    "exclusivity_group": "Pearl",
+    "aliases": []
+  },
+  "AeonAha": {
+    "roles": [
+      "SUB_DPS"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "星神★阿哈",
+    "name_en": "Aeon ★ Aha",
+    "path": "Elation",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "AeonAha",
+    "aliases": [
+      "AeonAhaStarLotto"
+    ]
+  }
+}
