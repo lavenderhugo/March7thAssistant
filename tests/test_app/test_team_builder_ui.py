@@ -1,0 +1,311 @@
+"""在临时角色目录和内存配置上走真实 Qt 控件、信号和求解线程。"""
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QWidget
+
+from app import challenge_config_dialog as challenge
+from app import team_builder_dialog as builder
+from module.accounts.layers import make_shared_state_claim
+from utils import edition, paths
+
+
+class Host(QWidget):
+    bindingChanged = Signal()
+    taskFinished = Signal(int)
+    taskStarted = Signal()
+
+
+@pytest.fixture
+def setup(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    monkeypatch.setattr(paths, "_layout", paths.select(tmp_path))
+    host = Host()
+    qtbot.addWidget(host)
+    host.resize(952, 635)
+    host.accountModel = SimpleNamespace(bindingChanged=host.bindingChanged, binding_blocked=Mock(return_value=False))
+    host.runController = SimpleNamespace(taskFinished=host.taskFinished, taskStarted=host.taskStarted,
+                                         isTaskRunning=Mock(return_value=False))
+    state = {}
+    config = SimpleNamespace(bound_account="123456789", _readonly=False, writes_suspended=False,
+                             get_value=state.get, set_values=Mock(side_effect=state.update))
+    monkeypatch.setattr(challenge, "cfg", config)
+    monkeypatch.setattr(challenge.InfoBar, "error", Mock())
+    monkeypatch.setattr(challenge.InfoBar, "info", Mock())
+
+    def make(prefix="purefiction", stellar=False):
+        highest = 12 if prefix == "forgottenhall" else 4
+        state.update({prefix + "_level": [1, highest - 1], prefix + "_timestamp": 123,
+                      prefix + "_stellar_enable": stellar, prefix + "_team3": [["DanHeng", -1]]})
+        dialog = challenge.ChallengeConfigDialog("test", prefix, highest, host)
+        qtbot.addWidget(dialog)
+        return dialog
+
+    return SimpleNamespace(make=make, host=host, state=state, cfg=config)
+
+
+def export_file(setup, **overrides):
+    from pathlib import Path
+    path = Path(paths.characters_path())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [dict(name=name, level=80) for name in
+            "流萤 忘归人 阮·梅 灵砂 乱破 椒丘 杰帕德 加拉赫 白露 艾丝妲 娜塔莎 卡芙卡".split()]
+    data = dict(schema_version=1, exported_at="2026-12-22", characters=rows, failed=[], complete=True,
+                account_claim=make_shared_state_claim(setup.cfg.bound_account, "cn"))
+    data.update(overrides)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def open_builder(qtbot, editor):
+    dialog = builder.TeamBuilderDialog(editor)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog.preview is not None)
+    return dialog
+
+
+def generate(qtbot, dialog, demo=False):
+    (dialog.demoButton if demo else dialog.generateButton).click()
+    qtbot.waitUntil(lambda: dialog.preview is not None, timeout=8000)
+
+
+def save(setup, monkeypatch, editor):
+    card = challenge.ChallengeConfigCard(QIcon(), "test", editor.prefix, editor.highest_level, setup.host)
+    card.refresh = Mock()
+    monkeypatch.setattr(challenge, "ChallengeConfigDialog", Mock(return_value=editor))
+    editor.exec = Mock(return_value=True)
+    card._edit()
+    return card
+
+
+@pytest.mark.parametrize("prefix", ["forgottenhall", "purefiction", "apocalyptic"])
+@pytest.mark.parametrize("nodes", [2, 3])
+def test_generate_prefill_save(qtbot, setup, monkeypatch, prefix, nodes):
+    export_file(setup)
+    editor = setup.make(prefix)
+    dialog = open_builder(qtbot, editor)
+    dialog.nodes.setCurrentIndex(nodes - 2)
+    assert dialog.rows[2].isHidden() == (nodes == 2)
+    dialog.weaknesses[0][builder.Element.Fire].setChecked(True)
+    generate(qtbot, dialog)
+    assert dialog.yesButton.isEnabled(), dialog.notice.text()
+    assert dialog.results.count() == nodes
+    config = dialog.preview.config
+    assert list(config) == [f"{prefix}_team{i+1}" for i in range(nodes)]
+    dialog.yesButton.click()
+    qtbot.waitUntil(lambda: dialog.closed)
+    assert editor.validate_inputs()
+    assert all(editor.values()[key] == value for key, value in config.items())
+    assert not editor.stellar_enable.isChecked()
+    setup.cfg.set_values.assert_not_called()
+    if nodes == 3:
+        challenge.InfoBar.info.assert_called_once()
+    card = save(setup, monkeypatch, editor)
+    card.refresh.assert_called_once()
+    setup.cfg.set_values.assert_called_once()
+    assert prefix + "_timestamp" not in setup.cfg.set_values.call_args.args[0]
+    assert setup.state[prefix + "_timestamp"] == 123 and not setup.state[prefix + "_stellar_enable"]
+    assert setup.state[prefix + "_level"] == [1, editor.highest_level - 1]
+    if nodes == 2:
+        assert setup.state[prefix + "_team3"] == [["DanHeng", -1]]
+
+
+def test_cancel_and_short_rows(setup):
+    editor = setup.make()
+    config = {"purefiction_team1": [["Firefly", -1], ["RuanMei", 1]], "purefiction_team2": [["Kafka", 2]]}
+    editor.apply_recommended_teams(config, 2)
+    config["purefiction_team1"].pop()
+    editor.apply_recommended_teams(config, 2)
+    assert editor.values()["purefiction_team1"] == [["Firefly", -1]]
+    editor.reject()
+    setup.cfg.set_values.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["unknown", "incomplete", "partial", "skip"])
+def test_confirm_before_apply(qtbot, setup, case, monkeypatch):
+    from pathlib import Path
+    import os
+    path = export_file(setup)
+    data = json.loads(path.read_bytes())
+    if case == "unknown":
+        del data["account_claim"]
+    elif case == "incomplete":
+        data.update(complete=False, failed=["foo"])
+    elif case == "skip":
+        data["characters"].append({})
+    path.write_text(json.dumps(data), encoding="utf-8")
+    if case == "partial":
+        os.utime(path, (1, 1))
+        Path(paths.characters_path(partial=True)).write_text("{}", encoding="utf-8")
+    dialog = open_builder(qtbot, setup.make())
+    assert dialog.partial.isHidden() == (case != "partial")
+    generate(qtbot, dialog)
+    confirm = Mock(side_effect=[False, True])
+    monkeypatch.setattr(dialog, "_confirm", confirm)
+    dialog.accept()
+    assert not dialog.closed and not dialog.editor.recommended
+    dialog.accept()
+    assert dialog.closed and confirm.call_count == 2
+    setup.cfg.set_values.assert_not_called()
+
+
+def test_demo_and_mismatch(qtbot, setup):
+    dialog = open_builder(qtbot, setup.make(stellar=True))
+    assert dialog.nodes.currentData() == 3 and dialog.preview.report.error
+    assert not dialog.yesButton.isEnabled()
+    generate(qtbot, dialog, demo=True)
+    assert dialog.preview.demo and dialog.preview.config
+    assert not dialog.yesButton.isEnabled()
+    dialog.accept()
+    assert not dialog.closed
+    export_file(setup, account_claim=make_shared_state_claim("999999999", "cn"))
+    generate(qtbot, dialog)
+    assert dialog.preview.config and not dialog.yesButton.isEnabled()
+    assert "其他账号" in dialog.notice.text()
+    dialog.accept()
+    assert not dialog.closed
+
+
+@pytest.mark.parametrize("action", ["close", "repeat", "switch", "options"])
+def test_stale_result_ignored(qtbot, setup, monkeypatch, action):
+    export_file(setup)
+    dialog = open_builder(qtbot, setup.make())
+    pending = []
+    monkeypatch.setattr(builder, "QThreadPool", SimpleNamespace(globalInstance=lambda: SimpleNamespace(start=pending.append)))
+    dialog.generate()
+    stale = pending[0]
+    if action == "close":
+        dialog.reject()
+    elif action == "repeat":
+        dialog.generate()
+    elif action == "switch":
+        setup.host.bindingChanged.emit()
+    else:
+        dialog.gender.setCurrentIndex(1)
+    assert stale.request_id < dialog.request_id
+    stale.run()
+    qtbot.wait(20)
+    assert dialog.preview is None and not dialog.yesButton.isEnabled()
+    if action == "repeat":
+        pending[-1].run()
+        qtbot.waitUntil(dialog.yesButton.isEnabled)
+
+
+@pytest.mark.parametrize("case", ["suspended", "readonly", "blocked", "running", "switch", "oserror", "runtime"])
+def test_write_guard(qtbot, setup, monkeypatch, case):
+    export_file(setup)
+    editor = setup.make()
+    dialog = open_builder(qtbot, editor)
+    generate(qtbot, dialog)
+    if case == "suspended":
+        setup.cfg.writes_suspended = True
+    elif case == "readonly":
+        setup.cfg._readonly = True
+    elif case == "blocked":
+        setup.host.accountModel.binding_blocked.return_value = True
+    elif case == "running":
+        setup.host.runController.isTaskRunning.return_value = True
+    elif case == "switch":
+        setup.cfg.bound_account = "234567890"
+    else:
+        setup.cfg.set_values.side_effect = OSError("test") if case == "oserror" else RuntimeError("test")
+    dialog.accept()
+    if case not in ("oserror", "runtime"):
+        assert not dialog.yesButton.isEnabled() and not dialog.closed
+    card = save(setup, monkeypatch, editor)
+    if case not in ("oserror", "runtime"):
+        setup.cfg.set_values.assert_not_called()
+    challenge.InfoBar.error.assert_called_once()
+    card.refresh.assert_not_called()
+    assert "purefiction_team1" not in setup.state
+
+
+def test_export_refresh_and_file_change(qtbot, setup, monkeypatch):
+    from tasks.base import tasks
+    dialog = open_builder(qtbot, setup.make())
+    monkeypatch.setattr(dialog, "_confirm", Mock(return_value=True))
+    monkeypatch.setattr(tasks, "start_task", Mock())
+    dialog.exportButton.click()
+    tasks.start_task.assert_called_once_with("character_export")
+    path = export_file(setup)
+    setup.host.taskFinished.emit(0)
+    qtbot.waitUntil(lambda: dialog.preview is not None)
+    assert len(dialog.preview.report.entries) == 12
+    generate(qtbot, dialog)
+    path.unlink()
+    dialog.accept()
+    assert not dialog.closed and not dialog.yesButton.isEnabled()
+
+
+def test_empty_third_and_legacy_level_preserved(setup, qtbot, monkeypatch):
+    export_file(setup)
+    setup.state.update(purefiction_team3=[], purefiction_level=[3], purefiction_timestamp=123)
+    editor = challenge.ChallengeConfigDialog("test", "purefiction", 4, setup.host)
+    qtbot.addWidget(editor)
+    dialog = open_builder(qtbot, editor)
+    generate(qtbot, dialog)
+    dialog.accept()
+    save(setup, monkeypatch, editor)
+    assert setup.state["purefiction_team3"] == []
+    assert setup.state["purefiction_level"] == [3]
+    assert setup.state["purefiction_timestamp"] == 123
+
+
+def test_changed_export_blocks_save(setup, qtbot, monkeypatch):
+    path = export_file(setup)
+    editor = setup.make()
+    dialog = open_builder(qtbot, editor)
+    generate(qtbot, dialog)
+    dialog.accept()
+    path.unlink()
+    save(setup, monkeypatch, editor)
+    setup.cfg.set_values.assert_not_called()
+    challenge.InfoBar.error.assert_called_once()
+
+
+def test_mainline_has_no_button(setup, monkeypatch):
+    monkeypatch.setattr(edition, "SMART_TEAM", False)
+    assert not hasattr(setup.make(), "builderButton")
+
+
+def test_shortage_and_missing_avatar(setup, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    export_file(setup, characters=[dict(name="流萤", level=80)])
+    dialog = open_builder(qtbot, setup.make())
+    generate(qtbot, dialog)
+    assert dialog.preview.message and not dialog.yesButton.isEnabled()
+    export_file(setup)
+    preview = builder._compute(dialog.mode, (frozenset(),) * 2, None, False)
+    monkeypatch.setattr(paths, "resource_dir", lambda: tmp_path)
+    dialog._ready(dialog.request_id, preview)
+    assert dialog.yesButton.isEnabled()
+    assert sum(label.text() == builder.tr("无头像") for label in dialog.findChildren(QLabel)) == 8
+
+
+def test_modal_entry_and_scroll(setup, qtbot, monkeypatch):
+    export_file(setup)
+    editor = setup.make()
+    setup.host.show()
+    editor.show()
+    seen = []
+
+    def inspect(dialog):
+        dialog.show()
+        generate(qtbot, dialog)
+        qtbot.wait(350)
+        assert dialog.widget.height() <= editor.height()
+        assert dialog._scroll.verticalScrollBar().maximum() > 0
+        assert dialog._scroll.horizontalScrollBar().maximum() == 0
+        assert dialog.yesButton.isVisible()
+        seen.append(True)
+        dialog.cancelButton.click()
+        qtbot.waitUntil(lambda: dialog.closed)
+
+    monkeypatch.setattr(builder.TeamBuilderDialog, "exec", inspect)
+    editor.builderButton.click()
+    assert seen and not editor.recommended
+    setup.cfg.set_values.assert_not_called()

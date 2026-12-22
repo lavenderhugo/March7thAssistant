@@ -60,6 +60,8 @@ def score_team(members, encounter):
               and (s.element in encounter.weaknesses or "WEAKNESS_IMPLANT" in s.tags
                    or "COLORLESS_BREAK" in s.tags) for s in specs)
     elem = min(100, 65 + max(0, matched - 1) * 12) if hit else min(25, matched * 10)
+    if not encounter.weaknesses:
+        elem = 50.0
     sp, rating = sp_economy(round(sum(s.sp_delta for s in specs), 8))
     mode = sum(s.mode_scores.get(encounter.mode, 70) for s in specs) / len(specs)
     parts = dict(investment=inv, synergy=syn, weakness=elem, sp=sp, mode=mode)

@@ -40,6 +40,13 @@ jobs:
       - name: Compile translation catalogs
         run: uv run --no-sync python -m tools.i18n compile
 
+      - name: Test SmartTeam and challenge dialogs on Windows
+        run: >-
+          uv run --no-sync python -m pytest -q
+          tests/test_app/test_team_builder_ui.py
+          tests/test_app/test_challenge_config_dialog.py
+          tests/test_app/test_smart_team_isolation_ui.py
+
       - name: Prepare OCR resources
         run: uv run --no-sync python build.py --task ocr
 

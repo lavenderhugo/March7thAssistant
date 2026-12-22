@@ -1,4 +1,7 @@
+from dataclasses import dataclass, field
 import logging
+from pathlib import Path
+import re
 
 from .catalog import INPUT_ERRORS, SKINS, load_catalog, read_json
 from .models import PATHS_ZH, RosterEntry
@@ -39,27 +42,92 @@ def _entry(row, catalog, gender):
                        eidolon, 1 if cone else .8, avatar)
 
 
-def load_roster(path, catalog=None, *, gender=None):
+@dataclass
+class RosterReport:
+    entries: list[RosterEntry] = field(default_factory=list)
+    exported_at: str = ""
+    complete: bool = False
+    failed: list = field(default_factory=list)
+    warning_count: int = 0
+    skipped_count: int = 0
+    account_claim: str = ""
+    account_uid_masked: str = ""
+    has_newer_partial: bool = False
+    error: str = ""
+
+
+def roster_ownership(report, uid, *, game_path=""):
+    from module.accounts.layers import claim_matches, parse_shared_state_claim
+
+    if not uid or not parse_shared_state_claim(report.account_claim):
+        return "unknown"
+    try:
+        return "matched" if claim_matches(report.account_claim, uid, game_path=game_path) else "mismatch"
+    except Exception:
+        return "unknown"
+
+
+def load_roster_report(path, catalog=None, *, gender=None, partial_path=None):
+    report = RosterReport()
     catalog = catalog or load_catalog()
     if not catalog:
-        return []
+        report.error = "角色资料加载失败，请检查安装文件。"
+        return report
     try:
+        path = Path(path)
+        if not path.is_file():
+            report.error = "未找到角色导出，请先导出角色。"
+            return report
+        if path.stat().st_size > 8_388_608:
+            report.error = "角色文件超过 8 MiB，请重新导出。"
+            return report
         data = read_json(path)
-        if type(data["schema_version"]) is not int or data["schema_version"] != 1 or not isinstance(data["characters"], list):
-            raise ValueError("不支持的角色导出格式")
-        if data.get("complete") is False:
-            logging.warning("导出未完成，仅使用已读取角色")
-    except INPUT_ERRORS as error:
-        logging.warning("无法读取角色导出：%s", error)
-        return []
+        if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+                or data["schema_version"] != 1 or not isinstance(data.get("characters"), list)):
+            report.error = "不支持的角色导出格式，请重新导出。"
+            return report
+        partial = Path(partial_path) if partial_path is not None else path.with_suffix(".partial.json")
+        report.has_newer_partial = partial.is_file() and partial.stat().st_mtime_ns > path.stat().st_mtime_ns
+    except INPUT_ERRORS:
+        report.error = "角色文件已损坏或无法读取，请重新导出。"
+        return report
+    stamp = data.get("exported_at")
+    if isinstance(stamp, str):
+        report.exported_at = stamp[:40]
+    report.complete = data.get("complete") is True
+    failed = data.get("failed", [])
+    if isinstance(failed, list):
+        report.failed = failed
+    else:
+        report.complete = False
+    claim, masked = data.get("account_claim"), data.get("account_uid_masked")
+    if isinstance(claim, str) and re.fullmatch(r"[0-9a-f]{16}:(cn|global):[0-9a-f]{32}", claim):
+        report.account_claim = claim
+    if isinstance(masked, str) and re.fullmatch(r"[0-9]•••(?:[0-9]{3})?", masked):
+        report.account_uid_masked = masked
+    if data.get("complete") is False:
+        logging.warning("导出未完成，仅使用已读取角色")
     entries = {}
     for index, row in enumerate(data["characters"], 1):
+        if isinstance(row, dict) and row.get("warnings"):
+            report.warning_count += 1
         try:
             entry = _entry(row, catalog, gender)
+            if entry.id in entries:
+                report.skipped_count += 1
             entries.setdefault(entry.id, entry)
         except INPUT_ERRORS as error:
+            report.skipped_count += 1
             logging.warning("跳过第 %d 条角色记录：%s", index, error)
-    return list(entries.values())
+    report.entries = list(entries.values())
+    return report
+
+
+def load_roster(path, catalog=None, *, gender=None):
+    report = load_roster_report(path, catalog, gender=gender)
+    if report.error:
+        logging.warning("无法读取角色导出：%s", report.error)
+    return report.entries
 
 
 def challenge_config(result, mode, catalog=None):

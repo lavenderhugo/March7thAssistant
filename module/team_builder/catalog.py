@@ -81,12 +81,12 @@ def parse_spec(key, data, names):
 
 
 class Catalog:
-    def __init__(self, records, names):
+    def __init__(self, records, names, *, require_portraits=True):
         expected = names.keys() - SKINS.keys()
         if records.keys() != expected or not SKINS.keys() <= names.keys():
             raise ValueError(f"角色 ID 不匹配：{expected ^ records.keys()}")
         portraits = {p.stem for p in PORTRAITS.glob("*.png") if p.is_file()}
-        if names.keys() != portraits:
+        if require_portraits and names.keys() != portraits:
             raise ValueError(f"头像与角色表不匹配：{names.keys() ^ portraits}")
         self.specs = {k: parse_spec(k, v, names) for k, v in records.items()}
         self.index = {}
@@ -122,9 +122,9 @@ class Catalog:
 INPUT_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError)
 
 
-def load_catalog():
+def load_catalog(*, require_portraits=True):
     try:
-        return Catalog(read_json(CATALOG), read_json(NAMES))
+        return Catalog(read_json(CATALOG), read_json(NAMES), require_portraits=require_portraits)
     except INPUT_ERRORS as error:
         logging.warning("角色表加载失败，已跳过配队：%s", error)
         return None

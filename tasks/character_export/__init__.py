@@ -1,6 +1,7 @@
 """角色面板导出：遍历角色详情页，把属性、光锥、星魂、技能和遗器写成 JSON。"""
 import json
 import os
+import sys
 from collections import Counter
 from datetime import datetime
 
@@ -21,6 +22,29 @@ MAX_BACK_DRAGS = 3
 TRAILBLAZER_NAME = "开拓者"
 # 同一个角色读取失败这么多次就跳过，不影响后面的角色
 MAX_ATTEMPTS = 2
+
+
+def _account_metadata():
+    """账号识别是可选信息，读取失败不影响已有导出流程。"""
+    if sys.platform != "win32":
+        return {}
+    try:
+        from module.config import cfg
+        from module.config.platform import get_control_backend
+        from module.accounts import runtime
+        from module.accounts.layers import make_shared_state_claim
+        from module.accounts.store import masked_uid
+
+        if get_control_backend(cfg) != "local":
+            return {}
+        uid = cfg.bound_account or runtime.current_login(cfg.game_path, strict=False)
+        server = runtime.server_for_path(cfg.game_path)
+        claim = make_shared_state_claim(uid, server)
+        if claim:
+            return {"account_claim": claim, "account_uid_masked": masked_uid(uid)}
+    except Exception:
+        log.debug("无法核对导出账号，已省略归属信息")
+    return {}
 
 
 def _finish(pending, finish, retry):
@@ -294,6 +318,7 @@ class CharacterExport:
     def _save(self, path, complete):
         data = {
             "schema_version": SCHEMA_VERSION,
+            **_account_metadata(),
             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "complete": complete,
             "characters": self.characters,

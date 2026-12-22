@@ -11,6 +11,7 @@ from app.card.messagebox_custom import setup_completer, _cleanup_infobars
 from app.common.scroll_dialog import SplitFadeDialogMixin, available_host_size, build_scroll_area
 from app.components.ascii_spin_box import AsciiSpinBox
 from module.config import cfg
+from utils import edition
 from module.localization import tr, get_character_names
 from module.search.setting_text import technique_labels
 
@@ -31,6 +32,9 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         super().__init__(title, "", parent)
         self.prefix = prefix
         self.highest_level = highest_level
+        self.opened_account = cfg.bound_account
+        self.host = parent.window() if parent else None
+        self.recommended = None
         self.template = get_character_names()
         self.techniques = technique_labels()
         self.textLayout.removeWidget(self.contentLabel)
@@ -43,6 +47,10 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         layout.setContentsMargins(0, 0, 0, 0)
         level_row = QHBoxLayout()
         level_row.addWidget(BodyLabel(tr("关卡范围"), content))
+        if edition.SMART_TEAM and prefix in ("purefiction", "forgottenhall", "apocalyptic"):
+            self.builderButton = PushButton(tr("智能配队"), content)
+            self.builderButton.clicked.connect(self._open_builder)
+            level_row.addWidget(self.builderButton)
         level_row.addStretch()
         self.first_level = AsciiSpinBox(content)
         self.last_level = AsciiSpinBox(content)
@@ -114,10 +122,74 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         notice.setWordWrap(True)
         layout.addWidget(notice)
         self.select_team(0)
+        self.opened_values = self.values()
 
         width, height = available_host_size(parent)
         self._scroll = build_scroll_area(content, width, height, chrome_height=170)
         self.textLayout.addWidget(self._scroll)
+
+    def _open_builder(self):
+        from app.team_builder_dialog import TeamBuilderDialog
+
+        dialog = TeamBuilderDialog(self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def write_problem(self):
+        if cfg.bound_account != self.opened_account:
+            return tr("账号已切换，请重新打开挑战配置。")
+        if getattr(cfg, "_readonly", False) is True or getattr(cfg, "writes_suspended", False) is True:
+            return tr("配置当前只读或暂停写入，请检查配置后再试。")
+        model = getattr(self.host, "accountModel", None)
+        controller = getattr(self.host, "runController", None)
+        if model and getattr(model, "binding_blocked", lambda: False)():
+            return tr("账号配置尚未加载完成，请稍后重试。")
+        if controller and getattr(controller, "isTaskRunning", lambda: False)():
+            return tr("任务运行中，请等任务结束后再修改队伍。")
+        return ""
+
+    def ownership(self, report):
+        from module.team_builder import roster_ownership
+
+        if not cfg.bound_account:
+            return "unknown"
+        return roster_ownership(report, cfg.bound_account, game_path=cfg.get_value("game_path", ""))
+
+    def save_problem(self):
+        if reason := self.write_problem():
+            return reason
+        if self.recommended:
+            from app.team_builder_dialog import roster_revision
+
+            if self.ownership(self.recommended.report) == "mismatch":
+                return tr("当前角色文件属于其他账号，请切回对应账号或重新导出")
+            if self.recommended.revision != roster_revision():
+                return tr("角色文件已变化，请重新生成推荐并核对队伍。")
+        return ""
+
+    def apply_recommended_teams(self, config_dict: dict, nodes: int):
+        if nodes not in (2, 3):
+            raise ValueError(tr("推荐队数无效"))
+        # 在更新第一个控件前完成全部校验，避免后面的队伍有错时只填入一半。
+        changes = []
+        for index, rows in enumerate(self.team_rows[:nodes], 1):
+            team = config_dict[f"{self.prefix}_team{index}"]
+            if not 1 <= len(team) <= 4:
+                raise ValueError(tr("推荐队伍人数无效"))
+            for slot, (character, technique) in enumerate(rows):
+                key, count = team[slot] if slot < len(team) else ("", 0)
+                if (slot < len(team) and key not in self.template) or count not in self.techniques:
+                    raise ValueError(tr("角色或秘技配置无效"))
+                changes.append((character, technique, self.template.get(key, ""), count))
+        for character, technique, name, count in changes:
+            character.setCurrentText(name)
+            technique.setCurrentIndex(technique.findData(count))
+        self.select_team(0)
+        if nodes == 3 and (not self.stellar_enable.isChecked() or self.last_level.value() != self.highest_level):
+            InfoBar.info(title=tr("智能配队"), content=tr("已填入三队；第三队需开启星启模式且关卡包含最高关才会生效"),
+                         duration=5000, parent=self)
 
     def select_team(self, index):
         self.tabs.setCurrentItem(f"team{index + 1}")
@@ -207,9 +279,22 @@ class ChallengeConfigCard(SettingCard):
         self.contentLabel.setText(description)
 
     def _edit(self):
-        dialog = ChallengeConfigDialog(self.dialog_title, self.prefix, self.highest_level, self.window())
+        host = self.window()
+        dialog = ChallengeConfigDialog(self.dialog_title, self.prefix, self.highest_level, host)
         if dialog.exec():
+            if reason := dialog.save_problem():
+                InfoBar.error(title=tr("未保存队伍"), content=reason, duration=5000, parent=host)
+                return
             values = dialog.values()
+            if dialog.recommended:
+                # 不把旧版单关写成范围，也不把编辑器的默认占位角色写入未改动的第三队。
+                third = f"{self.prefix}_team3"
+                if len(dialog.recommended.result.teams) == 2 and values[third] == dialog.opened_values[third]:
+                    del values[third]
+                level = f"{self.prefix}_level"
+                original = cfg.get_value(level)
+                if isinstance(original, list) and len(original) == 1 and values[level] == original * 2:
+                    values[level] = original
             range_changed = values[f"{self.prefix}_level"] != cfg.get_value(
                 f"{self.prefix}_level", [self.highest_level, self.highest_level])
             mode_changed = (self.prefix in ("purefiction", "forgottenhall", "apocalyptic") and
@@ -217,5 +302,10 @@ class ChallengeConfigCard(SettingCard):
                                 cfg.get_value(f"{self.prefix}_stellar_enable", False)))
             if range_changed or mode_changed:
                 values[f"{self.prefix}_timestamp"] = 0
-            cfg.set_values(values)
+            try:
+                cfg.set_values(values)
+            except (OSError, RuntimeError) as error:
+                InfoBar.error(title=tr("未保存队伍"), content=tr("保存失败，请检查配置权限和账号状态后重试。{error}").format(
+                    error=str(error)), duration=5000, parent=host)
+                return
             self.refresh()

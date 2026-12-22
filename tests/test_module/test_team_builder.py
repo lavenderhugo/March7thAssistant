@@ -283,3 +283,84 @@ def test_main_team_recommend_from_outside_installation(tmp_path):
     conflict = subprocess.run([*command, "--team-demo", "--team-roster", roster.name],
                               cwd=tmp_path, capture_output=True, timeout=30)
     assert conflict.returncode == 2
+
+
+def test_no_weakness_is_neutral(catalog):
+    encounter = EncounterConfig()
+    traditional = pick(catalog, "Arlan Asta Hanya Bailu")
+    implant = pick(catalog, "Firefly Asta Hanya Bailu")
+    for team in (traditional, implant):
+        assert score_team(team, encounter).components["weakness"] == 50
+    ice = replace(encounter, weaknesses={"Ice"})
+    assert score_team(traditional, ice).components["weakness"] == 0
+    assert score_team(implant, ice).components["weakness"] == 65
+
+
+def test_roster_report(tmp_path, catalog):
+    import os
+    from module.accounts.layers import make_shared_state_claim
+    from module.team_builder import load_roster_report, roster_ownership
+
+    path = tmp_path / "characters.json"
+    partial = tmp_path / "characters.partial.json"
+    for invalid in (path, tmp_path):
+        assert load_roster_report(invalid, catalog).error
+    for bad in (b"bad", b" " * 8388609, b'{"schema_version":2,"characters":[]}'):
+        path.write_bytes(bad)
+        assert load_roster_report(path, catalog).error
+    uid = "123456789"
+    data = dict(schema_version=1, characters=[dict(name="流萤", level=80, warnings=["test"]), {}],
+                exported_at="2026-12-22T12:30:00+08:00", complete=False, failed=["test"],
+                account_claim=make_shared_state_claim(uid, "cn"), account_uid_masked="1•••789")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partial.write_text("{}", encoding="utf-8")
+    os.utime(path, (1, 1))
+    report = load_roster_report(path, catalog)
+    assert report.entries == load_roster(path, catalog) and len(report.entries) == 1
+    assert report.exported_at == data["exported_at"] and report.account_uid_masked == "1•••789"
+    assert report.has_newer_partial and report.failed == ["test"] and not report.complete
+    assert report.skipped_count == report.warning_count == 1
+    assert roster_ownership(report, uid) == "matched"
+    assert roster_ownership(report, "123456788") == "mismatch"
+    assert roster_ownership(report, None) == "unknown"
+    path.write_text(json.dumps(dict(schema_version=1, complete=True, failed=[],
+                                    characters=data["characters"][:1])), encoding="utf-8")
+    os.utime(partial, (1, 1))
+    report = load_roster_report(path, partial_path=partial)
+    assert report.complete and not report.error and not report.has_newer_partial
+    assert roster_ownership(report, uid) == "unknown"
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_export_masked_account(tmp_path, monkeypatch, bound):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from module.accounts import runtime
+    from module.accounts.layers import claim_matches
+    from module import config
+    from module.config import platform
+    from tasks import character_export
+
+    uid = "123456789"
+    monkeypatch.setattr(character_export, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(config, "cfg", SimpleNamespace(bound_account=uid if bound else None, game_path="game"))
+    monkeypatch.setattr(platform, "get_control_backend", lambda _: "local")
+    login = Mock(return_value=int(uid))
+    monkeypatch.setattr(runtime, "current_login", login)
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    output = tmp_path / "characters.json"
+    exporter = character_export.CharacterExport(reader=object())
+    exporter._save(str(output), True)
+    text = output.read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert uid not in text and data["account_uid_masked"] == "1•••789"
+    assert data["schema_version"] == 1 and claim_matches(data["account_claim"], uid)
+    if bound:
+        login.assert_not_called()
+    else:
+        login.assert_called_once_with("game", strict=False)
+    monkeypatch.setattr(runtime, "server_for_path", Mock(side_effect=OSError))
+    exporter._save(str(output), False)
+    assert "account_claim" not in json.loads(output.read_bytes())
+    monkeypatch.setattr(platform, "get_control_backend", lambda _: "cloud")
+    assert character_export._account_metadata() == {}

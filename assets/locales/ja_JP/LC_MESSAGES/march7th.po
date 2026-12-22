@@ -14748,3 +14748,263 @@ msgstr "待機がこの時間を超えると今回の実行を停止します。
 
 msgid "排队超过了“最大排队等待时间”。可以错开高峰再运行，或在本页“云·星穹铁道”里调大这个时间或设为“无限制”。"
 msgstr "待機が「最大待機時間」を超えました。混雑する時間帯を避けて再実行するか、このページの「クラウド・崩壊：スターレイル」でこの時間を長くするか「無制限」に設定してください。"
+
+#: app/challenge_config_dialog.py:51
+msgid "智能配队"
+msgstr "スマート編成"
+
+#: app/challenge_config_dialog.py:141
+msgid "账号已切换，请重新打开挑战配置。"
+msgstr "アカウントが切り替わりました。挑戦設定を開き直してください。"
+
+#: app/challenge_config_dialog.py:143
+msgid "配置当前只读或暂停写入，请检查配置后再试。"
+msgstr "読み取り専用または書き込み停止中です。設定を確認してください。"
+
+#: app/challenge_config_dialog.py:147
+msgid "账号配置尚未加载完成，请稍后重试。"
+msgstr "アカウント設定を読み込み中です。後でもう一度お試しください。"
+
+#: app/challenge_config_dialog.py:149
+msgid "任务运行中，请等任务结束后再修改队伍。"
+msgstr "タスク終了後に編成を変更してください。"
+
+#: app/challenge_config_dialog.py:166
+msgid "当前角色文件属于其他账号，请切回对应账号或重新导出"
+msgstr "別のアカウントのキャラデータです。アカウントを戻すか再度出力してください。"
+
+#: app/challenge_config_dialog.py:168
+msgid "角色文件已变化，请重新生成推荐并核对队伍。"
+msgstr "キャラデータが変わりました。再計算して編成を確認してください。"
+
+#: app/challenge_config_dialog.py:173
+msgid "推荐队数无效"
+msgstr "編成数が無効です"
+
+#: app/challenge_config_dialog.py:179
+msgid "推荐队伍人数无效"
+msgstr "編成人数が無効です"
+
+#: app/challenge_config_dialog.py:183
+msgid "角色或秘技配置无效"
+msgstr "キャラまたは秘技が無効です"
+
+#: app/challenge_config_dialog.py:190
+msgid "已填入三队；第三队需开启星启模式且关卡包含最高关才会生效"
+msgstr "3編成を反映しました。3つ目は星啓モードで最終ステージを含む場合のみ有効です。"
+
+#: app/challenge_config_dialog.py:285
+msgid "未保存队伍"
+msgstr "編成が未保存です"
+
+#: app/challenge_config_dialog.py:298
+msgid "保存失败，请检查配置权限和账号状态后重试。{error}"
+msgstr "保存できません。権限とアカウント状態を確認してください。{error}"
+
+#: app/team_builder_dialog.py:48
+msgid "角色资料加载失败，请检查安装文件。"
+msgstr "キャラ情報を読み込めません。インストール内容を確認してください。"
+
+#: app/team_builder_dialog.py:63
+msgid "推荐结果校验失败，请刷新后重试。"
+msgstr "編成の検証に失敗しました。更新後に再試行してください。"
+
+#: app/team_builder_dialog.py:82
+msgid "配队计算失败，请检查角色文件后重试。"
+msgstr "編成の計算に失敗しました。キャラファイルを確認してください。"
+
+#: app/team_builder_dialog.py:98
+msgid "智能配队 · {mode}"
+msgstr "スマート編成 · {mode}"
+
+#: app/team_builder_dialog.py:103
+msgid "填入配置"
+msgstr "編成に反映"
+
+#: app/team_builder_dialog.py:115
+msgid "导出角色"
+msgstr "キャラ出力"
+
+#: app/team_builder_dialog.py:120
+msgid "上次导出中断，当前仍展示旧导出，建议重新导出"
+msgstr "前回の出力は中断されました。古いデータを表示中です。再度出力してください。"
+
+#: app/team_builder_dialog.py:126
+msgid "2 队（常规）"
+msgstr "2編成（通常）"
+
+#: app/team_builder_dialog.py:127
+msgid "3 队（星启）"
+msgstr "3編成（星啓）"
+
+#: app/team_builder_dialog.py:130
+msgid "自动（按导出昵称）"
+msgstr "自動（表示名）"
+
+#: app/team_builder_dialog.py:131
+msgid "星（Stelle）"
+msgstr "星（Stelle）"
+
+#: app/team_builder_dialog.py:132
+msgid "穹（Caelum）"
+msgstr "穹（Caelum）"
+
+#: app/team_builder_dialog.py:138
+msgid "敌人弱点（可选，留空不限）"
+msgstr "敵の弱点（任意、空欄で指定なし）"
+
+#: app/team_builder_dialog.py:145
+msgid "第 {n} 队"
+msgstr "編成 {n}"
+
+#: app/team_builder_dialog.py:147
+msgid "物理"
+msgstr "物理"
+
+#: app/team_builder_dialog.py:147
+msgid "火"
+msgstr "炎"
+
+#: app/team_builder_dialog.py:147
+msgid "冰"
+msgstr "氷"
+
+#: app/team_builder_dialog.py:147
+msgid "雷"
+msgstr "雷"
+
+#: app/team_builder_dialog.py:147
+msgid "风"
+msgstr "風"
+
+#: app/team_builder_dialog.py:147
+msgid "量子"
+msgstr "量子"
+
+#: app/team_builder_dialog.py:147
+msgid "虚数"
+msgstr "虚数"
+
+#: app/team_builder_dialog.py:157
+msgid "生成推荐"
+msgstr "編成を提案"
+
+#: app/team_builder_dialog.py:158
+msgid "试用演示卡池（仅预览）"
+msgstr "デモ編成を試す（確認のみ）"
+
+#: app/team_builder_dialog.py:172
+msgid "评分基于等级、行迹、星魂、协同与弱点，未模拟遗器词条与具体光锥效果；开拓者与三月七仅包含导出时游戏内当前命途。"
+msgstr "レベル、軌跡、星魂、連携、弱点で評価。遺物のステータスや光円錐の個別効果は含みません。開拓者と三月なのかは出力時の運命のみ対象です。"
+
+#: app/team_builder_dialog.py:210
+msgid "选项已变化，请重新生成推荐。"
+msgstr "条件が変わりました。再計算してください。"
+
+#: app/team_builder_dialog.py:214
+msgid "任务运行中，结束后将刷新角色。可取消返回日志页查看进度。"
+msgstr "タスク終了後にキャラクターを更新します。キャンセルするとログに戻ります。"
+
+#: app/team_builder_dialog.py:234
+msgid "正在计算推荐…"
+msgstr "編成を計算中…"
+
+#: app/team_builder_dialog.py:234
+msgid "正在读取角色…"
+msgstr "キャラ読込中…"
+
+#: app/team_builder_dialog.py:247
+msgid ""
+"{time} · {account}\n"
+"有效 {count} 人 · 警告 {warnings} · 失败 {failed} · 跳过 {skipped}"
+msgstr ""
+"{time} · {account}\n"
+"有効 {count}人 · 警告 {warnings} · 失敗 {failed} · 除外 {skipped}"
+
+#: app/team_builder_dialog.py:249
+msgid "导出时间未知"
+msgstr "出力時刻不明"
+
+#: app/team_builder_dialog.py:249
+msgid "账号未知"
+msgstr "アカウント不明"
+
+#: app/team_builder_dialog.py:254
+msgid "填入后请核对队伍，点击原窗口的「保存」才会生效。"
+msgstr "反映後に編成を確認し、元の画面で「保存」を押してください。"
+
+#: app/team_builder_dialog.py:263
+msgid "第 {n} 队 · {score} 分 · {sp}"
+msgstr "編成 {n} · {score}点 · {sp}"
+
+#: app/team_builder_dialog.py:271
+msgid "无头像"
+msgstr "画像なし"
+
+#: app/team_builder_dialog.py:276
+msgid "{n}号位 · {name}"
+msgstr "{n}番 · {name}"
+
+#: app/team_builder_dialog.py:281
+msgid "，"
+msgstr "、"
+
+#: app/team_builder_dialog.py:281
+msgid "无额外协同"
+msgstr "追加連携なし"
+
+#: app/team_builder_dialog.py:287
+msgid "请先生成推荐。"
+msgstr "まず編成を生成してください。"
+
+#: app/team_builder_dialog.py:289
+msgid "演示卡池仅供预览，不能填入配置。"
+msgstr "デモ編成はプレビュー専用です。"
+
+#: app/team_builder_dialog.py:297
+msgid "没有有效角色，请重新导出。"
+msgstr "有効なキャラがいません。再度出力してください。"
+
+#: app/team_builder_dialog.py:299
+msgid "角色文件已变化或无法核对，请刷新后重新生成。"
+msgstr "ファイル変更または確認失敗。更新して再計算してください。"
+
+#: app/team_builder_dialog.py:310
+msgid "请先登录简体中文游戏客户端。导出期间请勿操作游戏，也不要与主线小助手同时运行任务。"
+msgstr "簡体字中国語クライアントにログインしてください。出力中はゲーム操作や通常版でのタスク実行を控えてください。"
+
+#: app/team_builder_dialog.py:310
+msgid "开始导出"
+msgstr "出力開始"
+
+#: app/team_builder_dialog.py:315
+msgid "已请求导出，请等待任务结束或点击刷新。"
+msgstr "出力を依頼しました。完了を待つか更新してください。"
+
+#: app/team_builder_dialog.py:319
+msgid "未能启动导出，请检查任务状态后重试。"
+msgstr "出力を開始できません。タスク状態を確認して再試行してください。"
+
+#: app/team_builder_dialog.py:332
+msgid "无法核对账号。导出时间 {time}，有效角色 {count} 人，请确认属于当前账号。"
+msgstr "アカウントを確認できません。出力時刻 {time}、有効 {count}人。現在のアカウントのデータですか？"
+
+#: app/team_builder_dialog.py:335
+msgid "导出不完整或有异常记录。读取失败 {failed} 人，跳过 {skipped} 条，仍要使用吗？"
+msgstr "データに不足または異常があります。失敗 {failed}人、除外 {skipped}件。続けますか？"
+
+#: app/team_builder_dialog.py:338
+msgid "上次导出中断，仍要使用旧导出吗？"
+msgstr "前回の出力は中断されました。古いデータを使いますか？"
+
+#: app/team_builder_dialog.py:339
+msgid "请核对角色数据"
+msgstr "キャラ情報の確認"
+
+#: app/team_builder_dialog.py:339
+msgid "仍然填入"
+msgstr "このまま反映"
+
+#: app/team_builder_dialog.py:350
+msgid "无法填入该推荐，请刷新角色并重试。"
+msgstr "反映できません。キャラを更新して再試行してください。"
