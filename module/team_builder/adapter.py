@@ -13,6 +13,24 @@ class UnsupportedCharacter(ValueError):
     """结构有效但本版没有资料，不参与推荐。"""
 
 
+def _durability(row):
+    """同级承伤余量的弱信号。缺值或异常值不计，避免把防御当治疗量。"""
+    totals = row.get("totals")
+    stats = row.get("stats")
+    base = stats.get("base") if isinstance(stats, dict) else None
+    values = []
+    for key, label in (("hp", "生命值"), ("def", "防御力")):
+        item = base.get(key) if isinstance(base, dict) else None
+        value = item.get("total") if isinstance(item, dict) else None
+        if isinstance(totals, dict):
+            value = totals.get(label, value)
+        if type(value) not in (int, float) or not 100 <= value <= 20000:
+            return 0.
+        values.append(value)
+    hp, defense = values
+    return max(-5., min(5., (hp * (1 + defense / 1200) - 8000) / 1000))
+
+
 def _entry(row, catalog, gender):
     name = row.get("name", "")
     path = row.get("path", "")
@@ -45,7 +63,8 @@ def _entry(row, catalog, gender):
     if not spec or (path and PATHS_ZH.get(path) != spec.path):
         raise ValueError("未知角色或命途不匹配")
     return RosterEntry(spec, level, sum(ratios) / len(ratios) if ratios else .8,
-                       eidolon, 1 if cone else .8, avatar)
+                       eidolon, 1 if cone else .8, avatar, _durability(row) if "SUSTAIN" in spec.roles else 0.,
+                       "light_cone" in row and not cone)
 
 
 @dataclass
@@ -61,6 +80,7 @@ class RosterReport:
     has_newer_partial: bool = False
     error: str = ""
     unsupported_count: int = 0
+    candidates: bool = False
 
     @property
     def invalid_count(self):
@@ -110,7 +130,8 @@ def parse_roster(data, catalog, *, gender=None, newer_partial=False):
     stamp = data.get("exported_at")
     if isinstance(stamp, str):
         report.exported_at = stamp[:40]
-    report.complete = data.get("complete") is True
+    report.candidates = data.get("scan_mode") == "candidates"
+    report.complete = data.get("complete") is True and not report.candidates
     failed = data.get("failed", [])
     if isinstance(failed, list):
         report.failed = failed
@@ -121,7 +142,7 @@ def parse_roster(data, catalog, *, gender=None, newer_partial=False):
         report.account_claim = claim
     if isinstance(masked, str) and re.fullmatch(r"[0-9]•••(?:[0-9]{3})?", masked):
         report.account_uid_masked = masked
-    if data.get("complete") is False:
+    if data.get("complete") is False and not report.candidates:
         logging.warning("导出未完成，仅使用已读取角色")
     entries = {}
     unsupported = set()

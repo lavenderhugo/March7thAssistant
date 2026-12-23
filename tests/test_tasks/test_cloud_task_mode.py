@@ -3599,3 +3599,10 @@ def test_smart_scan_only_overrides_explicit_character_export(runner):
     runner.character_export.smart_scan.assert_called_once_with("repair-example")
     runner.character_export.run.assert_not_called()
     runner.game.stop.assert_not_called()
+
+
+def test_practice_routes_to_one_floor_only(runner):
+    runner.challenge.practice.return_value = False
+    assert runner.main(action="forgottenhall", practice=["10", "stamp"]) is False
+    runner.challenge.practice.assert_called_once_with(10, "stamp")
+    runner.challenge.start.assert_not_called()

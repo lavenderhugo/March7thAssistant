@@ -3,6 +3,7 @@ from module.automation import auto
 from module.logger import log
 from .character_list import CharacterList
 import time
+from time import monotonic
 
 
 class BaseChallenge:
@@ -30,10 +31,73 @@ class BaseChallenge:
         else:
             self.stellar.ensure_mode(False)
             result = self.start_challenges()
-            self.collect_rewards()
+            if not getattr(self, "practice", False):
+                self.collect_rewards()
         if result is not False:
             log.hr("完成", 2)
         return result
+
+    def attempts(self, level):
+        """手动队沿用交换，自动队只在已返回关卡时尝试一次不同的阵容。"""
+        if not getattr(self, "refresh_teams", None):
+            yield True
+            yield False
+            return
+        self.floor = level
+        self.retry_room = None
+        for self.attempt in (1, 2):
+            self.room = None
+            self.settled = False
+            yield True
+            if getattr(self, "practice", False) or not self.settled or not self.room:
+                return
+            self.retry_room = self.room
+
+    def begin_room(self, room):
+        if getattr(self, "refresh_teams", None):
+            self.check_team_owner()
+            self.room = room
+            self.room_started = monotonic()
+            self.auto_presses = 0
+            self.auto_clear = 0
+
+    def observe_auto(self, camera, cfg, disabled):
+        smart = getattr(self, "room", None)
+        if disabled:
+            if smart:
+                self.auto_clear = 0
+                if self.auto_presses >= 2:
+                    return
+                self.check_team_owner()
+                self.auto_presses += 1
+            log.info("尝试开启自动战斗")
+            camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+        elif smart and self.auto_presses and self.auto_clear < 2:
+            active = camera.find_element("./assets/images/purefiction/battle_pause.png", "image", 0.9,
+                                         crop=(0.95, 0, 0.05, 0.08), scale_range=(0.65, 1.05))
+            self.auto_clear = self.auto_clear + 1 if active else 0
+            if self.auto_clear == 2:
+                log.info("连续两次看到战斗界面且未见手动标志，推测已自动战斗")
+
+    def _room_summary(self):
+        return (f"{self.name} 第{self.floor}层 第{self.attempt}次 第{self.room}间，"
+                f"含秘技耗时 {monotonic() - self.room_started:.1f} 秒，自动键 {self.auto_presses} 次，"
+                f"自动状态{'疑似开启' if self.auto_clear >= 2 else '未确认'}")
+
+    def room_completed(self):
+        if getattr(self, "room", None):
+            self.check_team_owner()
+            log.info(self._room_summary() + "，分间流程完成")
+
+    def battle_failure(self, signal, *, settled=False):
+        if not getattr(self, "room", None):
+            return
+        self.check_team_owner()
+        self.settled = settled
+        from tasks.base.task_steps import save_error_screenshot
+        reason = self._room_summary() + f"，{signal}，具体原因待核对"
+        log.warning(reason)
+        save_error_screenshot(log, error=reason, kind="step")
 
     def prepare(self):
         '''切换场景并判断是否刷新'''
@@ -92,6 +156,8 @@ class BaseChallenge:
             time.sleep(1)
             if not self.character_list.select(team_config):
                 return False
+            if check:
+                check()
             time.sleep(0.5)
             # 尝试关闭命途切换窗口
             if auto.click_element("切换命途", "text", offset=(0, -68), crop=(804 / 1920, 8 / 1080, 154 / 1920, 294 / 1080)):

@@ -410,6 +410,24 @@ class CharacterReader:
             self.open_tab(previous)
         return parser.is_trailblazer_intro(pending.result())
 
+    def batch_avatars(self, slots):
+        """同帧识别顶栏，仅用有明显优势的头像交叉核对摘要。"""
+        from module.team_builder.catalog import PORTRAITS, SKINS
+        assets = sorted(PORTRAITS.glob("*.png"))
+        result = {}
+        for x in slots:
+            region = cv2.cvtColor(np.array(_crop(self.frame, (x - 36, AVATAR_Y - 34, 72, 68))), cv2.COLOR_RGB2BGR)
+            scores = {}
+            for asset in assets:
+                key = SKINS.get(asset.stem, asset.stem)
+                scores[key] = max(scores.get(key, 0.), self._avatar_score(region, asset))
+            if len(scores) < 2:
+                continue
+            first, second = sorted(scores, key=scores.get, reverse=True)[:2]
+            if scores[first] >= AVATAR_THRESHOLD and scores[first] - scores[second] >= .06:
+                result[x] = first
+        return result
+
     def _match_avatar(self, frame):
         if not self.avatar_assets:
             return None
@@ -510,6 +528,17 @@ class CharacterReader:
         rows, problems = parser.merge_stat_rows(parsed)
         stats, stat_problems = parser.build_stats(rows, totals)
         return stats, problems + stat_problems
+
+    def read_cone_presence(self):
+        self.open_tab("light_cone")
+        for _ in range(2):
+            lines = self._submit(self.grab(), CONE_BOX).result()
+            if any("未装备" in line.text for line in lines):
+                return None
+            if any(parser.match_path(line.text) and 165 <= line.y < 215 for line in lines) and any(
+                    parser._parse_level(line.text) for line in lines):
+                return {"equipped": True}
+        raise parser.ParseError("光锥装备状态未确认")
 
     def begin_light_cone(self):
         frame = self.open_tab("light_cone")

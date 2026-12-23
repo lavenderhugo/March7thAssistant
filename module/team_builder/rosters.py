@@ -54,6 +54,7 @@ class Revision(NamedTuple):
     target: tuple | None
     incomplete: tuple | None
     scope: Path | None
+    candidates: tuple | None = None
 
 
 class RosterStore:
@@ -71,21 +72,30 @@ class RosterStore:
     def incomplete(self):
         return self.target.with_suffix(".incomplete.json") if self.target else None
 
+    @property
+    def candidates(self):
+        return self.target.with_suffix(".candidates.json") if self.target else None
+
     def revision(self):
         return Revision(_stamp(self.manual), _stamp(self.partial), _stamp(self.auto),
                         _stamp(self.target) if self.target else None,
-                        _stamp(self.incomplete) if self.target else None, self.target)
+                        _stamp(self.incomplete) if self.target else None, self.target,
+                        _stamp(self.candidates) if self.target else None)
 
     def matches(self, claim):
         parsed = parse_shared_state_claim(claim)
         return bool(self.target and parsed and parsed[1] == self.server and claim_matches(claim, self.uid))
 
-    def select(self, catalog, gender=None):
+    def select(self, catalog, gender=None, *, for_challenge=False):
         revision = self.revision()
-        available = [item for item in (revision.target, revision.incomplete, revision.manual, revision.auto)
+        available = [item for item in (revision.target, revision.incomplete, revision.manual, revision.auto, revision.candidates)
                      if item]
         fallback = (None, RosterReport(error="未找到角色导出，请先导出角色。"))
-        for path, _, _, modified in sorted(available, key=lambda item: item[-1], reverse=True):
+        # 手动预览优先保留原库，自动挑战可使用独立的新候选快照。
+        available.sort(key=lambda item: item[-1], reverse=True)
+        if not for_challenge:
+            available.sort(key=lambda item: item[0] == self.candidates)
+        for path, _, _, modified in available:
             try:
                 data = read_json(path)
                 partial = revision.partial
@@ -100,6 +110,9 @@ class RosterStore:
                 report = parse_roster(data, catalog, gender=gender, newer_partial=newer)
             except INPUT_ERRORS:
                 data, report = None, RosterReport(error="角色文件已损坏或无法读取，请重新导出。")
+            if path == self.candidates and (not isinstance(data, dict) or data.get("scan_mode") != "candidates"
+                                            or not self.matches(report.account_claim)):
+                continue
             if self.matches(report.account_claim):
                 return data, report
             if path == self.manual:
@@ -120,7 +133,12 @@ class RosterStore:
         with data_lock(self.target.parent, timeout=1, name=".roster.lock"):
             if self.revision() != revision:
                 raise ValueError("角色文件已变化，请刷新后重试。")
-            atomic_json(self.target if data.get("complete") is True else self.incomplete, data)
+            if data.get("scan_mode") == "candidates":
+                if data.get("complete") is not False:
+                    raise ValueError("精读候选不能替代完整角色库。")
+                atomic_json(self.candidates, data)
+            else:
+                atomic_json(self.target if data.get("complete") is True else self.incomplete, data)
 
     def check_import(self, path):
         data = read_json(path)
@@ -131,7 +149,7 @@ class RosterStore:
         report = parse_roster(data, catalog)
         if report.error or not self.matches(report.account_claim):
             raise ValueError("文件格式无效，或无法核对当前账号和区服。")
-        if (not report.complete or report.failed or report.invalid_count or not report.entries
+        if (data.get("scan_mode") == "candidates" or not report.complete or report.failed or report.invalid_count or not report.entries
                 or not valid_time(report) or data.get("failed") != [] or data.get("walk_complete", True) is not True):
             raise ValueError("只支持本助手完整、无失败且时间有效的角色文件。")
         for row in data["characters"]:
@@ -205,9 +223,75 @@ def export_file(path, data, diagnostic=False):
             raise
 
 
-def scan_token(store, revision, repair):
+def scan_token(store, revision, repair, *, full=False):
     # GUI 和任务进程分别核对同一份快照，不把路径或明文 UID 交给命令行。
     if not store.target:
         raise ValueError("请先登录游戏，确认账号和区服。")
     key = repr((store.target.name, revision)).encode()
-    return ("repair-" if repair else "scan-") + sha256(key).hexdigest()
+    return ("repair-" if repair else "full-" if full else "scan-") + sha256(key).hexdigest()
+
+
+def _scan_details(row, sets):
+    """仅收录固定字段及有界数值。未知装备名、昵称和任意 OCR 字符串不随包导出。"""
+    from tasks.character_export.parser import ALL_STATS, RELIC_SLOTS, SKILL_TYPES
+
+    keys = set(ALL_STATS.values()) | {
+        "base", "advanced", "damage", "total", "extra", "level", "max_level", "superimposition",
+        "stats", "pieces", "sets", "main_stat", "sub_stats", "value", "percent", "slot", "stat",
+        "set", "type",
+    }
+    labels = {"slot": RELIC_SLOTS, "stat": ALL_STATS.values(), "set": sets, "type": SKILL_TYPES}
+
+    def clean(value, depth=0):
+        if depth > 6:
+            return None
+        if isinstance(value, list):
+            return [clean(v, depth + 1) for v in value[:24]]
+        if isinstance(value, dict):
+            return {k: v if isinstance(v, str) and v in labels.get(k, ()) else clean(v, depth + 1)
+                    for k, v in value.items() if k in keys}
+        if type(value) in (int, float, bool) and -100000 <= value <= 100000:
+            return value
+        return None
+
+    cone = row.get("light_cone")
+    totals = row.get("totals") or {}
+    panel = {k: clean(totals[k]) for k in ("生命值", "防御力") if isinstance(totals, dict) and k in totals}
+    return dict(**({"totals": panel} if panel else {}), stats=clean(row.get("stats")), relics=clean(row.get("relics")),
+                skills=clean(row.get("skills") or []),
+                **({"light_cone": (clean(cone) or {"equipped": True}) if cone else None}
+                   if "light_cone" in row else {}))
+
+
+def record_scan(data, source):
+    """只记录本次使用的脱敏扫描摘要与求解输入，不复制账号、昵称或原始 OCR。"""
+    from utils import edition, runs
+    session = runs._current_session
+    if not edition.SMART_TEAM or session is None or session._finished or not runs.is_valid_run_id(session.run_id):
+        return
+    try:
+        if session.record.get("scan_sha256"):
+            runs.publish_progress(scan_sha256=None)
+        from tasks.character_export.reader import load_relic_sets
+        sets = load_relic_sets()
+        scan = diagnostics(data)
+        scan["source"] = source
+        rows = []
+        for row, summary in zip(data["characters"], scan["characters"], strict=True):
+            if summary["id"] == "unknown":
+                continue
+            level, eidolon = row.get("level"), row.get("eidolon", 0)
+            if type(level) is int and 1 <= level <= 80 and type(eidolon) is int and 0 <= eidolon <= 6:
+                rows.append(dict(name=summary["id"], level=level, eidolon=eidolon, **_scan_details(row, sets)))
+        replay = dict(schema_version=1, characters=rows, complete=scan["complete"], failed=scan["failed"])
+        payload = dict(run_id=session.run_id, scan=scan, replay=replay)
+        path = Path(runs.run_file(session.run_id, ".scan"))
+        if len(json.dumps(payload, ensure_ascii=False, indent=2).encode()) > 8_388_608:
+            raise ValueError("诊断快照过大")
+        atomic_json(path, payload)
+        with path.open("rb") as stream:
+            runs.publish_progress(scan_sha256=sha256(stream.read(8_388_609)).hexdigest())
+    except Exception:
+        # 记录失败不应中断挑战，也不得回退到读取其他扫描文件。
+        from module.logger import log
+        log.warning("未能保存本次扫描的诊断摘要，任务继续。")

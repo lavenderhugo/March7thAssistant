@@ -736,3 +736,45 @@ def test_distinct_remembrance_robin_and_astra(catalog):
     report = parse_roster(dict(schema_version=1, characters=rows, complete=True), catalog)
     assert [e.id for e in report.entries] == ["Robin", "RobinSummeretto", "AstraYao"]
     assert len({e.spec.exclusivity_group for e in report.entries}) == 3
+
+
+def test_break_core_beats_off_system_extra_hit(catalog):
+    node = EncounterConfig(Mode.MOC, {"Physical", "Fire"})
+    team = pick(catalog, "Firefly Fugue TopazandNumby Lingsha")
+    original = score_team(team, node)
+    team[2] = RosterEntry(catalog.specs["RuanMei"])
+    assert score_team(team, node).score > original.score
+
+
+def test_detonation_needs_an_independent_dot_source(catalog):
+    team = pick(catalog, "Acheron Jiaoqiu Kafka Gallagher")
+    mixed = score_team(team, EncounterConfig())
+    assert any("副体系" in reason for reason in mixed.reasons)
+    dedicated = score_team(pick(catalog, "Kafka BlackSwan RuanMei Gallagher"), EncounterConfig())
+    assert "持续伤害引爆 +35" in dedicated.reasons
+
+
+def test_panel_equivalence_and_unconfirmed_cone(catalog):
+    from module.team_builder.adapter import parse_roster
+    from module.team_builder.rosters import _scan_details
+    def read(**fields):
+        return parse_roster(dict(schema_version=1, characters=[dict(name="Bailu", level=80, **fields)]),
+                            catalog).entries[0]
+    smart = dict(totals={"生命值": 5000, "防御力": 1800}, light_cone=None)
+    full = dict(stats={"base": {"hp": {"total": 5000}, "def": {"total": 1800}}}, light_cone=None)
+    assert read(**smart) == read(**full) == read(**_scan_details(smart, set()))
+    assert read(**smart).durability > 0
+    assert read(totals={"生命值": 200000, "防御力": 1800}).durability == 0
+    assert not read().cone_unconfirmed and read(**smart).cone_unconfirmed
+    team = pick(catalog, "Acheron Jiaoqiu Pela")
+    risky = score_team(team + [read(**smart)], EncounterConfig())
+    assert any("光锥未确认" in r for r in risky.reasons)
+    assert risky.score < score_team(team + [read(**dict(smart, light_cone={"equipped": True}))],
+                                    EncounterConfig()).score
+
+
+def test_sub_damage_alone_does_not_stack_support_weakness(catalog):
+    team = pick(catalog, "DrRatio Jiaoqiu TopazandNumby Lingsha")
+    result = score_team(team, EncounterConfig(Mode.MOC, {"Fire"}))
+    assert result.components["weakness"] == 65
+    assert any("仅副输出" in reason for reason in result.reasons)

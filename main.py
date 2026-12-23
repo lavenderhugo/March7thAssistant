@@ -212,6 +212,7 @@ def parse_args():
     optional.add_argument('--startup-task', action='store_true', help=argparse.SUPPRESS)
     optional.add_argument('--scheduled', action='store_true', help=argparse.SUPPRESS)
     optional.add_argument('--self-check-ocr', metavar='IMAGE_PATH', help=argparse.SUPPRESS)
+    optional.add_argument('--smart-practice', nargs=2, help=argparse.SUPPRESS)
     optional.add_argument('--smart-scan', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.team_recommend:
@@ -231,6 +232,12 @@ def parse_args():
         parser.error("--retry-step 只能与 routine 一起使用")
     from utils import paths
     from utils import edition
+    if args.smart_practice is not None:
+        floor, token = args.smart_practice
+        if (not edition.SMART_TEAM or args.task != "forgottenhall" or args.workflow_name
+                or args.account == "all" or floor not in map(str, range(1, 12)) or not token):
+            parser.error("--smart-practice 仅用于智能配队版单账号混沌回忆第 1–11 层验证")
+        args.after_finish = "None"
     if args.smart_scan is not None and (not edition.SMART_TEAM or args.task != "character_export"
                                         or not args.smart_scan or args.account == "all"):
         parser.error("--smart-scan 仅用于智能配队版单账号角色扫描")
@@ -884,7 +891,7 @@ def run_workflow_action(workflow_name: str, workflow_step_path=None):
     return runner.run(workflow)
 
 
-def main(action=None, no_run_immediately=False, workflow_name=None, workflow_step_path=None, smart_scan=None):
+def main(action=None, no_run_immediately=False, workflow_name=None, workflow_step_path=None, smart_scan=None, practice=None):
     task_id = "workflow" if workflow_name else action or "main"
     supported = task_is_supported(task_id, cfg)
     step = run_session.record.get("retry_step") if task_id == "routine" else None
@@ -926,14 +933,14 @@ def main(action=None, no_run_immediately=False, workflow_name=None, workflow_ste
             return _run_action(action, no_run_immediately, workflow_name, workflow_step_path)
         # 完整运行逐轮管理连接，独立任务则在退出前清理本次连接。
         with _game_connection(task_id):
-            return _run_action(action, no_run_immediately, workflow_name, workflow_step_path, smart_scan)
+            return _run_action(action, no_run_immediately, workflow_name, workflow_step_path, smart_scan, practice)
     finally:
         # 任务失败时也更新核对过的登录，正常结束时 game.stop 已经做过。
         game.renew_login(cfg)
         task_power_request.release(log)
 
 
-def _run_action(action=None, no_run_immediately=False, workflow_name=None, workflow_step_path=None, smart_scan=None):
+def _run_action(action=None, no_run_immediately=False, workflow_name=None, workflow_step_path=None, smart_scan=None, practice=None):
     from utils.runs import publish_progress
 
     touch = get_ui_profile(cfg).name == "touch_720"
@@ -989,6 +996,9 @@ def _run_action(action=None, no_run_immediately=False, workflow_name=None, workf
 
     # 子任务
     elif action in ["routine", "daily", "power", "currencywars", "currencywarsloop", "currencywarstemp", "divergent", "divergentloop", "divergenttemp", "unknowable", "unknowabletemp", "fight", "universe", "forgottenhall", "purefiction", "apocalyptic", "redemption", "screen_test", "character_export"]:
+        if action == "forgottenhall" and practice:
+            floor, token = practice
+            return run_sub_task(action, task_override=lambda: challenge.practice(int(floor), token))
         if action == "character_export" and smart_scan:
             return run_sub_task(action, task_override=lambda: character_export.smart_scan(smart_scan))
         page_task = run_session.record.get("page_task")
@@ -1089,7 +1099,7 @@ if __name__ == "__main__":
                 )
             elif args.task:
                 result = main(action=args.task, no_run_immediately=args.no_run_immediately,
-                              smart_scan=getattr(args, "smart_scan", None))
+                              smart_scan=getattr(args, "smart_scan", None), practice=getattr(args, "smart_practice", None))
             else:
                 result = main(no_run_immediately=args.no_run_immediately)
             if result is False:

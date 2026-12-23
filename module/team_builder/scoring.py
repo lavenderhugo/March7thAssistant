@@ -20,8 +20,8 @@ RULES = (
 
 
 def investment(c):
-    return 100 * (.35 * min(c.level, 80) / 80 + .35 * c.trace_ratio
-                  + .15 * min(1, c.eidolon / 2) + .15 * c.lc_score)
+    return min(100., 100 * (.35 * min(c.level, 80) / 80 + .35 * c.trace_ratio
+                  + .15 * min(1, c.eidolon / 2) + .15 * c.lc_score) + c.durability)
 
 
 _PARTNER_BONUS = 12
@@ -63,12 +63,20 @@ class SearchContext:
         self.mode = tuple(s.mode_scores.get(encounter.mode, 70) for s in specs)
         self.traits = tuple(map(_traits, specs))
         self.readiness = tuple(map(_readiness, self.members))
+        self.uncertain = sum(1 << i for i, entry in enumerate(self.members) if entry.cone_unconfirmed)
         self.low = sum(1 << i for i, value in enumerate(self.readiness) if value < 1)
+        self.fua_both = sum(1 << i for i, tags in enumerate(self.traits)
+                            if tags & _TRAIT[Tag.FUA_BUFFER] and tags & _TRAIT[Tag.FUA_SUB_DPS])
+        self.fua_single = sum(1 << i for i, tags in enumerate(self.traits)
+                              if not self.sustain[i] and tags & (_TRAIT[Tag.FUA_BUFFER] | _TRAIT[Tag.FUA_SUB_DPS])
+                              and not (self.fua_both & (1 << i)))
         self.acheron = next((i for i, s in enumerate(specs) if s.id == "Acheron"), None)
         self.herta = next((i for i, s in enumerate(specs) if s.id == "TheHerta"), None)
         self.nihility = sum(1 << i for i, s in enumerate(specs) if s.path == Path.Nihility)
         self.erudition = sum(1 << i for i, s in enumerate(specs) if s.path == Path.Erudition)
         self.match = tuple(s.element in encounter.weaknesses for s in specs)
+        self.support_match = tuple(match and not self.carry[i] and "SUB_DPS" not in s.roles
+                                   for i, (match, s) in enumerate(zip(self.match, specs)))
         self.hit = tuple(
             (self.carry[i] or "SUB_DPS" in s.roles)
             and (self.match[i] or "WEAKNESS_IMPLANT" in s.tags or "COLORLESS_BREAK" in s.tags)
@@ -107,6 +115,7 @@ def _synergy(indices, ctx, reasons):
                     a, b = ctx.members[i].spec, ctx.members[j].spec
                     note = "（练度折算）" if bonus < _PARTNER_BONUS else ""
                     reasons.append(f"{a.name_zh}与{b.name_zh}搭档{note} +{bonus:g}")
+    break_bonus = fua_bonus = 0
     for mask, provider, base, label in _RULE_MASKS:
         if traits & mask != mask:
             continue
@@ -127,9 +136,26 @@ def _synergy(indices, ctx, reasons):
                     label += "（生存位兼任）"
                 if ctx.readiness[source] < 1:
                     label += "（练度折算）"
+        if (provider == _TRAIT[Tag.FUA_SUB_DPS] and (seen & ctx.fua_both).bit_count() == 1
+                and not seen & ctx.fua_single):
+            bonus *= .5
+            label += "（缺独立追击辅助，兼任折半）"
+        if (provider == _TRAIT[Tag.DOT_DETONATOR] and carries > 1
+                and traits & _TRAIT[Tag.DEBUFF_DPS] and not traits & _TRAIT[Tag.DUAL_DPS_SUPPORT]):
+            bonus *= .5
+            label += "（副体系折半）"
+        if is_break or provider == _TRAIT[Tag.SUPER_BREAK_ENABLER]:
+            break_bonus += bonus
+        elif provider == _TRAIT[Tag.FUA_BUFFER] or provider == _TRAIT[Tag.FUA_SUB_DPS]:
+            fua_bonus += bonus
         score += bonus
         if reasons is not None:
             reasons.append(f"{label} +{bonus:g}")
+    if break_bonus and fua_bonus:
+        reduction = min(break_bonus, fua_bonus) * .5
+        score -= reduction
+        if reasons is not None:
+            reasons.append(f"追击与击破并存，次体系折半 -{reduction:g}")
     if ctx.herta in indices and (seen & ctx.erudition).bit_count() >= 2:
         # 已经计过的智识搭档分不再重复给。
         bonus = max(0, 30 - _PARTNER_BONUS * (ctx.partners[ctx.herta] & ctx.erudition & seen).bit_count())
@@ -148,6 +174,12 @@ def _synergy(indices, ctx, reasons):
             reasons.append(f"主输出冲突 -{cost}")
     elif carries > 1 and reasons is not None:
         reasons.append("双核辅助在队，免主输出冲突扣分")
+    # 单核队高分段压缩重复收益，给最后一位核心搭档留出区间。
+    if score > 90 and carries == 1 and len(indices) == 4:
+        reduction = (score - 90) * .5
+        score -= reduction
+        if reasons is not None:
+            reasons.append(f"单核协同递减 -{reduction:g}")
     # 先封顶普通协同，再扣核心机制缺位，避免溢出奖励抵消缺位。
     if reasons is not None and score > 100:
         reasons.append(f"协同上限 -{score - 100:g}")
@@ -161,6 +193,14 @@ def _synergy(indices, ctx, reasons):
         if reasons is not None:
             note = f" -{cost}" if cost else "（已满足）"
             reasons.append(f"黄泉{eidolon}魂·其他虚无 {other}/{required}{note}")
+    if ctx.uncertain & seen:
+        # 仅对实际查过光锥页但未确认装备的记录留出余量。资料缺字段不重复惩罚。
+        for i in indices:
+            if ctx.uncertain & (1 << i):
+                cost = 6 if ctx.carry[i] or ctx.sustain[i] else 3
+                score -= cost
+                if reasons is not None:
+                    reasons.append(f"{ctx.members[i].spec.name_zh}光锥未确认，阵容风险 -{cost}")
     if reasons is not None and score < 0:
         reasons.append(f"协同下限 +{-score:g}")
     return max(0, score)
@@ -199,13 +239,26 @@ def _eval_score(indices, ctx, *, parts=None, reasons=None):
             elem = 65
             if matched > 1:
                 if any(ctx.match[i] and ctx.hit[i] for i in indices):
+                    # 前两个队友仍能覆盖不同弱点，全队同色时不再叠满辅助收益。
                     elem = min(100, 65 + (matched - 1) * 12)
+                    if (any(map(ctx.carry.__getitem__, indices))
+                            and not any(ctx.carry[i] and ctx.hit[i] for i in indices)):
+                        elem = 65
+                        if reasons is not None:
+                            reasons.append("仅副输出命中弱点，辅助不追加弱点分")
+                    elif matched == 4 and any(map(ctx.support_match.__getitem__, indices)):
+                        elem = 89
+                        if reasons is not None:
+                            reasons.append("全队命中时，辅助和生存位不再叠加第四份弱点收益")
                 elif reasons is not None:
                     reasons.append("仅靠植弱或无视弱点命中，弱点分为65，同属性辅助不追加分数")
     net = round(sum(map(ctx.sp.__getitem__, indices)), 8)
     sp = _sp_score(net)
     mode = sum(map(ctx.mode.__getitem__, indices)) / len(indices)
     if parts is not None:
+        for i in indices:
+            if ctx.members[i].durability:
+                reasons.append(f"{ctx.members[i].spec.name_zh}生命防御练度修正 {ctx.members[i].durability:+.1f}（上限100）")
         parts.update(investment=inv, synergy=syn, weakness=elem, sp=sp, mode=mode, rating=_sp_rating(net))
     a, b, c, d, e = ctx.weights
     return round(sum((inv * a, syn * b, elem * c, sp * d, mode * e)), 8)

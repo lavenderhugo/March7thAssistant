@@ -1830,3 +1830,149 @@ def test_missing_numeric_crop_enlarged_only_after_two_misses(monkeypatch):
         return [L("7", *origin)] if recognition_only and image.shape[0] == 68 else []
     monkeypatch.setattr(reader_module, "_recognize", read)
     assert reader_module._recognize_numeric(np.ones((34, 94, 3), np.uint8), (0, 0))[0].text == "7"
+
+
+def test_smart_scan_skips_optional_panels_and_reuses_only_unchanged(tmp_path):
+    reader = SectionReader()
+    reader.read_cone_presence = lambda: {"equipped": True}
+    job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.smart = True
+    job._read_smart(job._current_summary())
+    row, = job.characters
+    assert row["light_cone"] == {"equipped": True}
+    assert "stats" not in row and "relics" not in row
+    assert reader.calls == [("traces",), ("eidolon",)]
+    for change in ({}, {"level": 70}, {"warnings": ["异常"]}, {"checked_at": "2000-01-01T00:00:00+00:00"},
+                   {"totals": {}}, {"path": "存护"}):
+        reader.calls.clear()
+        job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+        job.configure_smart({"characters": [dict(row, **change)]})
+        job._read_smart(job._current_summary())
+        assert bool(reader.calls) == bool(change)
+        assert job.characters[0]["level"] == 80
+
+
+def test_smart_optional_ocr_errors_keep_identity(tmp_path):
+    reader = SectionReader()
+    reader.read_cone_presence = Mock(side_effect=parser.ParseError("光锥"))
+    reader.read_eidolon = Mock(side_effect=parser.ParseError("星魂"))
+    reader.finish_traces = Mock(side_effect=parser.ParseError("行迹"))
+    reader.read_skills_by_panel = Mock(side_effect=parser.ParseError("技能"))
+    job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.smart = True
+    job._read_smart(job._current_summary())
+    row, = job.characters
+    assert row["name"] == "火花" and len(row["warnings"]) >= 3
+    assert not row["light_cone"] and not row["skills"] and "eidolon" not in row
+
+
+def test_smart_batch_avatars_on_one_frame():
+    reader = reader_module.CharacterReader()
+    canvas = np.zeros((1080, 1920, 3), np.uint8)
+    expected = {600: "Asta", 708: "Firefly"}
+    for x, key in expected.items():
+        avatar = cv2.imread(str(reader_module.AVATAR_ASSETS / f"{key}.png"))
+        face = cv2.resize(avatar, None, fx=.6, fy=.6, interpolation=cv2.INTER_AREA)
+        h, w = face.shape[:2]
+        top, left = 65 - h // 2, x - w // 2
+        canvas[top:top + h, left:left + w] = face
+    reader.frame = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+    try:
+        assert reader.batch_avatars([600, 708, 816]) == expected
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("lines, expected", [
+    ([L("未装备", 1550, 198)], None),
+    ([L("同谐", 1550, 190), L("等级80/80", 1550, 250)], {"equipped": True}),
+    ([], "unknown"),
+])
+def test_smart_cone_presence_only(lines, expected):
+    reader = SectionReader()
+    reader._submit = Mock(return_value=Done(lines))
+    if expected == "unknown":
+        with pytest.raises(parser.ParseError):
+            reader.read_cone_presence()
+        assert reader._submit.call_count == 2
+    else:
+        assert reader.read_cone_presence() == expected
+        reader._submit.assert_called_once()
+
+
+def test_smart_page_skips_conflict_and_rechecks_low_confidence(tmp_path):
+    reader = SectionReader()
+    reader.batch_avatars = Mock(return_value={1: "Firefly"})
+    reader.select_avatar = Mock()
+    reader.read_cone_presence = Mock(return_value=None)
+    job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.configure_smart()
+    job._current_summary = Mock(side_effect=[dict(name=n, path="同谐", level=80, max_level=80,
+                                                 switchable=False, is_trailblazer=False, totals={})
+                                            for n in ("艾丝妲", "艾丝妲", "知更鸟", "知更鸟")])
+    job._read_page([1, 2])
+    assert len(job.failed) == 1
+    assert [c["name"] for c in job.characters] == ["知更鸟"]
+    assert job._current_summary.call_count == 4
+
+
+def test_smart_restarts_are_bounded_when_partial_is_available(monkeypatch, tmp_path):
+    from tasks import character_export
+    monkeypatch.setattr(character_export, "screen", Mock())
+    job = CharacterExport(SectionReader(), partial=str(tmp_path / "partial.json"))
+    job.configure_smart()
+    job.characters = [dict(name="艾丝妲")]
+    job._walk = Mock(side_effect=PageError("顶栏没有响应"))
+    assert not job._walk_with_restarts()
+    assert job._walk.call_count == 3
+
+
+@pytest.mark.parametrize("expand", [False, True])
+def test_candidate_walk_uses_only_verified_details_and_expands_once(tmp_path, monkeypatch, expand):
+    from module.team_builder import Mode, load_catalog
+    from module.team_builder.models import PATHS_ZH
+    from tasks import character_export
+    catalog = load_catalog()
+    rows = [dict(name=s.id, path=next(label for label, path in PATHS_ZH.items() if path == s.path),
+                 level=80, is_trailblazer=False, warnings=[]) for s in catalog.specs.values()
+            if not s.id.startswith(("Stelle", "Caelum"))]
+    check = Mock()
+    job = CharacterExport(Mock(), output=str(tmp_path / "roster.json"))
+    job.configure_smart()
+    job.candidate_request = Mode.MOC, 2, check
+    calls = []
+
+    def walk():
+        calls.append(job.collecting)
+        if job.collecting:
+            job.summaries = {character_export._character_key(r): r for r in rows}
+            job.seen.update(job.summaries)
+        elif job.targets is not None:
+            targets = sorted(job.targets)
+            for key in targets[:3] if expand else targets:
+                job.characters.append(dict(job.summaries[key], eidolon=1))
+                job.seen.add(key)
+        else:
+            job.characters.extend(dict(row, eidolon=1) for key, row in job.summaries.items() if key not in job.seen)
+        return True
+
+    monkeypatch.setattr(job, "_walk_with_restarts", walk)
+    monkeypatch.setattr(character_export, "_account_metadata", lambda: {})
+    assert job._candidate_walk()
+    assert calls == ([True, False, False] if expand else [True, False])
+    assert check.call_count == 2
+    assert all(r["eidolon"] == 1 for r in job.characters)
+    assert len({r["name"] for r in job.characters}) == len(job.characters)
+    job._save(job.output, True)
+    data = json.loads(Path(job.output).read_bytes())
+    assert data["complete"] is expand
+    if not expand:
+        assert data["scan_mode"] == "candidates" and 8 <= len(data["characters"]) < len(rows)
+
+
+def test_repair_never_promotes_partial_candidate_pool():
+    from tasks.character_export import _merge_repair
+    row = dict(name="丹恒", path="巡猎")
+    old = dict(scan_mode="candidates", complete=False, walk_complete=True, failed=[], characters=[row])
+    fixed = _merge_repair(old, dict(characters=[row], exported_at="now"), {("丹恒", "巡猎")})
+    assert not fixed["complete"]

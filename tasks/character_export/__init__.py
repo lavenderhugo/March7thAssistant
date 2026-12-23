@@ -4,7 +4,7 @@ import os
 import sys
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from utils import paths
 from module.logger import log
@@ -79,16 +79,43 @@ class CharacterExport:
         self.partial = partial
         self.walk_complete = False
         self.record_timing = False
+        self.smart = False
+        self.catalog = None
+        self.previous = {}
+        self.reused = 0
         self.targets = None
+        self.candidate_request = None
+        self.summaries = {}
+        self.collecting = False
+        self.detail_ids = None
         self.characters = []
         self.seen = set()
         self.attempts = Counter()
         self.failed = []
         self.interrupted_character = False
 
+    def configure_smart(self, previous=None):
+        from module.team_builder import load_catalog
+        self.smart = True
+        self.catalog = load_catalog()
+        if not self.catalog:
+            raise RuntimeError("角色资料加载失败，请检查安装文件。")
+        # 只接收调用方已核对归属和版本的快照。逐行保留真正复核时间，避免无限续期。
+        for row in (previous or {}).get("characters", []):
+            if not isinstance(row, dict) or row.get("warnings") != [] or not row.get("skills"):
+                continue
+            try:
+                age = datetime.now().astimezone() - datetime.fromisoformat(row["checked_at"])
+                if (timedelta() <= age < timedelta(days=1) and "eidolon" in row and "light_cone" in row
+                        and isinstance(row.get("name"), str) and isinstance(row.get("path"), str)):
+                    self.previous[_character_key(row)] = row
+            except (KeyError, ValueError, TypeError, OverflowError):
+                continue
+
     def run(self):
         try:
-            complete = self.walk_complete = self._walk_with_restarts()
+            complete = self.walk_complete = (self._candidate_walk() if self.candidate_request
+                                             else self._walk_with_restarts())
             if not self.characters:
                 if self.targets is not None:
                     raise RuntimeError("没有读到补扫目标，原数据已保留，请核对当前命途或重新扫描。")
@@ -97,6 +124,8 @@ class CharacterExport:
             self._save(self.output, complete)
             if os.path.exists(self.partial):
                 os.remove(self.partial)
+            if self.smart:
+                log.info(f"智能扫描：复用 {self.reused} 人，重新读取 {len(self.characters) - self.reused} 人")
             warnings = sum(bool(character["warnings"]) for character in self.characters)
             log.info(f"角色面板已导出到 {os.path.abspath(self.output)}，共 {len(self.characters)} 个角色，"
                      f"{warnings} 个有警告，{len(self.failed)} 个读取失败")
@@ -105,10 +134,74 @@ class CharacterExport:
         finally:
             self.reader.close()
 
+    def run_scoped(self, store, cfg):
+        """临时扫描中断后只留可核对的诊断快照，不覆盖已发布的角色库。"""
+        from module.accounts import runtime
+        from module.team_builder.rosters import record_scan, verified_login
+
+        self.record_timing = True
+        try:
+            return self.run()
+        finally:
+            if not self.walk_complete and self.characters and store.target:
+                try:
+                    if verified_login(cfg) == store.uid and runtime.server_for_path(cfg.game_path) == store.server:
+                        record_scan(dict(characters=self.characters, failed=self.failed, complete=False), "interrupted")
+                except Exception:
+                    log.warning("未能核对中断扫描的账号，跳过诊断快照。")
+
+    def _candidate_walk(self):
+        from module.team_builder import DisjointTeamSolver, EncounterConfig
+        from module.team_builder.adapter import parse_roster
+        from module.team_builder.candidates import detail_limit, shortlist
+
+        mode, nodes, check = self.candidate_request
+        self.collecting = True
+        started = time.monotonic()
+        walked = self._walk_with_restarts()
+        self.collecting = False
+        check()
+        if not self.summaries:
+            return walked
+        pool = parse_roster(dict(schema_version=1, characters=list(self.summaries.values())), self.catalog)
+        self.seen.clear()
+        self.interrupted_character = False
+        self.attempts.clear()
+        if not walked or len(pool.entries) <= detail_limit(nodes):
+            return self._walk_with_restarts()
+        chosen = shortlist(pool.entries, mode, nodes)
+        if len(chosen) == len(pool.entries):
+            return self._walk_with_restarts()
+        log.info(f"候选精读：摘要 {len(pool.entries)} 人，耗时 {time.monotonic()-started:.1f} 秒，"
+                 f"计划精读 {len(chosen)} 人")
+        # 摘要只用于挑选，不能进入最终阵容。重进角色页后重新确认身份及面板。
+        self.detail_ids = chosen
+        self.targets = {key for key, row in self.summaries.items()
+                        if (spec := self.catalog.resolve(row["name"], path=row["path"],
+                                                       trailblazer=row["is_trailblazer"])) and spec.id in chosen}
+        # 全部候选都命中增量缓存时，摘要阶段已经逐一核对过，无需再翻一轮头像。
+        if self.targets and all(self._reusable(self.summaries[k]) for k in self.targets):
+            for key, row in self.summaries.items():
+                if key in self.targets:
+                    self._read_smart(row)
+            details_walked = True
+        else:
+            details_walked = self._walk_with_restarts()
+        check()
+        report = parse_roster(dict(schema_version=1, characters=self.characters), self.catalog)
+        encounters = [EncounterConfig(mode) for _ in range(nodes)]
+        if DisjointTeamSolver().solve_nodes(report.entries, encounters):
+            return details_walked and self.targets <= self.seen
+        log.warning("候选未凑齐互斥队伍，扩大至全员智能扫描一次")
+        self.detail_ids = self.targets = None
+        self.seen = {_character_key(row) for row in self.characters}
+        self.interrupted_character = False
+        return self._walk_with_restarts()
+
     def _walk_with_restarts(self):
         attempt = 0
         while attempt < MAX_RESTARTS:
-            progress = len(self.characters) + len(self.failed)
+            progress = len(self.characters), len(self.seen)
             try:
                 # 总是从手机重新进入：顶栏回到左端、页签回到详情，已读过的角色按身份跳过
                 screen.change_to("menu")
@@ -117,16 +210,22 @@ class CharacterExport:
                 return True
             except (PageError, parser.ParseError) as e:
                 # 有角色读完或按上限跳过就继续走；全程累计会让几个坏角色耗尽后续角色的机会。
-                if len(self.characters) + len(self.failed) > progress:
+                if (len(self.characters), len(self.seen)) > progress:
                     attempt = 0
                 attempt += 1
                 log.warning(f"读取中断（连续 {attempt}/{MAX_RESTARTS}）：{e}")
+                if self.smart and not self.targets and self.characters and attempt >= 3:
+                    log.warning("连续重试仍无法完成扫描，保留已确认的角色尝试配队。")
+                    return False
         return False
 
     def _walk(self):
         self.reader.reset()
         slots = self.reader.avatar_slots()
         for _ in range(MAX_PAGES):
+            if self.candidate_request:
+                _, _, check_owner = self.candidate_request
+                check_owner()
             self._read_page(slots)
             if self.targets is not None and self.targets <= self.seen:
                 return
@@ -136,14 +235,35 @@ class CharacterExport:
         raise PageError("顶栏翻页次数过多")
 
     def _read_page(self, slots):
+        hints = self.reader.batch_avatars(slots) if self.smart else {}
+        if self.smart:
+            log.info(f"批量头像：{len(hints)}/{len(slots)}，核对待扫描角色摘要")
+        self.page_keys = set()
+        if self.detail_ids is not None:
+            self.page_keys = {key for key, row in self.summaries.items()
+                              if (spec := self.catalog.resolve(row["name"], path=row["path"],
+                                                             trailblazer=row["is_trailblazer"]))
+                              and spec.id in hints.values()}
         checking = True
         for x in slots:
             if self.targets is not None and self.targets <= self.seen:
                 return
+            hint = hints.get(x)
+            if (self.detail_ids is not None and hint and hint not in self.detail_ids
+                    and not hint.startswith(("Stelle", "Caelum")) and x != slots[-1]):
+                # 跳过有把握的非候选，保留末格用于翻页定位。
+                continue
+            started = time.monotonic()
             self.reader.select_avatar(x, required=not checking)
-            # 翻页后开头的头像已经读过，要逐个确认；遇到新角色后就不等 OCR，直接开始读
-            if checking or self.targets is not None:
-                summary = self._current_summary()
+            if self.smart or checking or self.targets is not None:
+                try:
+                    summary = self._smart_summary(hints.get(x)) if self.smart else self._current_summary()
+                except parser.ParseError:
+                    if not self.smart:
+                        raise
+                    self.failed.append({"name": "", "path": ""})
+                    log.warning("角色身份复核失败，跳过该位置，继续扫描")
+                    continue
                 if self.targets is not None and _character_key(summary) not in self.targets:
                     self.seen.add(_character_key(summary))
                     continue
@@ -151,10 +271,39 @@ class CharacterExport:
                     continue
                 checking = False
             try:
-                self.read_character()
+                if self.collecting:
+                    key = _character_key(summary)
+                    self.summaries[key] = summary
+                    self.seen.add(key)
+                elif self.smart:
+                    self._read_smart(summary, started)
+                else:
+                    self.read_character()
             except (PageError, parser.ParseError):
                 self.interrupted_character = True
                 raise
+
+    def _smart_summary(self, hint):
+        from module.team_builder.catalog import SKINS
+        summary = self._current_summary()
+        if summary["is_trailblazer"]:
+            if hint and not hint.startswith(("Caelum", "Stelle")):
+                raise parser.ParseError("开拓者身份冲突")
+            return summary
+
+        def matches(row):
+            avatar = self.catalog.identify(row["name"], row["path"])
+            return avatar and SKINS.get(avatar, avatar) == hint
+
+        if hint and matches(summary):
+            return summary
+        # 置信度低时用第二帧确认，不能仅凭头像猜测身份或等级。
+        self.reader.grab()
+        fresh = self._current_summary()
+        if (not fresh["is_trailblazer"] and summary["level"] == fresh["level"]
+                and (matches(fresh) if hint else _character_key(summary) == _character_key(fresh))):
+            return fresh
+        raise parser.ParseError("头像与角色摘要冲突")
 
     def _next_page(self):
         """翻页，已经到头时返回 False。第一格必须是读过的角色，否则就是拖过头了，退回去才不会漏人。"""
@@ -163,7 +312,8 @@ class CharacterExport:
             return False
         for _ in range(MAX_BACK_DRAGS):
             self.reader.select_avatar(self.reader.avatar_slots()[0])
-            if self._known(self._current_summary()):
+            summary = self._current_summary()
+            if self._known(summary) or (self.detail_ids is not None and _character_key(summary) in self.page_keys):
                 return True
             log.warning("顶栏拖过头了，退回一段")
             self.reader.previous_avatars()
@@ -181,7 +331,8 @@ class CharacterExport:
         if self.attempts[key] < MAX_ATTEMPTS:
             return False
         name = summary["name"] or TRAILBLAZER_NAME
-        log.error(f"{name}（{summary['path']}）读取失败，已跳过")
+        label = TRAILBLAZER_NAME if summary["is_trailblazer"] else name
+        log.error(f"{label}（{summary['path']}）读取失败，已跳过")
         self.seen.add(key)
         failed = {"name": name, "path": summary["path"]}
         if summary["is_trailblazer"]:
@@ -239,6 +390,48 @@ class CharacterExport:
         if not summary["name"] and not summary["is_trailblazer"]:
             raise parser.ParseError("详情页读取失败：未能识别角色名或确认开拓者身份")
         return summary
+
+    def _reusable(self, summary):
+        previous = self.previous.get(_character_key(summary))
+        return (previous and not summary.get("switchable") and not summary["is_trailblazer"]
+                and len(summary["totals"]) == len(parser.TOTAL_LABELS)
+                and all(previous.get(k) == summary[k] for k in ("level", "max_level", "totals")))
+
+    def _read_smart(self, summary, started=None):
+        started = started if started is not None else time.monotonic()
+        if self._reusable(summary):
+            row = dict(self.previous[_character_key(summary)])
+            self.reused += 1
+        else:
+            reader = self.reader
+            warnings = []
+            path = summary["path"]
+            row = dict(name=summary["name"] or TRAILBLAZER_NAME, path=path, level=summary["level"],
+                       max_level=summary["max_level"], totals=summary["totals"],
+                       is_trailblazer=summary["is_trailblazer"], path_switchable=summary["switchable"],
+                       checked_at=datetime.now().astimezone().isoformat(timespec="seconds"), warnings=warnings)
+            try:
+                row["light_cone"] = reader.read_cone_presence()
+            except parser.ParseError:
+                row["light_cone"] = None
+                warnings.append("光锥状态未确认，按缺失折算")
+            pending = reader.begin_traces(path, reader.open_traces())
+            try:
+                row["eidolon"] = self._read_eidolon()
+            except parser.ParseError:
+                warnings.append("星魂未确认，按零魂折算")
+            skills, problems = _finish(pending, reader.finish_traces, lambda _: self._retry_traces(path))
+            row["skills"] = skills or []
+            if problems or not skills:
+                warnings.append("行迹读取不完整，按可用技能折算")
+        row["scan_ms"] = round((time.monotonic() - started) * 1000)
+        self.seen.add(_character_key(summary))
+        self.characters.append(row)
+        self._save(self.partial, False)
+        label = TRAILBLAZER_NAME if row["is_trailblazer"] else row["name"]
+        log.info(f"[{len(self.characters)}] {label}（{row['path']}）{row['level']} 级")
+        for warning in row["warnings"]:
+            log.warning(f"{label}：{warning}")
 
     def read_character(self):
         """读取当前选中的角色。"""
@@ -310,10 +503,11 @@ class CharacterExport:
         self.seen.add(_character_key(summary))
         self.characters.append(character)
         self._save(self.partial, False)
-        log.info(f"[{len(self.characters)}] {name}（{summary['path']}/{element}）"
+        label = TRAILBLAZER_NAME if summary["is_trailblazer"] else name
+        log.info(f"[{len(self.characters)}] {label}（{summary['path']}/{element}）"
                  f"{summary['level']} 级 {eidolon} 魂")
         for warning in warnings:
-            log.warning(f"{name}：{warning}")
+            log.warning(f"{label}：{warning}")
 
     def _retry_traces(self, path):
         # OCR 可能将 2/7 读成 277，不推测等级，换帧后再走技能面板兜底。
@@ -358,6 +552,11 @@ class CharacterExport:
             "characters": self.characters,
             "failed": self.failed,
         }
+        if self.smart:
+            data["scan_mode"] = "smart"
+            if self.detail_ids is not None:
+                mode, nodes, _ = self.candidate_request
+                data.update(complete=False, scan_mode="candidates", candidate_mode=mode, candidate_nodes=nodes, multi_mode=True)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         temporary = f"{path}.tmp"
         with open(temporary, "w", encoding="utf-8") as file:
@@ -366,7 +565,13 @@ class CharacterExport:
 
 
 def run():
-    if not CharacterExport().run():
+    job = CharacterExport()
+    success = job.run()
+    from utils import edition
+    if edition.SMART_TEAM:
+        from module.team_builder.rosters import record_scan
+        record_scan(dict(characters=job.characters, failed=job.failed, complete=success), "export")
+    if not success:
         raise RuntimeError("角色面板导出未完成，请检查 characters.json 中的 complete、failed 和运行日志")
     return True
 
@@ -379,16 +584,17 @@ def smart_scan(token):
     from module.config import cfg
     from module.team_builder import load_catalog
     from module.team_builder.catalog import read_json
-    from module.team_builder.rosters import RosterStore, scan_token, verified_login
+    from module.team_builder.rosters import RosterStore, record_scan, scan_token, valid_time, verified_login
 
     store = RosterStore(verified_login(cfg), runtime.server_for_path(cfg.game_path))
     revision = store.revision()
     repair = token.startswith("repair-")
-    if token != scan_token(store, revision, repair):
+    full = token.startswith("full-")
+    if token != scan_token(store, revision, repair, full=full):
         raise RuntimeError("账号、区服或角色文件已变化，请刷新后重新扫描。")
     targets = None
+    old, report = store.select(load_catalog()) if not full else (None, None)
     if repair:
-        old, report = store.select(load_catalog())
         if not old or report.error or report.invalid_count:
             raise RuntimeError("无法核对原角色数据，请重新扫描。")
         issues = [row for row in old["characters"] if row.get("warnings")] + report.failed
@@ -402,19 +608,32 @@ def smart_scan(token):
     with TemporaryDirectory(dir=store.target.parent) as directory:
         output = Path(directory) / "characters.json"
         job = CharacterExport(output=str(output), partial=str(output.with_suffix(".partial.json")))
-        job.record_timing = True
         job.targets = targets
-        success = job.run()
-        if not job.walk_complete:
+        if not full and (not repair or old.get("scan_mode") in ("smart", "candidates")):
+            reuse = (old and not repair and valid_time(report)
+                     and not (report.error or report.invalid_count or report.has_newer_partial))
+            job.configure_smart(old if reuse else None)
+        success = job.run_scoped(store, cfg)
+        if not job.walk_complete and (not job.smart or repair):
             raise RuntimeError("扫描中断，旧角色数据已保留。")
         data = read_json(output)
         if (not store.matches(data.get("account_claim")) or verified_login(cfg) != store.uid
                 or runtime.server_for_path(cfg.game_path) != store.server):
             raise RuntimeError("扫描期间账号或区服变化，旧角色数据已保留。")
         if repair:
+            record_scan(data, "repair")
             data = _merge_repair(old, data, targets)
             success = data["complete"]
+        if not success and job.smart and not repair:
+            from module.team_builder.adapter import parse_roster
+            partial = parse_roster(data, load_catalog())
+            if not partial.entries:
+                raise RuntimeError("没有可确认的角色，原数据已保留。")
+            log.warning(f"扫描部分可用，继续用已确认的 {len(partial.entries)} 人生成配队。")
+            success = True
         store.publish(data, revision)
+        if not repair:
+            record_scan(data, "scan" if data.get("complete") else "incomplete")
     if not success:
         raise RuntimeError("仍有读取失败的角色，请刷新文件后补扫。")
     log.info(f"智能配队角色已更新，共 {len(data['characters'])} 人，"
@@ -436,5 +655,6 @@ def _merge_repair(old, fresh, targets):
             rows.append(recovered[key])
         else:
             failed.append(row)
-    complete = not failed and (old["complete"] or old.get("walk_complete") is True)
+    complete = (old.get("scan_mode") != "candidates" and not failed
+                and (old["complete"] or old.get("walk_complete") is True))
     return dict(old, characters=rows, failed=failed, complete=complete, repaired_at=fresh["exported_at"])

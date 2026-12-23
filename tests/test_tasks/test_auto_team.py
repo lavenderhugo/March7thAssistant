@@ -133,7 +133,7 @@ def test_refresh_invalid_cache(world, tmp_path, reason):
         partial.touch()
         os.utime(partial, (cache.stat().st_mtime + 1,) * 2)
     assert challenge.start('apocalyptic')
-    assert world.scans == (1 if reason == 'expired' else 2)
+    assert world.scans == 2
 
 
 def test_unknown_login_only_uses_fresh_scan(world, tmp_path):
@@ -436,3 +436,291 @@ def test_file_change_before_level_does_not_clear_teams(world, monkeypatch):
     with pytest.raises(RuntimeError, match="角色库已变化"):
         game.prepare_level(True)
     camera.click_element.assert_not_called()
+
+
+def test_run_scan_trace_stays_with_its_account_after_switch(world, monkeypatch, tmp_path):
+    from utils import runs
+    from module.team_builder import load_catalog
+    from module.team_builder.adapter import parse_roster
+    monkeypatch.setattr(runs, "runs_dir", lambda: str(tmp_path))
+    for source in ("scan", "cache"):
+        rid = runs.new_run_id()
+        session = runs.RunSession(dict(run_id=rid, status="running"))
+        monkeypatch.setattr(runs, "_current_session", session)
+        assert challenge.start("memoryofchaos")
+        snapshot = tmp_path / (rid + ".scan")
+        data = json.loads(snapshot.read_bytes())
+        assert data["scan"]["source"] == source
+        assert "account_claim" not in data["replay"]
+        assert parse_roster(data["replay"], load_catalog()).entries == RosterStore(world.uid, "cn").select(load_catalog())[1].entries
+    before = snapshot.read_bytes()
+    world.uid += 1
+    monkeypatch.setattr(runs, "_current_session", runs.RunSession(dict(run_id=runs.new_run_id())))
+    assert challenge.start("purefiction")
+    assert snapshot.read_bytes() == before
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_interrupted_scan_only_keeps_verified_diagnostic(world, tmp_path, monkeypatch, switch):
+    from utils import runs
+    rid = runs.new_run_id()
+    monkeypatch.setattr(runs, "runs_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(runs, "_current_session", runs.RunSession(dict(run_id=rid)))
+    store = RosterStore(world.uid, "cn")
+
+    def interrupt(job):
+        job.characters = [dict(name="流萤", level=80)]
+        if switch:
+            world.uid += 1
+        raise RuntimeError("模拟中断")
+
+    monkeypatch.setattr(character_export.CharacterExport, "run", interrupt)
+    with pytest.raises(RuntimeError, match="模拟中断"):
+        challenge.start("memoryofchaos")
+    assert not store.target.exists()
+    snapshot = tmp_path / (rid + ".scan")
+    assert snapshot.exists() is not switch
+    if not switch:
+        assert json.loads(snapshot.read_bytes())["scan"]["source"] == "interrupted"
+
+
+@pytest.mark.parametrize("walked", [True, False])
+def test_partial_verified_roster_reaches_battle(world, monkeypatch, walked):
+    from tasks.challenge import memoryofchaos, basechallenge, auto_team
+    original = character_export.CharacterExport.run
+
+    def scan(job):
+        assert job.smart
+        original(job)
+        return False
+
+    def edit(data):
+        data.update(complete=False, walk_complete=walked, failed=[dict(name="黑塔", path="智识")])
+        data["characters"] = [r for r in data["characters"] if r["name"] != "Herta"]
+
+    world.edit = edit
+    monkeypatch.setattr(character_export.CharacterExport, "run", scan)
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    monkeypatch.setattr(memoryofchaos, "auto", Mock())
+    monkeypatch.setattr(basechallenge, "auto", Mock())
+    monkeypatch.setattr(memoryofchaos.time, "sleep", Mock())
+    monkeypatch.setattr(auto_team.weakness, "read", lambda *_: (frozenset(),) * 2)
+    game.character_list = Mock()
+    game.click_message_box = Mock()
+    game.start_battle = Mock(return_value=True)
+    assert game.start_challenge(12)
+    assert game.character_list.select.call_count == 2
+    game.start_battle.assert_called_once_with(True)
+    assert len({k for k, _ in game.team1 + game.team2}) == 8
+    assert "Herta" not in dict(game.team1 + game.team2)
+    assert not RosterStore(world.uid, "cn").target.exists()
+
+
+@pytest.mark.parametrize("fault", ["switch", "selection"])
+def test_smart_stops_before_start_if_selection_not_safe(world, monkeypatch, fault):
+    from tasks.challenge import memoryofchaos, basechallenge, auto_team
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    monkeypatch.setattr(memoryofchaos, "auto", Mock())
+    monkeypatch.setattr(basechallenge, "auto", Mock())
+    monkeypatch.setattr(memoryofchaos.time, "sleep", Mock())
+    monkeypatch.setattr(auto_team.weakness, "read", lambda *_: (frozenset(),) * 2)
+    game.character_list = Mock()
+    game.start_level = Mock()
+
+    def select(team):
+        if team == game.team2:
+            if fault == "switch":
+                world.uid += 1
+            else:
+                return False
+        return True
+
+    game.character_list.select.side_effect = select
+    if fault == "switch":
+        with pytest.raises(RuntimeError, match="账号"):
+            game.start_challenge(12)
+    else:
+        assert not game.start_challenge(12)
+    game.start_level.assert_not_called()
+
+
+@pytest.mark.parametrize("full", [True, False])
+def test_gui_full_or_incremental_worker(world, monkeypatch, full):
+    import module.config
+    monkeypatch.setattr(module.config, "cfg", challenge.cfg)
+    store = RosterStore(world.uid, "cn")
+    original = character_export.CharacterExport.run
+
+    def scan(job):
+        assert job.smart is not full
+        job.walk_complete = True
+        return original(job)
+
+    monkeypatch.setattr(character_export.CharacterExport, "run", scan)
+    token = scan_token(store, store.revision(), False, full=full)
+    assert character_export.smart_scan(token)
+    assert store.target.exists()
+    with pytest.raises(RuntimeError, match="角色文件"):
+        character_export.smart_scan(token)
+
+
+@pytest.mark.parametrize("fault", ["unknown", "switch", "few", "other", "server", "invalid"])
+def test_partial_scan_requires_account_and_enough_usable_roles(world, fault):
+    def edit(data):
+        data.update(complete=False, walk_complete=False, scan_mode="smart")
+        if fault == "unknown":
+            data.pop("account_claim")
+        elif fault == "switch":
+            world.uid += 1
+        elif fault == "few":
+            data["characters"] = data["characters"][:7]
+        elif fault == "invalid":
+            data.update(complete=True, walk_complete=True)
+            data["characters"][0]["level"] = 999
+        else:
+            data["account_claim"] = make_shared_state_claim(
+                world.uid if fault == "server" else 999999999, "global" if fault == "server" else "cn")
+    world.edit = edit
+    if fault == "invalid":
+        assert challenge.start("memoryofchaos")
+        game = world.games[-1]
+        assert "Asta" not in dict(game.team1 + game.team2)
+        assert RosterStore(world.uid, "cn").incomplete.exists()
+    else:
+        with pytest.raises(RuntimeError):
+            challenge.start("memoryofchaos")
+        assert not world.games
+
+
+def test_recent_partial_cache_reused_without_replacing_complete(world):
+    assert challenge.start("memoryofchaos")
+    store = RosterStore(world.uid, "cn")
+    original = store.target.read_bytes()
+    data = json.loads(original)
+    data.update(complete=False, walk_complete=False, scan_mode="smart")
+    store.publish(data, store.revision())
+    assert challenge.start("purefiction")
+    assert world.scans == 1 and store.target.read_bytes() == original
+
+
+def test_practice_is_single_floor_even_when_full_stars(world, monkeypatch):
+    from tasks.challenge.basechallenge import BaseChallenge
+    store = RosterStore(world.uid, 'cn')
+    token = scan_token(store, store.revision(), False)
+    world.defaults['forgottenhall_stellar_enable'] = True
+    original = list(challenge.cfg.forgottenhall_level)
+    assert challenge.practice(10, token)
+    game = world.games[-1]
+    assert game.practice and game.level_range == (10, 10) and not game.stellar.enabled
+    game.prepare = Mock(return_value=True)
+    game.stellar.ensure_mode = Mock()
+    game.find_level = Mock(return_value=(1, 2))
+    game.judge_stars = Mock(return_value=3)
+    game.collect_rewards = game.save_timestamp_into_config = Mock()
+    game.start_challenge = Mock(return_value=True)
+    assert BaseChallenge.run(game)
+    game.start_challenge.assert_called_once_with(10)
+    game.collect_rewards.assert_not_called()
+    assert list(challenge.cfg.forgottenhall_level) == original
+    attempts = game.attempts(10)
+    assert next(attempts)
+    game.room, game.settled = 1, True
+    assert list(attempts) == []
+
+
+def test_practice_rejects_changed_scope_and_invalid_level(world, monkeypatch):
+    store = RosterStore(world.uid, 'cn')
+    token = scan_token(store, store.revision(), False)
+    world.uid += 1
+    with pytest.raises(RuntimeError, match="账号"):
+        challenge.practice(10, token)
+    for level in (0, True, 12):
+        with pytest.raises(ValueError):
+            challenge.practice(level, token)
+    monkeypatch.setattr(challenge.edition, 'SMART_TEAM', False)
+    with pytest.raises(ValueError):
+        challenge.practice(10, token)
+    assert not world.games and not world.scans
+
+
+def test_smart_battle_captures_before_exit_and_replans_failed_room(world, monkeypatch):
+    from tasks.base import task_steps
+    from tasks.challenge import memoryofchaos, auto_team
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    camera = Mock()
+    monkeypatch.setattr(memoryofchaos, "auto", camera)
+    monkeypatch.setattr(memoryofchaos, "time", SimpleNamespace(sleep=Mock(), monotonic=lambda: 1))
+    monkeypatch.setattr(auto_team.weakness, "read", lambda *_: (frozenset(),) * 2)
+    events = []
+    monkeypatch.setattr(task_steps, "save_error_screenshot", lambda _, **kw: events.append(kw["error"]))
+    game.return_to_stage_list = lambda **kw: events.append("return")
+    attempts = game.attempts(12)
+    assert next(attempts)
+    game.refresh_teams(game, camera, 2)
+    before = game.last_groups
+    game.begin_room(1)
+    for _ in range(5):
+        game.observe_auto(camera, challenge.cfg, True)
+    assert camera.press_key.call_count == 2
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith(("back.png", "again.png"))
+    assert not game.check_fight(5, first_room=True)
+    assert len(events) == 2 and "第1间" in events[0] and events[1] == "return"
+    assert next(attempts)
+    game.refresh_teams(game, camera, 2)
+    assert game.last_groups[0] not in before
+    assert list(attempts) == []
+
+
+def test_timeout_and_switch_do_not_retry_or_attach_wrong_account(world, monkeypatch):
+    from tasks.base import task_steps
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    attempts = game.attempts(12)
+    assert next(attempts)
+    game.begin_room(1)
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    game.battle_failure("timeout")
+    assert list(attempts) == []
+    world.uid += 1
+    with pytest.raises(RuntimeError, match="账号"):
+        game.battle_failure("failure")
+    task_steps.save_error_screenshot.assert_called_once()
+
+
+def test_single_mode_candidate_is_not_a_multi_mode_cache(world):
+    def edit(data):
+        data.update(complete=False, walk_complete=True, scan_mode="candidates",
+                    candidate_mode="MOC", candidate_nodes=2)
+    world.edit = edit
+    assert challenge.start("memoryofchaos")
+    assert challenge.start("memoryofchaos")
+    assert world.scans == 2
+    assert not RosterStore(world.uid, "cn").target.exists()
+    assert challenge.start("purefiction")
+    assert world.scans == 3
+    world.uid += 1
+    assert challenge.start("memoryofchaos")
+    assert world.scans == 4
+
+
+def test_shared_candidates_leave_full_library_intact(world):
+    from module.team_builder import load_catalog
+    assert challenge.start("memoryofchaos")
+    store = RosterStore(world.uid, "cn")
+    original = store.target.read_bytes()
+    data = json.loads(original)
+    data.update(complete=False, walk_complete=True, scan_mode="candidates", multi_mode=True,
+                candidate_mode="MOC", candidate_nodes=2)
+    store.publish(data, store.revision())
+    assert store.target.read_bytes() == original
+    assert store.select(load_catalog())[1].complete
+    assert not store.select(load_catalog(), for_challenge=True)[1].complete
+    assert challenge.start("purefiction") and challenge.start("apocalyptic")
+    assert world.scans == 1
+    assert not RosterStore(world.uid, "global").candidates.exists()
+    world.defaults["forgottenhall_stellar_enable"] = True
+    assert challenge.start("memoryofchaos")
+    assert world.scans == 2

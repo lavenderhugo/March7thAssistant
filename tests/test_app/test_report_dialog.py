@@ -376,3 +376,78 @@ def test_failed_greeting_offers_reporting_that_run():
     buttons = {button.id: button for button in snapshot.greeting.buttons}
     assert buttons["report_issue"].text == "上报问题"
     assert "run:" + buttons["report_issue"].target == buttons["view_reason"].link
+
+
+def test_smart_team_local_export_tracks_clicked_run(qtbot, monkeypatch, tmp_path):
+    from app import data_settings
+    from utils import data_backup, edition
+    from PySide6.QtGui import QDesktopServices
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    model = Mock()
+    model.entry.return_value = ENTRY
+    model.log.return_value = []
+    model.retry_text.return_value = ""
+    model.days.return_value = []
+    model.accounts.return_value = ()
+    page = HistoryPage(model)
+    qtbot.addWidget(page)
+    page.show()
+    page.show_("run-1")
+    assert page.diagnosticButton.isVisible()
+    export = Mock(return_value=(tmp_path / "one.zip", 0))
+    monkeypatch.setattr(data_backup, "run_diagnostics", export)
+    notice, opened, upload = Mock(), Mock(), Mock()
+    monkeypatch.setattr(data_settings, "show_diagnostic_result", notice)
+    monkeypatch.setattr(QDesktopServices, "openUrl", opened)
+    monkeypatch.setattr(report, "open_report", upload)
+    qtbot.mouseClick(page.diagnosticButton, Qt.MouseButton.LeftButton)
+    page._shown = SimpleNamespace(**{**vars(ENTRY), "id": "run-2"})
+    qtbot.waitUntil(lambda: notice.called)
+    export.assert_called_once_with(ENTRY.id)
+    opened.assert_called_once()
+    upload.assert_not_called()
+    assert page.diagnosticButton.isEnabled()
+    monkeypatch.setattr(edition, "SMART_TEAM", False)
+    page.show_("run-1")
+    assert not page.diagnosticButton.isVisible()
+
+
+def test_history_exports_actual_local_zip_without_uploader(qtbot, tmp_path, monkeypatch):
+    import json
+    from zipfile import ZipFile
+    from app import data_settings
+    from module.team_builder.rosters import record_scan
+    from utils import edition, paths, runs
+    from PySide6.QtGui import QDesktopServices
+
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    monkeypatch.setattr(paths, "_layout", paths.select(tmp_path))
+    rid = runs.new_run_id()
+    session = runs.RunSession(dict(run_id=rid, task="forgottenhall", status="running"))
+    monkeypatch.setattr(runs, "_current_session", session)
+    record_scan(dict(characters=[dict(name="流萤", level=80)], complete=True), "scan")
+    session.update_record(status="failed")
+    from pathlib import Path
+    Path(runs.run_file(rid, ".log")).write_text("已确认入队 Firefly", encoding="utf-8")
+    model = Mock()
+    model.entry.return_value = SimpleNamespace(**{**vars(ENTRY), "id": rid})
+    model.log.return_value = []
+    model.retry_text.return_value = ""
+    model.days.return_value = []
+    model.accounts.return_value = ()
+    page = HistoryPage(model)
+    qtbot.addWidget(page)
+    notice = Mock()
+    monkeypatch.setattr(data_settings, "show_diagnostic_result", notice)
+    monkeypatch.setattr(QDesktopServices, "openUrl", Mock())
+    monkeypatch.setattr(report, "open_report", Mock(side_effect=AssertionError))
+    page.show()
+    page.show_(rid)
+    qtbot.mouseClick(page.diagnosticButton, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: notice.called)
+    assert notice.call_args.args[2:] == ("", 0)
+    with ZipFile(notice.call_args.args[1]) as z:
+        assert z.testzip() is None
+        assert json.loads(z.read("manifest.json"))["run_id"] == rid
+        assert json.loads(z.read("characters.json"))["characters"][0]["name"] == "Firefly"
+        assert b"Firefly" in z.read(rid + ".log")

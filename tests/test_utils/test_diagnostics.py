@@ -363,3 +363,116 @@ def test_latest_frames_login_error_controls_redaction_of_shared_image(root):
     assert report["screenshot_status"] == "pixelated"
     assert report["frames"][0]["screenshot"] == report["screenshot"]
     assert report["frames"][0]["screenshot_status"] == "pixelated"
+
+
+def test_selected_run_diagnostic_is_frozen_and_private(root, monkeypatch):
+    from utils import edition
+    from module.team_builder.rosters import record_scan
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    claim = "a" * 16 + ":cn:" + "b" * 32
+    run(root, log=f"关卡建议属性：火、物理\n已确认入队 Firefly\n{claim}\n",
+        screenshot=shot(root), account={"uid": "123456789", "name": "private"})
+    session = runs.RunSession(runs.load_run(RID))
+    monkeypatch.setattr(runs, "_current_session", session)
+    row = dict(name="流萤", level=80, path="毁灭", skills=[dict(type="普攻", level=4)],
+               warnings=["攻击力 数值未识别 private"], light_cone={"name": "private"})
+    record_scan(dict(characters=[row], failed=[], complete=True, account_claim=claim), "cache")
+    row["level"] = 1
+    run(root, "20261206-130000-bbbb", log="another-account")
+    (root / "logs/crash.log").write_text("another-account", encoding="utf-8")
+    path, _ = data_backup.run_diagnostics(RID)
+    with zipfile.ZipFile(path) as z:
+        assert z.testzip() is None
+        files = {n: z.read(n) for n in z.namelist()}
+    assert f"{RID}.png" in files
+    assert "已确认入队" in files[f"{RID}.log"].decode()
+    assert json.loads(files["characters.json"])["characters"][0]["level"] == 80
+    assert json.loads(files["scan.json"])["characters"][0]["id"] == "Firefly"
+    for value in ("private", "another-account", "123456789", claim):
+        assert value.encode() not in b"".join(files.values())
+    assert data_backup.run_diagnostics(RID)[0] != path
+
+
+def test_selected_run_diagnostic_never_falls_back(root, monkeypatch):
+    run(root, log="current")
+    run(root, "20261206-130000-bbbb", log="unrelated")
+    path, _ = data_backup.run_diagnostics(RID)
+    with zipfile.ZipFile(path) as z:
+        assert "scan.json" not in z.namelist()
+        assert not json.loads(z.read("manifest.json"))["scan"]
+        assert not any("bbbb" in n for n in z.namelist())
+    for rid in (None, "../bad", "20261206-100000-aaaa"):
+        with pytest.raises(ValueError):
+            data_backup.run_diagnostics(rid)
+    run(root, rotation={"accounts": [{"run_id": "20261206-130000-bbbb", "status": "failed"}]})
+    with pytest.raises(ValueError):
+        data_backup.run_diagnostics(RID)
+    run(root, status="running")
+    monkeypatch.setattr(runs, "is_process_alive", lambda *a: True)
+    with pytest.raises(ValueError):
+        data_backup.run_diagnostics(RID)
+
+
+def test_scan_tampering_and_cleanup(root, monkeypatch):
+    from utils import edition
+    from module.team_builder.rosters import record_scan
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    run(root)
+    monkeypatch.setattr(runs, "_current_session", runs.RunSession(runs.load_run(RID)))
+    record_scan(dict(characters=[dict(name="流萤", level=80)], complete=True), "scan")
+    snapshot = root / "logs/runs" / f"{RID}.scan"
+    assert snapshot.exists()
+    snapshot.write_bytes(b"unverified")
+    path, _ = data_backup.run_diagnostics(RID)
+    with zipfile.ZipFile(path) as z:
+        assert not json.loads(z.read("manifest.json"))["scan"]
+        assert "characters.json" not in z.namelist()
+    runs.cleanup_old_runs(keep=0)
+    assert not snapshot.exists()
+
+
+def test_local_scan_private_fields_and_equipment(root, monkeypatch):
+    from utils import edition
+    from module.team_builder.rosters import record_scan
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    run(root)
+    monkeypatch.setattr(runs, "_current_session", runs.RunSession(runs.load_run(RID)))
+    piece = dict(slot="头部", level=15, set="private", main_stat=dict(stat="hp", value=705, percent=False))
+    row = dict(name="private", is_trailblazer=True, path="同谐", level=80,
+               stats={"base": {"hp": {"total": 3000}}, "private": "private"},
+               light_cone={"level": 80, "name": "private"}, relics={"pieces": [piece]})
+    record_scan(dict(characters=[row], complete=True), "scan")
+    path, _ = data_backup.run_diagnostics(RID)
+    with zipfile.ZipFile(path) as z:
+        assert b"private" not in b"".join(z.read(n) for n in z.namelist())
+        hero = json.loads(z.read("characters.json"))["characters"][0]
+        assert hero["stats"]["base"]["hp"]["total"] == 3000
+        assert hero["light_cone"]["level"] == 80
+        assert hero["relics"]["pieces"][0]["main_stat"]["value"] == 705
+
+
+def test_unreadable_or_failed_replacement_scan_keeps_only_run_log(root, monkeypatch):
+    from utils import edition
+    from module.team_builder import rosters
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    run(root, log="selected")
+    monkeypatch.setattr(runs, "_current_session", runs.RunSession(runs.load_run(RID)))
+    data = dict(characters=[dict(name="流萤", level=80)], complete=True)
+    rosters.record_scan(data, "cache")
+
+    def blocked(*args, **kwargs):
+        raise PermissionError
+
+    def check():
+        path, _ = data_backup.run_diagnostics(RID)
+        with zipfile.ZipFile(path) as z:
+            assert "characters.json" not in z.namelist()
+            assert b"selected" in z.read(f"{RID}.log")
+
+    with monkeypatch.context() as patch:
+        original = type(root).open
+        patch.setattr(type(root), "open", lambda p, *a, **k: blocked() if p.suffix == ".scan" else original(p, *a, **k))
+        check()
+    monkeypatch.setattr(rosters, "atomic_json", blocked)
+    rosters.record_scan(data, "repair")
+    check()

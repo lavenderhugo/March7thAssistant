@@ -16,6 +16,7 @@ from app.overview.widgets import LinkButton
 from app.pages import style
 from app.pages.common import Divider, is_evernight, secondary, style_primary
 from module.localization import tr
+from utils import edition
 from .cards import RunCard, run_text
 from .log_view import LogPanel
 
@@ -195,6 +196,10 @@ class HistoryPage(QWidget):
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(12)
         right.addWidget(self.card)
+        self.diagnosticButton = PushButton(FluentIcon.FOLDER, "", self)
+        self.diagnosticButton.clicked.connect(self._export_run)
+        self.diagnosticButton.hide()
+        right.addWidget(self.diagnosticButton)
         right.addWidget(self.log, 1)
         self.body = QWidget(self)
         columns = QHBoxLayout(self.body)
@@ -224,6 +229,8 @@ class HistoryPage(QWidget):
         self.retranslateUi()
 
     def retranslateUi(self):
+        self.diagnosticButton.setText(tr("导出本次诊断包"))
+        self.diagnosticButton.setToolTip(tr("仅保存到本机，含本次脱敏扫描摘要、配队输入、日志及可用报错截图。分享前请检查内容。"))
         self.screenshotButton.setText(tr("查看截图"))
         self.parentButton.setText(tr("查看整轮"))
         self.emptyTitle.setText(tr("还没有运行记录"))
@@ -322,6 +329,26 @@ class HistoryPage(QWidget):
         if self.isVisible() and self._shown is not None:
             self._render(self._shown)
 
+    def _export_run(self):
+        if not edition.SMART_TEAM or not self._shown or self._shown.status == "running":
+            return
+        from .report import export_selected_run
+        if self.diagnosticButton.isEnabled():
+            self.diagnosticButton.setEnabled(False)
+            self.diagnosticButton.setText(tr("正在导出…"))
+            self._exportSignals = export_selected_run(self._shown.id, self._export_finished)
+
+    def _export_finished(self, path, error, skipped):
+        from app.data_settings import show_diagnostic_result
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from pathlib import Path
+        self.diagnosticButton.setEnabled(True)
+        self.diagnosticButton.setText(tr("导出本次诊断包"))
+        show_diagnostic_result(self.window(), path, error, skipped)
+        if path and not error:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
     def _report(self):
         """报过的这次直接复制编号，没报过的打开「上报问题」。"""
         entry = self._shown
@@ -356,6 +383,7 @@ class HistoryPage(QWidget):
         self.retryButton.setText(retry)
         finished = entry.status != "running"
         code = self._reports().sent_code(entry.id) if finished else None
+        self.diagnosticButton.setVisible(edition.SMART_TEAM and finished)
         self.reportButton.setVisible(finished)
         self.reportButton.setIcon(FluentIcon.COPY if code else FluentIcon.FEEDBACK)
         self.reportButton.setText(tr("已上报 · {code}").format(code=code) if code else tr("上报问题"))

@@ -163,6 +163,8 @@ class CharacterList:
                                 self.portraits[name] = other
                                 break
                     if pos:
+                        if self.auto_trailblazer:
+                            log.info(f"选人定位 第{page + 1}页 {name}，头像 {self.portraits.get(name, name)}，行位置 {pos.y}")
                         self.positions[name] = pos
                         pending.remove(name)
                 if not pending:
@@ -174,6 +176,7 @@ class CharacterList:
             current = scrollbar(frame)
             if bar and current and current.offset - bar.offset > frame.height - 140:
                 # 惯性跳过整行时只回补一次。无法确认覆盖就停止，避免上下反复滚动。
+                log.info(f"选人滚动过冲 {current.offset - bar.offset}，回补一次")
                 frame = self._move(PAGE_STEP - (current.offset - bar.offset))
                 corrected = scrollbar(frame)
                 if not corrected or not 0 < corrected.offset - bar.offset <= frame.height - 140:
@@ -245,6 +248,8 @@ class CharacterList:
                 self._scan(missing)
             for name in names:
                 self._select_one(name)
+                if self.auto_trailblazer:
+                    log.info(f"已确认入队 {name}")
                 self.remaining.discard(name)
         except SelectionError as error:
             log.error(str(error))

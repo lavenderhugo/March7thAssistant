@@ -114,9 +114,12 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         header = QHBoxLayout()
         self.summary = _label("", body)
         header.addWidget(self.summary, 1)
-        self.exportButton = PushButton(tr("重新扫描游戏"), body)
+        self.exportButton = PushButton(tr("智能扫描"), body)
         self.refreshButton = PushButton(tr("刷新文件"), body)
         header.addWidget(self.exportButton)
+        self.fullButton = PushButton(tr("完整扫描"), body)
+        self.fullButton.clicked.connect(lambda: self.export(full=True))
+        header.addWidget(self.fullButton)
         header.addWidget(self.refreshButton)
         layout.addLayout(header)
         files = QHBoxLayout()
@@ -131,7 +134,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self.saveButton.clicked.connect(lambda: self._file_action("export"))
         self.diagnosticButton.clicked.connect(lambda: self._file_action("diagnostic"))
         self.repairButton.clicked.connect(lambda: self.export(repair=True))
-        layout.addWidget(_label(tr("同账号同区服自动复用。角色或装备变化后请重新扫描。诊断包仅含脱敏扫描摘要和识别日志。"), body, CaptionLabel))
+        layout.addWidget(_label(tr("智能扫描复用近期未变化的角色。星魂、行迹变化或需要遗器详情时，请用完整扫描。"), body, CaptionLabel))
         self.partial = _label(tr("上次导出中断，当前仍展示旧导出，建议重新导出"), body)
         self.partial.hide()
         layout.addWidget(self.partial)
@@ -149,6 +152,15 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         options.addStretch()
         options.addWidget(BodyLabel(tr("开拓者"), body))
         options.addWidget(self.gender)
+        if self.mode == Mode.MOC:
+            self.floorBox = ComboBox(body)
+            for level in range(1, 12):
+                self.floorBox.addItem(tr("第 {n} 层").format(n=level), userData=level)
+            self.floorBox.setCurrentIndex(9)
+            self.practiceButton = PushButton(tr("单层实战验证"), body)
+            self.practiceButton.clicked.connect(self._practice)
+            options.addWidget(self.floorBox)
+            options.addWidget(self.practiceButton)
         layout.addLayout(options)
         layout.addWidget(StrongBodyLabel(tr("敌人弱点（可选，留空不限）"), body))
         self.rows = []
@@ -294,9 +306,15 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         # taskFinished 只携带退出码。不能把别的任务、旧文件或仅更新的 partial 当作成功。
         after = roster_revision(self.editor.roster_store())
         updated = after and (after.target if self._scan_target else after.manual)
+        changed = updated and updated != self._before_scan
+        if self._scan_target and after:
+            if after.incomplete and after.incomplete != self._before_incomplete:
+                changed = True
+            if after.candidates and after.candidates != self._before_candidates:
+                changed = True
         success = (self._scan_started and not self._stopping and code == 0
                    and self.controller.current_task == "character_export"
-                   and updated and after.scope == self._scan_target and updated != self._before_scan)
+                   and changed and after.scope == self._scan_target)
         self._set_scanning(False)
         if success:
             self.refresh()
@@ -349,11 +367,15 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         ).format(time=report.exported_at or tr("导出时间未知"), account=account,
                  count=len(report.entries), warnings=report.warning_count, failed=len(report.failed),
                  skipped=report.skipped_count))
+        if report.candidates:
+            self.summary.setText(self.summary.text() + tr("\n当前为精读候选。需要全员数据可点击增量更新。"))
+        elif not report.complete and report.entries:
+            self.summary.setText(self.summary.text() + tr("\n部分可用，仅使用已确认的角色。"))
         if report.unsupported_count:
             self.summary.setText(self.summary.text() + tr("\n其中 {n} 名角色暂未收录，保留原始数据，不参与推荐。").format(n=report.unsupported_count))
         self.partial.setVisible(report.has_newer_partial)
         missing = preview.revision is not None and not report.entries and bool(report.error)
-        self.exportButton.setText(tr("扫描游戏获取角色") if missing else tr("重新扫描游戏"))
+        self.exportButton.setText(tr("智能扫描") if missing else tr("增量更新"))
         owner = self.editor.ownership(report) if not preview.demo else "unknown"
         reason = self._blocked(owner)
         self.notice.setText(reason or tr("填入后请核对队伍，点击原窗口的「保存」才会生效。"))
@@ -481,7 +503,31 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         except INPUT_ERRORS as exc:
             self.notice.setText(str(exc) if isinstance(exc, ValueError) else tr("文件操作失败，请检查文件格式与目录权限。"))
 
-    def export(self, *, repair=False):
+    def _practice(self):
+        if self.closed or self._switched or self._scanning:
+            return
+        if reason := self.editor.write_problem():
+            self.notice.setText(reason)
+            return
+        store = self.editor.roster_store()
+        revision = roster_revision(store)
+        if not store.target or not revision:
+            self.notice.setText(tr("请先登录本地游戏并确认当前账号。"))
+            return
+        floor = self.floorBox.currentData()
+        if not self._confirm(tr("单层实战验证"), tr(
+                "将实战一次混沌回忆常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，"
+                "不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。").format(n=floor), tr("开始验证")):
+            return
+        if (self.closed or self._switched or self._scanning or self.editor.write_problem()
+                or roster_revision(self.editor.roster_store()) != revision):
+            self._invalidate(tr("账号或角色文件已变化，已取消验证。"))
+            return
+        from tasks.base.tasks import start_task
+        start_task({"program": "self", "args": "forgottenhall",
+                    "smart_practice": [str(floor), scan_token(store, revision, False)]})
+
+    def export(self, *, repair=False, full=False):
         if self.closed or self._scanning or self._switched:
             return
         if reason := self.editor.write_problem():
@@ -500,7 +546,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
                        or not (self.preview.report.warning_count or self.preview.report.failed)):
             self.notice.setText(tr("请刷新文件并确认本账号有警告或失败的角色。"))
             return
-        title = tr("补扫异常角色") if repair else tr("重新扫描游戏")
+        title = tr("补扫异常角色") if repair else tr("完整扫描") if full else tr("智能扫描")
         if not self._confirm(title, tr("扫描会自动操作游戏窗口。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"), tr("开始扫描")):
             return
         if self.closed or self._switched or self._scanning:
@@ -514,13 +560,15 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             return
         self._scan_target = store.target
         self._before_scan = revision.target if store.target else revision.manual
+        self._before_incomplete = revision.incomplete
+        self._before_candidates = revision.candidates
         self._invalidate(tr("正在扫描游戏，完成后将自动生成推荐。"))
         self._set_scanning(True)
         try:
             from tasks.base.tasks import start_task
             if store.target:
                 start_task({"program": "self", "args": "character_export",
-                            "smart_scan": scan_token(store, revision, repair)})
+                            "smart_scan": scan_token(store, revision, repair, full=full)})
             else:
                 start_task("character_export")
         except Exception:

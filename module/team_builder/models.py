@@ -85,6 +85,8 @@ class RosterEntry:
     eidolon: int = 0
     lc_score: float = 0.8
     avatar_id: str = ""
+    durability: float = 0.0
+    cone_unconfirmed: bool = False
 
     @property
     def id(self):

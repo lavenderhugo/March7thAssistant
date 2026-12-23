@@ -575,3 +575,62 @@ def test_export_does_not_overwrite_file_or_use_stale_preview(setup, qtbot, tmp_p
     manual.write_bytes(manual.read_bytes() + b" ")
     dialog.diagnosticButton.click()
     assert "刷新" in dialog.notice.text() and dialog.openFolderButton.isHidden()
+
+
+@pytest.mark.parametrize("button,prefix", [("exportButton", "scan-"), ("fullButton", "full-")])
+def test_scan_modes_are_account_bound(setup, qtbot, monkeypatch, button, prefix):
+    from module.accounts import runtime
+    from tasks.base import tasks
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    export_file(setup)
+    dialog = open_builder(qtbot, setup.make())
+    monkeypatch.setattr(dialog, "_confirm", lambda *a: True)
+    monkeypatch.setattr(tasks, "start_task", Mock())
+    getattr(dialog, button).click()
+    assert tasks.start_task.call_args.args[0]["smart_scan"].startswith(prefix)
+
+
+def test_finished_partial_smart_scan_generates_preview(setup, qtbot, monkeypatch):
+    from module.accounts import runtime
+    from tasks.base import tasks
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    manual = export_file(setup)
+    editor = setup.make()
+    dialog = open_builder(qtbot, editor)
+    store = editor.roster_store()
+    controller = setup.host.runController
+    monkeypatch.setattr(dialog, "_confirm", lambda *a: True)
+    controller.current_task = "character_export"
+    monkeypatch.setattr(tasks, "start_task", lambda _: controller.taskStarted.emit())
+    dialog.exportButton.click()
+    assert dialog._scanning
+    data = json.loads(manual.read_bytes())
+    data.update(complete=False, walk_complete=False, scan_mode="smart")
+    store.publish(data, store.revision())
+    controller.taskFinished.emit(0)
+    qtbot.waitUntil(lambda: "部分可用" in dialog.summary.text(), timeout=2500)
+    assert dialog.results.count() == 2 and dialog.yesButton.isEnabled()
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+def test_single_floor_requires_confirmation_and_account(setup, qtbot, monkeypatch, confirm):
+    from module.accounts import runtime
+    from tasks.base import tasks
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    export_file(setup)
+    dialog = open_builder(qtbot, setup.make('forgottenhall'))
+    assert dialog.floorBox.currentData() == 10
+    dialog.floorBox.setCurrentIndex(6)
+    monkeypatch.setattr(dialog, "_confirm", lambda *a: confirm)
+    monkeypatch.setattr(tasks, "start_task", Mock())
+    dialog.practiceButton.click()
+    if not confirm:
+        tasks.start_task.assert_not_called()
+        return
+    command = tasks.start_task.call_args.args[0]
+    assert command["args"] == "forgottenhall"
+    floor, token = command["smart_practice"]
+    assert floor == "7" and token.startswith("scan-")

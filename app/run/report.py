@@ -829,3 +829,21 @@ class ReportDialog(MessageBoxBase):
 
 class _ExportSignals(QObject):
     done = Signal(str, str, int)
+
+
+def export_selected_run(run_id, finished):
+    """在点击时绑定运行编号，不读取之后选中的记录，也不经过上传通道。"""
+    signals = _ExportSignals()
+    signals.done.connect(finished)
+
+    def work():
+        try:
+            from utils.data_backup import run_diagnostics
+            path, skipped = run_diagnostics(run_id)
+        except Exception as exc:
+            signals.done.emit("", str(exc) or type(exc).__name__, 0)
+        else:
+            signals.done.emit(str(path), "", skipped)
+
+    QThreadPool.globalInstance().start(work)
+    return signals

@@ -32,7 +32,7 @@ class MemoryOfChaos(BaseChallenge):
         if not auto.find_element(self.name, "text", max_retries=10, crop=(689.0 / 1920, 285.0 / 1080, 970.0 / 1920, 474.0 / 1080), include=True):
             return False
         # 星启模式改在关卡页判断最高关星数（StellarChallenge._open_highest_level）。
-        if not self.stellar.enabled and self.check_star_in_ocr_results(auto.ocr_result):
+        if not getattr(self, "practice", False) and not self.stellar.enabled and self.check_star_in_ocr_results(auto.ocr_result):
             self.save_timestamp_into_config()
             return None
 
@@ -63,7 +63,7 @@ class MemoryOfChaos(BaseChallenge):
             # 判断星数
             stars = self.judge_stars(top_left)
             log.info(f"第{level}层星数{stars}")
-            if stars == self.max_star:
+            if stars == self.max_star and not getattr(self, "practice", False):
                 continue
 
             if not self.start_challenge(level):
@@ -128,8 +128,7 @@ class MemoryOfChaos(BaseChallenge):
         from utils.runs import DETAIL_TEXT, publish_detail
         publish_detail(DETAIL_TEXT["challenge"], level=level)
         '''开始挑战'''
-        # 每个关卡挑战2次，status 用于判断是否交换配队
-        for status in [True, False]:
+        for status in self.attempts(level):
             log.info(f"开始挑战第{level:02}层")
 
             if not auto.click_element(f"{level:02}", "text", max_retries=20, crop=(540.0 / 1920, 406.0 / 1080, 1156.0 / 1920, 516.0 / 1080)):
@@ -141,6 +140,8 @@ class MemoryOfChaos(BaseChallenge):
                 log.error("配置队伍失败")
                 return False
 
+            if check := getattr(self, "check_team_owner", None):
+                check()
             if not self.start_level():
                 log.error("开始关卡失败")
                 return False
@@ -184,11 +185,13 @@ class MemoryOfChaos(BaseChallenge):
     def start_battle(self, status=True):
         '''开始战斗'''
         for i in [1, 2]:
+            self.begin_room(i)
             log.info(f"进入第{i}间")
             self.use_technique_and_attack_monster(getattr(self, f"team{i if status else 3 - i}"))
 
             if not self.check_fight(30 * 60, first_room=(i == 1)):
                 return False
+            self.room_completed()
 
         return True
 
@@ -212,15 +215,18 @@ class MemoryOfChaos(BaseChallenge):
 
                 failed = auto.find_element("./assets/images/forgottenhall/again.png", "image", 0.9)
                 paused = not failed and auto.find_element("./assets/images/forgottenhall/pause.png", "image", 0.9)
+                if first_room or failed or paused:
+                    signal = "出现再来一次" if failed else "暂停退出" if paused else "第一间提前结算"
+                    self.battle_failure(signal, settled=True)
                 self.return_to_stage_list(confirm_exit=bool(paused))
                 # 第一间就退回列表时，不能在列表上执行第二队的开怪操作。
                 return not (first_room or failed or paused)
-            if self.auto_battle_detect_enable and auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)):
-                log.info("尝试开启自动战斗")
-                auto.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+            if self.auto_battle_detect_enable:
+                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)))
 
             time.sleep(2)
 
+        self.battle_failure("等待战斗结算超时")
         log.error("战斗超时")
         if final:
             raise RuntimeError("等待混沌回忆星启最终结算超时")

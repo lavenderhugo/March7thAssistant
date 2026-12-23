@@ -104,8 +104,7 @@ class PureFiction(BaseChallenge):
         from utils.runs import DETAIL_TEXT, publish_detail
         publish_detail(DETAIL_TEXT["challenge"], level=level)
         '''开始挑战'''
-        # 每个关卡挑战2次，status 用于判断是否交换配队
-        for status in [True, False]:
+        for status in self.attempts(level):
             log.info(f"开始挑战第{level:02}层")
 
             if not auto.click_element(f"{level:02}", "text", max_retries=20, crop=(331.0 / 1920, 97.0 / 1080, 1562.0 / 1920, 798.0 / 1080)):
@@ -117,6 +116,8 @@ class PureFiction(BaseChallenge):
                 log.error("配置队伍失败")
                 return False
 
+            if check := getattr(self, "check_team_owner", None):
+                check()
             if not self.start_level():
                 log.error("开始关卡失败")
                 return False
@@ -173,10 +174,12 @@ class PureFiction(BaseChallenge):
     def start_battle(self, status=True):
         '''开始战斗'''
         for i in [1, 2]:
+            self.begin_room(i)
             log.info(f"进入第{i}间")
             self.use_technique_and_attack_monster(getattr(self, f"team{i if status else 3 - i}"))
 
             if self.check_fight(30 * 60, final=(i == 2)):
+                self.room_completed()
                 continue
             else:
                 return False
@@ -209,6 +212,8 @@ class PureFiction(BaseChallenge):
                     failed = bool(
                         auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True)
                         or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9))
+                    if failed:
+                        self.battle_failure("识别到失败结算", settled=True)
                     self.return_to_stage_list()
                     return not failed
                 # 仅前一间可以等待下一间准备画面；最后一间必须等到结算返回按钮。
@@ -219,12 +224,12 @@ class PureFiction(BaseChallenge):
                         return True
                 else:
                     ready_frames = 0
-            if self.auto_battle_detect_enable and auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)):
-                log.info("尝试开启自动战斗")
-                auto.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+            if self.auto_battle_detect_enable:
+                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)))
 
             time.sleep(2)
 
+        self.battle_failure("等待战斗结算超时")
         log.error("战斗超时")
         return False
 

@@ -303,6 +303,8 @@ class StellarChallenge:
     def _return_after_failure(self):
         if not auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True):
             return False
+        if getattr(self.challenge, "refresh_teams", None):
+            self.challenge.battle_failure("星启节点失败")
         if self.challenge.name == "混沌回忆":
             self.challenge.return_to_stage_list(allow_short_return=True)
         else:
@@ -334,14 +336,21 @@ class StellarChallenge:
                 unknown_settlement += 1
                 if unknown_settlement >= 10:
                     raise RuntimeError(f"星启节点{number}结算后未找到{next_button}，已保留画面")
-            if self.challenge.auto_battle_detect_enable and auto.find_element(
-                    "./assets/images/share/base/not_auto.png", "image", 0.9,
-                    crop=(0, 903 / 1080, 144 / 1920, 120 / 1080)):
-                auto.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+            if self.challenge.auto_battle_detect_enable:
+                disabled = auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9,
+                                             crop=(0, 903 / 1080, 144 / 1920, 120 / 1080))
+                if getattr(self.challenge, "refresh_teams", None):
+                    self.challenge.observe_auto(auto, cfg, disabled)
+                elif disabled:
+                    auto.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
             time.sleep(2)
+        if getattr(self.challenge, "refresh_teams", None):
+            self.challenge.battle_failure("星启节点战斗超时")
         raise RuntimeError(f"星启节点{number}战斗超时，已保留画面")
 
     def _finish_settlement(self, succeeded):
+        if not succeeded and getattr(self.challenge, "refresh_teams", None):
+            self.challenge.battle_failure("星启最终结算未成功")
         self.challenge.return_to_stage_list()
         if succeeded:
             log.info(f"{self.challenge.name}星启模式挑战完成")
@@ -395,6 +404,10 @@ class StellarChallenge:
         self._prepare_teams()
         if self.challenge.name == "末日幻影":
             self._confirm_apocalyptic_teams()
+        if check := getattr(self.challenge, "check_team_owner", None):
+            check()
+            self.challenge.floor, self.challenge.attempt = self.highest_level, 1
+            self.challenge.retry_room = None
         start_buttons = (["「混沌回忆」", "混沌回忆"] if self.challenge.name == "混沌回忆"
                          else ["进入故事", "开始挑战", "前往挑战"])
         if not auto.click_element(start_buttons, "text", max_retries=5,
@@ -402,8 +415,12 @@ class StellarChallenge:
             raise RuntimeError("开始星启挑战失败")
         self._wait_ready(1)
         for number, team in enumerate((self.challenge.team1, self.challenge.team2, self.team3), 1):
+            if getattr(self.challenge, "refresh_teams", None):
+                self.challenge.begin_room(number)
             log.info(f"进入星启节点{number}，执行队伍{number}秘技并开怪")
             self.challenge.use_technique_and_attack_monster(team)
             result = self._wait_node_end(number)
+            if result is not False and getattr(self.challenge, "refresh_teams", None):
+                self.challenge.room_completed()
             if result is False or number == 3:
                 return result

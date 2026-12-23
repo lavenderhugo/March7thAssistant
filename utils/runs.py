@@ -204,7 +204,7 @@ def cleanup_old_runs(keep: int = KEEP_RUNS):
     for run_id in ids:
         if run_id in retained:
             continue
-        for suffix in (".json", ".log", ".control", ".control" + STATE_FILE_SUFFIX, ".control.skip",
+        for suffix in (".json", ".log", ".scan", ".control", ".control" + STATE_FILE_SUFFIX, ".control.skip",
                        ".after-finish", ".cancel", ".notices"):
             try:
                 os.remove(run_file(run_id, suffix))

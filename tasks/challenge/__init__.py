@@ -48,3 +48,16 @@ def start_memory_one(count=1):
     if cfg.daily_memory_one_enable:
         challenge_manager = ChallengeManager()
         return challenge_manager.run("memoryone", count)
+
+
+def practice(floor, token):
+    """独立单次实战，不改变常规任务的关卡、队伍或时间戳。"""
+    if not edition.SMART_TEAM or type(floor) is not int or not 1 <= floor <= 11 or not token:
+        raise ValueError("仅支持智能配队版混沌回忆第 1–11 层验证")
+    from .auto_team import prepare
+    game = ChallengeManager().game_modes["memoryofchaos"]
+    game.practice = True
+    game.level_range = (floor, floor)
+    game.stellar.enabled = False
+    prepare(game, "memoryofchaos", cfg, practice_token=token)
+    return game.run()

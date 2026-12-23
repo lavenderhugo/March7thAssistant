@@ -338,6 +338,7 @@ _SENSITIVE_LINE = re.compile(_SECRET_FIELD +
                              r"|token|password|passwd|secret|cookie|key\b|webhook|authorization|bearer|"
                              rf"密钥|密码|令牌|验证码|login_hint|--account\b|{_IDENTITY_FIELD}['\"]?\s*[:=：]", re.I)
 _PRIVATE = re.compile(r"""(?ix)
+    [0-9a-f]{16}:(?:cn|global):[0-9a-f]{32} |
     (?:https?|socks[45]h?|ftp|wss?)://[^\s<>"']+ |
     (?<![\w.+*-])[\w.+*-]+@[\w.-]+\.[a-z]{2,} |
     (?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?![\d.]) |
@@ -740,3 +741,61 @@ def diagnostics(destination) -> int:
             skipped += _stage_failure(rid, record, current, stage, items, scrub, context.layout)
         write_zip(destination, items, kind=DIAGNOSTIC_FORMAT)
         return skipped
+
+
+def run_diagnostics(run_id):
+    """只导出所选单次运行，绝不取最近的其他任务、全局日志或当前角色库。"""
+    from hashlib import sha256
+
+    if not runs.is_valid_run_id(run_id):
+        raise ValueError(tr("运行编号无效。"))
+    context = diagnostic_context(run_id=run_id)
+    record = context.reports.get(run_id)
+    if not record or runs.effective_status(record) == runs.STATUS_RUNNING:
+        raise ValueError(tr("运行记录不存在或任务尚未结束。"))
+    if record.get("rotation"):
+        raise ValueError(tr("请选择具体账号的子任务导出，避免混入其他账号。"))
+    current = context.current
+    folder = current.storage / "diagnostics"
+    if linked(folder):
+        raise ValueError(tr("诊断目录不能是链接。"))
+    folder.mkdir(parents=True, exist_ok=True)
+    destination = folder / f"SmartTeam-{run_id}-{stamp()}.zip"
+    base = current.path(paths.LOGS) / "runs"
+    source = base / f"{run_id}.log"
+    reports = {run_id: record}
+    items = {}
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        stage = Path(temp)
+        if source.exists() and source.stat().st_size > 32 * 1024 * 1024:
+            raise ValueError(tr("本次日志超过 32 MiB，无法导出。"))
+        log = _stage_log(source, stage, context.scrub, reports)
+        if log:
+            items[log.name] = log
+        skipped = _stage_failure(run_id, reports[run_id], current, stage, items, context.scrub, context.layout)
+
+        def add(name, data):
+            path = stage / name
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            items[name] = path
+
+        snapshot = base / f"{run_id}.scan"
+        if record.get("scan_sha256"):
+            raw = b""
+            try:
+                if snapshot.is_file() and not linked(snapshot):
+                    with snapshot.open("rb") as stream:
+                        raw = stream.read(8_388_609)
+            except OSError:
+                skipped += 1
+            if raw and len(raw) <= 8_388_608 and sha256(raw).hexdigest() == record["scan_sha256"]:
+                data = json.loads(raw)
+                if data["run_id"] == run_id:
+                    add("scan.json", data["scan"])
+                    add("characters.json", data["replay"])
+        add("manifest.json", dict(run_id=run_id, scan="scan.json" in items, log=bool(log),
+                                  screenshots=sum(n.endswith(".png") for n in items), skipped=skipped,
+                                  note="仅含本次记录。角色数据为脱敏配队输入，不能用于账号导入。"
+                                       if "scan.json" in items else "本次没有可核对的角色扫描快照。"))
+        write_zip(destination, items, kind=DIAGNOSTIC_FORMAT)
+    return destination, skipped
