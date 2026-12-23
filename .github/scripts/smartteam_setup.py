@@ -8,6 +8,9 @@ import sys
 import tempfile
 import winreg
 
+import pythoncom
+from win32com.shell import shell, shellcon
+
 KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\March7thAssistant-SmartTeam"
 
 
@@ -24,7 +27,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def exercise(setup, root, source, *, custom=False):
+def exercise(setup, root, source, *, custom=False, probe=False):
     assert registered() is None and not root.exists()
     app = root / "App"
     data = app / "userdata-smartteam/exports/characters.test.json"
@@ -35,15 +38,18 @@ def exercise(setup, root, source, *, custom=False):
             command += f" /D={root.parent}"
         subprocess.run(command, check=True, timeout=300)
         assert registered() == root, (registered(), root)
-        subprocess.run(["pwsh", "-NoProfile", "-Command", """
-            $shell = New-Object -ComObject WScript.Shell
-            foreach ($folder in 'DesktopDirectory', 'Programs') {
-                $link = Join-Path ([Environment]::GetFolderPath($folder)) 'SmartTeam 智能配队版.lnk'
-                if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne $env:LAUNCHER) {
-                    throw "Wrong shortcut: $link"
-                }
-            }
-        """], env={**os.environ, "LAUNCHER": str(app / "March7th Launcher.exe")}, check=True, timeout=45)
+        for folder in (shellcon.CSIDL_DESKTOPDIRECTORY, shellcon.CSIDL_PROGRAMS):
+            parent = Path(shell.SHGetFolderPath(0, folder, 0, 0))
+            shortcut = parent / "SmartTeam 智能配队版.lnk"
+            assert shortcut.is_file(), (shortcut, list(parent.glob("SmartTeam*")))
+            link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER,
+                                              shell.IID_IShellLink)
+            link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(shortcut))
+            target = Path(os.path.expandvars(link.GetPath(0)[0]))
+            expected = app / "March7th Launcher.exe"
+            print("Shortcut", shortcut, "points to", target, "expected", expected, flush=True)
+            assert target.is_file() and expected.samefile(target)
+            del link
         for name in ("m7a.exe", "March7th Launcher.exe", "assets/config/team_builder_catalog.json"):
             assert digest(source / name) == digest(app / name)
         if not attempt:
@@ -55,7 +61,8 @@ def exercise(setup, root, source, *, custom=False):
         else:
             data.parent.mkdir(parents=True, exist_ok=True)
             data.write_bytes(b"test")
-        subprocess.run([app / "m7a.exe", "--version"], cwd=app, check=True, timeout=60)
+        if not probe:
+            subprocess.run([app / "m7a.exe", "--version"], cwd=app, check=True, timeout=60)
         if not attempt:
             (app / "assets/config/team_builder_catalog.json").write_bytes(b"old")
     uninstaller = root / "Uninstall.exe"
@@ -75,6 +82,13 @@ def main():
         shutil.copyfile(Path(__file__).with_name("smartteam.nsi"), work / "setup.nsi")
         shutil.copyfile("LICENSE", work / "repo-license")
         root = work / "payload"
+        probe = "--probe" in sys.argv
+        if probe:
+            source = work / "sample"
+            (source / "assets/config").mkdir(parents=True)
+            for name in ("m7a.exe", "March7th Launcher.exe"):
+                shutil.copyfile(sys.executable, source / name)
+            (source / "assets/config/team_builder_catalog.json").write_bytes(b"{}")
         shutil.copytree(source, root, ignore=shutil.ignore_patterns("userdata-smartteam"))
         for path in root.rglob("*"):
             assert path.name.casefold() not in {"userdata", "userdata-smartteam", ".local_data",
@@ -96,9 +110,12 @@ def main():
         sentinel.write_bytes(b"keep")
         result = subprocess.run([setup, "/S", f"/D={other}"], timeout=60)
         assert result.returncode and list(other.iterdir()) == [sentinel] and sentinel.read_bytes() == b"keep"
-        exercise(setup, Path(os.environ["LOCALAPPDATA"]) / "March7thAssistant-SmartTeam", source)
+        if not probe:
+            exercise(setup, Path(os.environ["LOCALAPPDATA"]) / "March7thAssistant-SmartTeam", source)
         assert work.drive.lower() != os.environ["SystemDrive"].lower(), work
-        exercise(setup, work / "中文 目录/March7thAssistant-SmartTeam", source, custom=True)
+        exercise(setup, work / "中文 目录/March7thAssistant-SmartTeam", source, custom=True, probe=probe)
+        if probe:
+            return
         print("Verified installer SHA256", digest(setup).hex())
         shutil.move(setup, dist / setup.name)
 

@@ -37,6 +37,19 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --group build
 
+      - name: Check Windows installer paths and shortcuts
+        shell: pwsh
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          uv run --no-sync python -X utf8 .github/scripts/smartteam_setup.py $compiler --probe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Compile translation catalogs
         run: uv run --no-sync python -m tools.i18n compile
 
@@ -200,12 +213,7 @@ jobs:
         env:
           RUNNER_KIND: ${{ runner.environment }}
         run: |
-          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          if (!(Test-Path -LiteralPath $compiler)) {
-            choco install nsis --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          uv run --no-sync python -X utf8 .github/scripts/smartteam_setup.py $compiler
+          uv run --no-sync python -X utf8 .github/scripts/smartteam_setup.py "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload verified Windows installer
