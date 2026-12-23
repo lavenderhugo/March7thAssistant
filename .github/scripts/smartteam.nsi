@@ -10,14 +10,10 @@ SetDatablockOptimize off
 ShowInstDetails show
 !include "MUI2.nsh"
 !include "x64.nsh"
-!include "FileFunc.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\March7thAssistant-SmartTeam"
 !define MUI_WELCOMEPAGE_TITLE "安装或更新 SmartTeam"
-!define MUI_WELCOMEPAGE_TEXT "版本 ${BUILD_ID}  •  Windows x64$\r$\n$\r$\n请先从托盘退出正在运行的智能配队版。$\r$\n$\r$\n为当前用户安装独立版，并创建桌面快捷方式。更新时保留本安装版的设置及角色库。$\r$\n$\r$\n原便携版用户可在下一步选旧版文件夹进行覆盖。"
+!define MUI_WELCOMEPAGE_TEXT "版本 ${BUILD_ID}  •  Windows x64$\r$\n$\r$\n请先从托盘退出正在运行的智能配队版。$\r$\n$\r$\n为当前用户安装独立版，并创建桌面快捷方式。更新时保留本安装版的设置及角色库。$\r$\n$\r$\n首次安装不附带个人数据。后续直接运行新版安装程序即可。"
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_DIRECTORYPAGE_TEXT_TOP "新用户使用默认目录。覆盖旧版时请选择含 Start-SmartTeam.cmd 的 SmartTeam_38a4db96 或 SmartTeam_499bef74 文件夹，不要选 App 子目录。以后自动记住此位置。"
-!define MUI_DIRECTORYPAGE_TEXT_DESTINATION "SmartTeam 安装位置"
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TEXT "已安装 SmartTeam ${BUILD_ID}。请从桌面或开始菜单打开「SmartTeam 智能配队版」。"
 !insertmacro MUI_PAGE_FINISH
@@ -29,9 +25,6 @@ Function .onInit
     MessageBox MB_ICONSTOP "需要 64 位 Windows。"
     Abort
   ${EndIf}
-  ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
-  StrCmp $1 "" +2
-    StrCpy $INSTDIR $1
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\March7thAssistant-SmartTeam-Setup") p .r0 ?e'
   Pop $1
   StrCmp $1 183 0 +3
@@ -47,26 +40,12 @@ FunctionEnd
 !macroend
 Section
   SetShellVarContext current
-  ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
-  StrCmp $1 "" first
-  StrCmp $1 $INSTDIR check
-  Goto reject
-first:
-  StrCmp $INSTDIR "$LOCALAPPDATA\March7thAssistant-SmartTeam" 0 check
-  IfFileExists "$INSTDIR\*.*" check ready
-check:
+  StrCmp $INSTDIR "$LOCALAPPDATA\March7thAssistant-SmartTeam" 0 reject
+  IfFileExists "$INSTDIR\*.*" 0 ready
   ReadINIStr $0 "$INSTDIR\SmartTeam.ini" "Setup" "Product"
   StrCmp $0 "March7thAssistant-SmartTeam" ready
-  ${GetFileName} "$INSTDIR" $0
-  StrCmp $0 "SmartTeam_38a4db96" legacy
-  StrCmp $0 "SmartTeam_499bef74" legacy reject
-legacy:
-  IfFileExists "$INSTDIR\Start-SmartTeam.cmd" 0 reject
-  IfFileExists "$INSTDIR\README-Windows.txt" 0 reject
-  IfFileExists "$INSTDIR\App\March7th Launcher.exe" 0 reject
-  IfFileExists "$INSTDIR\App\assets\config\team_builder_catalog.json" ready reject
 reject:
-  MessageBox MB_ICONSTOP "只能安装到默认位置、已登记的安装位置或受支持的 SmartTeam 便携目录。请勿选择主线版。" /SD IDOK
+  MessageBox MB_ICONSTOP "只支持当前用户的 SmartTeam 专用目录。检测到其他文件或路径，为保护数据已停止安装。" /SD IDOK
   SetErrorLevel 2
   Abort
 locked:
@@ -101,6 +80,8 @@ ready:
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
 SectionEnd
 Section "Uninstall"
+  StrCmp $INSTDIR "$LOCALAPPDATA\March7thAssistant-SmartTeam" +2
+    Abort
   SetShellVarContext current
   ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
   StrCmp $INSTDIR $1 +2

@@ -24,30 +24,29 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def exercise(setup, root, source, legacy=False):
+def exercise(setup, root, source):
     assert registered() is None and not root.exists()
     app = root / "App"
-    args = []
-    if legacy:
-        (app / "assets/config").mkdir(parents=True)
-        for name in ("Start-SmartTeam.cmd", "README-Windows.txt", "App/March7th Launcher.exe",
-                     "App/assets/config/team_builder_catalog.json"):
-            (root / name).write_text("old", encoding="utf-8")
-        args.append(f"/D={root}")
     data = app / "userdata-smartteam/exports/characters.test.json"
-    if legacy:
-        data.parent.mkdir(parents=True)
-        data.write_bytes(b"test")
     for attempt in range(2):
-        subprocess.run([setup, "/S", *args], check=True, timeout=300)
-        assert registered() == root
+        subprocess.run([setup, "/S"], check=True, timeout=300)
+        assert registered() == root, (registered(), root)
+        subprocess.run(["pwsh", "-NoProfile", "-Command", """
+            $shell = New-Object -ComObject WScript.Shell
+            foreach ($folder in 'DesktopDirectory', 'Programs') {
+                $link = Join-Path ([Environment]::GetFolderPath($folder)) 'SmartTeam 智能配队版.lnk'
+                if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne $env:LAUNCHER) {
+                    throw "Wrong shortcut: $link"
+                }
+            }
+        """], env={**os.environ, "LAUNCHER": str(app / "March7th Launcher.exe")}, check=True, timeout=45)
         for name in ("m7a.exe", "March7th Launcher.exe", "assets/config/team_builder_catalog.json"):
             assert digest(source / name) == digest(app / name)
-        if not legacy and not attempt:
+        if not attempt:
             assert not (app / "userdata-smartteam").exists()
             assert not (app / "config.yaml").exists()
             print("Clean installation verified before first launch", flush=True)
-        if legacy or attempt:
+        if attempt:
             assert data.read_bytes() == b"test"
         else:
             data.parent.mkdir(parents=True, exist_ok=True)
@@ -55,7 +54,6 @@ def exercise(setup, root, source, legacy=False):
         subprocess.run([app / "m7a.exe", "--version"], cwd=app, check=True, timeout=60)
         if not attempt:
             (app / "assets/config/team_builder_catalog.json").write_bytes(b"old")
-        args = []
     subprocess.run([root / "Uninstall.exe", "/S", f"_?={root}"], check=True, timeout=180)
     assert not (app / "m7a.exe").exists() and registered() is None
     assert data.read_bytes() == b"test"
@@ -92,7 +90,6 @@ def main():
         result = subprocess.run([setup, "/S", f"/D={other}"], timeout=60)
         assert result.returncode and not list(other.iterdir())
         exercise(setup, Path(os.environ["LOCALAPPDATA"]) / "March7thAssistant-SmartTeam", source)
-        exercise(setup, work / "中文 目录/SmartTeam_38a4db96", source, legacy=True)
         print("Verified installer SHA256", digest(setup).hex())
         shutil.move(setup, dist / setup.name)
 
