@@ -276,3 +276,14 @@ def test_stale_hint_does_not_reverse_drag_after_overshoot(roster, monkeypatch):
     monkeypatch.setattr(picker, '_move', lambda distance: move(460 if distance > 0 else -460))
     assert not picker._locate('Himeko')
     assert roster.drags == [460]
+
+
+def test_auto_trailblazer_matches_other_portrait_on_same_path(roster):
+    roster.offset = 0
+    for key in ('StelleRemembrance', 'CaelumRemembrance'):
+        roster.templates[key] = np.array(Image.open(f'assets/images/share/character/{key}.png').convert('RGB'))
+    roster.row = {'CaelumRemembrance': 0}
+    picker = character_list.CharacterList(roster)
+    picker.auto_trailblazer = True
+    assert picker.select([['StelleRemembrance', -1]])
+    assert roster.selected == ['CaelumRemembrance']

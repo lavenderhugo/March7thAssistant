@@ -47,7 +47,7 @@ def test_adapted_stellar_modes_follow_config(configured, expected):
 @pytest.mark.parametrize('mode,prefix', [
     ('memoryofchaos', 'forgottenhall'), ('purefiction', 'purefiction'), ('apocalyptic', 'apocalyptic'),
 ])
-def test_smart_team_blocks_only_exact_example_pair(monkeypatch, mode, prefix):
+def test_smart_team_auto_only_for_example_pair(monkeypatch, mode, prefix):
     from ruamel.yaml import YAML
     from tasks import challenge
 
@@ -58,15 +58,15 @@ def test_smart_team_blocks_only_exact_example_pair(monkeypatch, mode, prefix):
     game.team1 = defaults[prefix + '_team1']
     game.team2 = defaults[prefix + '_team2']
     game.run = Mock(return_value=True)
-    monkeypatch.setattr(challenge.edition, 'SMART_TEAM', True)
-    with pytest.raises(ValueError, match='默认示例配队'):
-        challenge.start(mode)
-    game.run.assert_not_called()
     monkeypatch.setattr(challenge.edition, 'SMART_TEAM', False)
     assert challenge.start(mode)
     monkeypatch.setattr(challenge.edition, 'SMART_TEAM', True)
-    game.team1 = [['Firefly', -1], ['Fugue', 1], ['RuanMei', 1], ['Lingsha', 1]]
-    assert challenge.start(mode)
+    with patch('tasks.challenge.auto_team.prepare') as prepare:
+        assert challenge.start(mode)
+        prepare.assert_called_once_with(game, mode, challenge.cfg)
+        game.team1 = [['Firefly', -1], ['Fugue', 1], ['RuanMei', 1], ['Lingsha', 1]]
+        assert challenge.start(mode)
+        assert prepare.call_count == 1
 
 
 @pytest.mark.parametrize('ready', [False, None])

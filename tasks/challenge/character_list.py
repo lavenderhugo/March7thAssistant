@@ -77,6 +77,8 @@ class CharacterList:
         self.auto = auto
         self.positions = {}
         self.remaining = set()
+        self.auto_trailblazer = False
+        self.portraits = {}
 
     def begin(self, *teams):
         """清空编队后登记本关需要的所有人。同一任务跨关仅保留位置提示。"""
@@ -113,8 +115,8 @@ class CharacterList:
                 break
         raise SelectionError("未能将角色列表滚动到顶部")
 
-    @staticmethod
-    def _path(name):
+    def _path(self, name):
+        name = self.portraits.get(name, name)
         return f"./assets/images/share/character/{name}.png"
 
     def _match(self, name, frame):
@@ -141,6 +143,12 @@ class CharacterList:
                     frame = self._capture()
                 for name in sorted(pending):
                     pos = self._match(name, frame)
+                    # 自定义昵称无法区分星与穹。只在自动队伍中尝试同命途的另一头像。
+                    if not pos and self.auto_trailblazer and name.startswith(("Stelle", "Caelum")):
+                        other = ("Caelum" if name.startswith("Stelle") else "Stelle") + name[6:]
+                        pos = self._match(other, frame)
+                        if pos:
+                            self.portraits[name] = other
                     if pos:
                         self.positions[name] = pos
                         pending.remove(name)
