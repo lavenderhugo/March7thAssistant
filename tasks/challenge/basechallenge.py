@@ -1,4 +1,3 @@
-from abc import ABC, abstractmethod
 from typing import Optional
 from module.automation import auto
 from module.logger import log
@@ -6,7 +5,7 @@ from .character_list import CharacterList
 import time
 
 
-class BaseChallenge(ABC):
+class BaseChallenge:
     def __init__(self, name: str, total_star: Optional[int], hotkey_technique: str, auto_battle_detect_enable: bool) -> None:
         self.name = name
         self.total_star = total_star
@@ -16,10 +15,25 @@ class BaseChallenge(ABC):
         self.max_star = 3
         self.character_list = CharacterList(auto)
 
-    @abstractmethod
     def run(self):
-        '''执行挑战'''
-        pass
+        """三个逐光捡金模式共用。满星跳过返回 None，明确失败必须传到任务入口。"""
+        self.stellar.validate_teams()
+        log.hr(f"准备{self.name}", 0)
+        ready = self.prepare()
+        if ready is None:
+            return None
+        if not ready:
+            log.error(f"{self.name}准备失败，未开始挑战")
+            return False
+        if self.stellar.enabled:
+            result = self.stellar.run_selected_levels()
+        else:
+            self.stellar.ensure_mode(False)
+            result = self.start_challenges()
+            self.collect_rewards()
+        if result is not False:
+            log.hr("完成", 2)
+        return result
 
     def prepare(self):
         '''切换场景并判断是否刷新'''

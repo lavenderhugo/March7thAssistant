@@ -40,8 +40,10 @@ def apocalyptic(challenge):
         spec.loader.exec_module(module)
     clock = count()
     module.time = SimpleNamespace(sleep=Mock(), monotonic=lambda: next(clock))
-    return module.Apocalyptic([['one', 0]], [['two', 0]], level_range=(4, 4),
+    game = module.Apocalyptic([['one', 0]], [['two', 0]], level_range=(4, 4),
                               team3=[['three', -1]], stellar_enable=True)
+    game.test_module = module
+    return game
 
 
 def test_stellar_configuration_runs_shared_flow_instead_of_native(apocalyptic):
@@ -178,7 +180,7 @@ def test_first_stellar_iv_opens_after_skipping_three_stars(apocalyptic, monkeypa
 
 def test_stellar_iv_reports_locked_difficulty_without_clicking(apocalyptic):
     apocalyptic.prepare = Mock(return_value=True)
-    auto = apocalyptic.run.__func__.__globals__["auto"]
+    auto = apocalyptic.test_module.auto
     auto.find_element.side_effect = lambda target, *args, **kwargs: target == "未解锁"
     with pytest.raises(RuntimeError, match="请先通关难度 III"):
         apocalyptic.run()
@@ -219,7 +221,7 @@ def test_disabled_stellar_keeps_native_flow(apocalyptic):
 
 @pytest.mark.parametrize('title,succeeded', [('挑战结束', False), ('挑战成功', True), ('挑战失败', False)])
 def test_final_stellar_result_uses_settlement_title_without_native_two_node_detection(apocalyptic, title, succeeded):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     auto.find_element.side_effect = lambda target, *args, **kwargs: (
         title in target if isinstance(target, list) else target == '失败' and '失败' in title)
     auto.matched_text = title
@@ -233,7 +235,7 @@ def test_final_stellar_result_uses_settlement_title_without_native_two_node_dete
 
 
 def test_final_stellar_timeout_stops_without_returning_or_recording(apocalyptic):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     auto.find_element.side_effect = None
     auto.find_element.return_value = False
     apocalyptic.return_to_stage_list = Mock()
@@ -267,7 +269,7 @@ def test_stuck_return_stops_before_recording_result_or_collecting_rewards(apocal
 
 
 def test_returns_using_screenshot_button_and_retries_until_home(apocalyptic):
-    globals_ = apocalyptic.run.__func__.__globals__
+    globals_ = vars(apocalyptic.test_module)
     screen, auto = globals_['screen'], globals_['auto']
     screen.check_screen.side_effect = [False, False, True]
     auto.click_element.side_effect = None
@@ -278,7 +280,7 @@ def test_returns_using_screenshot_button_and_retries_until_home(apocalyptic):
 
 
 def test_return_falls_back_to_failure_return_button(apocalyptic):
-    globals_ = apocalyptic.run.__func__.__globals__
+    globals_ = vars(apocalyptic.test_module)
     screen, auto = globals_['screen'], globals_['auto']
     screen.check_screen.side_effect = [False, True]
     auto.click_element.side_effect = lambda target, *args, **kwargs: target == '返回'
@@ -288,7 +290,7 @@ def test_return_falls_back_to_failure_return_button(apocalyptic):
 
 
 def test_quick_unlock_starts_regular_stages_from_three(apocalyptic):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     auto.ocr_result = []
     auto.click_element.side_effect = None
     auto.click_element.return_value = True
@@ -301,7 +303,7 @@ def test_quick_unlock_starts_regular_stages_from_three(apocalyptic):
 
 
 def test_return_timeout_is_reported_instead_of_collecting_on_result_screen(apocalyptic):
-    globals_ = apocalyptic.run.__func__.__globals__
+    globals_ = vars(apocalyptic.test_module)
     screen = globals_['screen']
     screen.check_screen.side_effect = None
     screen.check_screen.return_value = False
@@ -311,7 +313,7 @@ def test_return_timeout_is_reported_instead_of_collecting_on_result_screen(apoca
 
 @pytest.mark.parametrize('has_rewards', [True, False])
 def test_zero_score_still_checks_existing_rewards_without_recording_clear(apocalyptic, has_rewards):
-    globals_ = apocalyptic.run.__func__.__globals__
+    globals_ = vars(apocalyptic.test_module)
     auto, config, base = globals_['auto'], globals_['cfg'], globals_['Base']
     apocalyptic.stellar.result = False
     received = []
@@ -334,14 +336,14 @@ def test_zero_score_still_checks_existing_rewards_without_recording_clear(apocal
 
 
 def test_unfinished_stellar_run_does_not_collect_rewards(apocalyptic):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     apocalyptic.collect_rewards()
     auto.click_element.assert_not_called()
 
 
 @pytest.mark.parametrize('via_node', [False, True])
 def test_regular_stage_opens_updated_entry_then_next_and_team_setup(apocalyptic, via_node):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     state = {'page': 'overview', 'selected': False}
 
     def find(target, *args, **kwargs):
@@ -385,7 +387,7 @@ def test_regular_stage_opens_updated_entry_then_next_and_team_setup(apocalyptic,
 
 @pytest.mark.parametrize('show_intro', [False, True])
 def test_unplayed_regular_stage_can_open_teams_with_or_without_intro(apocalyptic, show_intro):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     state = {'page': 'overview', 'transition': 0}
     clicks = []
 
@@ -425,7 +427,7 @@ def test_unplayed_regular_stage_can_open_teams_with_or_without_intro(apocalyptic
 
 @pytest.mark.parametrize('failed_button', ['下一步', '前往编队'])
 def test_stuck_regular_entry_stops_before_selecting_characters(apocalyptic, failed_button):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     state = {'page': 'overview'}
 
     def click(target, *args, **kwargs):
@@ -453,7 +455,7 @@ def test_stuck_regular_entry_stops_before_selecting_characters(apocalyptic, fail
 
 
 def test_missing_regular_stage_entry_stops_before_configuring_teams(apocalyptic):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     auto.find_element.side_effect = None
     auto.find_element.return_value = False
     auto.click_element.side_effect = lambda target, *args, **kwargs: target == '03'
@@ -464,7 +466,7 @@ def test_missing_regular_stage_entry_stops_before_configuring_teams(apocalyptic)
 
 @pytest.mark.parametrize('has_confirm', [False, True])
 def test_regular_start_confirms_updated_team_before_go_to_challenge(apocalyptic, has_confirm):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     clicks = []
 
     def click(target, *args, **kwargs):
@@ -487,7 +489,7 @@ def test_regular_character_search_scrolls_left_list_and_refreshes_after_scroll(a
     from tests.test_tasks.test_challenge_character_list import Roster
     from tasks.base import list_drag
 
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     base_class = apocalyptic.__class__.__mro__[1]
     clock = SimpleNamespace(sleep=Mock())
     monkeypatch.setitem(base_class.select_characters.__globals__, 'time', clock)
@@ -505,7 +507,7 @@ def test_regular_character_search_scrolls_left_list_and_refreshes_after_scroll(a
 
 
 def test_missing_regular_team_node_does_not_click_or_scroll(apocalyptic):
-    auto = apocalyptic.run.__func__.__globals__['auto']
+    auto = apocalyptic.test_module.auto
     apocalyptic.find_node = Mock(return_value=False)
     assert apocalyptic.select_characters([['CastoriceGossamerFlutter', 0]], 'team1') is False
     auto.click_element.assert_not_called()

@@ -129,32 +129,37 @@ class CharacterList:
         bar = scrollbar(frame)
         return Position(bar.offset if bar else None, x, y)
 
-    def _scan(self, names, step=PAGE_STEP):
+    def _scan(self, names):
         pending = set(names)
         frame = self._top()
         unchanged = 0
         for page in range(MAX_DRAGS + 1):
-            for name in sorted(pending):
-                pos = self._match(name, frame)
-                if pos:
-                    self.positions[name] = pos
-                    pending.remove(name)
-            if not pending:
-                return
+            # 同页补一帧应对短暂遮挡，避免缺人时回顶、反复扫完整个列表。
+            for attempt in range(2):
+                if attempt:
+                    time.sleep(0.12)
+                    frame = self._capture()
+                for name in sorted(pending):
+                    pos = self._match(name, frame)
+                    if pos:
+                        self.positions[name] = pos
+                        pending.remove(name)
+                if not pending:
+                    return
             bar = scrollbar(frame)
             if page == MAX_DRAGS or unchanged >= 2 or (bar and bar.bottom >= frame.height - 3):
                 break
-            previous, frame = frame, self._move(step)
+            previous, frame = frame, self._move(PAGE_STEP)
             unchanged = unchanged + 1 if _still(previous, frame) else 0
-        # 发生惯性跳行或一帧漏识别时，只补扫遗漏的人。
-        if step == PAGE_STEP:
-            self._scan(pending, step=320)
-            return
-        raise SelectionError(f"角色列表未找到：{'、'.join(sorted(pending))}")
+        from module.localization import get_character_names
+        labels = get_character_names()
+        missing = "、".join(str(labels.get(name, name)) for name in sorted(pending))
+        raise SelectionError(f"角色列表未找到：{missing}。已停止选人，请核对当前账号、角色形态和队伍配置后再试。")
 
     def _locate(self, name) -> bool:
         hint = self.positions[name]
         frame = self._capture()
+        previous_distance = None
         for _ in range(MAX_DRAGS):
             pos = self._match(name, frame)
             if pos:
@@ -164,8 +169,10 @@ class CharacterList:
             if not bar or hint.offset is None:
                 break
             distance = hint.offset + hint.y - bar.offset - frame.height // 2
-            if abs(distance) < 60:
+            # 越过目标后仍未识别，放弃旧位置提示，避免往返震荡。
+            if abs(distance) < 60 or (previous_distance is not None and distance * previous_distance < 0):
                 break
+            previous_distance = distance
             previous, frame = frame, self._move(distance)
             if _still(previous, frame):
                 break

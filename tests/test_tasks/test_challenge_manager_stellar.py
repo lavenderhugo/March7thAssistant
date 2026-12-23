@@ -42,3 +42,61 @@ def test_adapted_stellar_modes_follow_config(configured, expected):
         assert constructors[name].call_args.kwargs == {
             'team3': [['DanHeng', -1]], 'stellar_enable': expected,
         }
+
+
+@pytest.mark.parametrize('mode,prefix', [
+    ('memoryofchaos', 'forgottenhall'), ('purefiction', 'purefiction'), ('apocalyptic', 'apocalyptic'),
+])
+def test_smart_team_blocks_only_exact_example_pair(monkeypatch, mode, prefix):
+    from ruamel.yaml import YAML
+    from tasks import challenge
+
+    defaults = YAML(typ='safe').load(Path('assets/config/config.example.yaml'))
+    manager = challenge.ChallengeManager()
+    monkeypatch.setattr(challenge, 'ChallengeManager', lambda: manager)
+    game = manager.game_modes[mode]
+    game.team1 = defaults[prefix + '_team1']
+    game.team2 = defaults[prefix + '_team2']
+    game.run = Mock(return_value=True)
+    monkeypatch.setattr(challenge.edition, 'SMART_TEAM', True)
+    with pytest.raises(ValueError, match='默认示例配队'):
+        challenge.start(mode)
+    game.run.assert_not_called()
+    monkeypatch.setattr(challenge.edition, 'SMART_TEAM', False)
+    assert challenge.start(mode)
+    monkeypatch.setattr(challenge.edition, 'SMART_TEAM', True)
+    game.team1 = [['Firefly', -1], ['Fugue', 1], ['RuanMei', 1], ['Lingsha', 1]]
+    assert challenge.start(mode)
+
+
+@pytest.mark.parametrize('ready', [False, None])
+def test_prepare_failure_distinct_from_full_stars(ready):
+    from tasks import challenge
+
+    game = challenge.ChallengeManager().game_modes['memoryofchaos']
+    game.stellar = Mock()
+    game.prepare = Mock(return_value=ready)
+    assert game.run() is ready
+    game.stellar.run_selected_levels.assert_not_called()
+
+
+@pytest.mark.parametrize('mode', ['memoryofchaos', 'purefiction', 'apocalyptic'])
+@pytest.mark.parametrize('stellar', [False, True])
+@pytest.mark.parametrize('outcome', [False, True, None])
+def test_challenge_result_reaches_task_entry(monkeypatch, mode, stellar, outcome):
+    from tasks import challenge
+
+    manager = challenge.ChallengeManager()
+    game = manager.game_modes[mode]
+    monkeypatch.setattr(challenge, 'ChallengeManager', lambda: manager)
+    monkeypatch.setattr(game, 'prepare', Mock(return_value=True))
+    monkeypatch.setattr(game, 'stellar', Mock(enabled=stellar))
+    game.stellar.run_selected_levels.return_value = outcome
+    monkeypatch.setattr(game, 'start_challenges', Mock(return_value=outcome))
+    monkeypatch.setattr(game, 'collect_rewards', Mock())
+    assert (challenge.start(mode) is False) == (outcome is False)
+    if stellar:
+        game.stellar.run_selected_levels.assert_called_once()
+        game.start_challenges.assert_not_called()
+    else:
+        game.start_challenges.assert_called_once()

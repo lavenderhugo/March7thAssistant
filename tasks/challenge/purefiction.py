@@ -19,19 +19,6 @@ class PureFiction(BaseChallenge):
         self.level_range = level_range
         self.stellar = StellarChallenge(self, 4, team3, stellar_enable)
 
-    def run(self):
-        '''执行挑战'''
-        self.stellar.validate_teams()
-        log.hr(f"准备{self.name}", 0)
-        if self.prepare():
-            if self.stellar.enabled:
-                self.stellar.run_selected_levels()
-            else:
-                self.stellar.ensure_mode(False)
-                self.start_challenges()
-                self.collect_rewards()
-        log.hr("完成", 2)
-
     def prepare(self):
         '''切换场景并判断是否刷新'''
         screen.change_to('guide4')
@@ -45,7 +32,7 @@ class PureFiction(BaseChallenge):
         # 星启模式改在关卡页判断最高关星数（StellarChallenge._open_highest_level）。
         if not self.stellar.enabled and self.check_star_in_ocr_results(auto.ocr_result):
             self.save_timestamp_into_config()
-            return False
+            return None
 
         if not auto.click_element("传送", "text", max_retries=10, need_ocr=False):
             return False

@@ -234,3 +234,45 @@ def test_movement_without_team_badge_stops_instead_of_clicking_again(roster):
     roster.click_element = shift
     assert not character_list.CharacterList(roster).select([['DanHeng', 0], ['March7th', 1]])
     assert roster.attempts == ['shift']
+
+
+def test_missing_pair_scans_down_once_without_rewinding(roster, monkeypatch):
+    roster.offset = 0
+    del roster.row['Himeko'], roster.row['March7th']
+    error = Mock()
+    monkeypatch.setattr(character_list.log, 'error', error)
+    picker = character_list.CharacterList(roster)
+    picker.begin([['Himeko', 1]], [['March7th', 1]])
+    assert not picker.select([['Himeko', 1]])
+    assert roster.drags and all(distance > 0 for distance in roster.drags)
+    assert len(roster.drags) <= character_list.MAX_DRAGS
+    assert not roster.attempts
+    message = error.call_args.args[0]
+    assert '姬子' in message and '三月七' in message and '配置' in message
+
+
+def test_transient_match_miss_rechecks_without_rewind(roster, monkeypatch):
+    roster.offset = 0
+    match = roster.find_element
+    missed = False
+
+    def intermittent(*args, **kwargs):
+        nonlocal missed
+        if not missed:
+            missed = True
+            return None
+        return match(*args, **kwargs)
+
+    monkeypatch.setattr(roster, 'find_element', intermittent)
+    assert character_list.CharacterList(roster).select([['DanHeng', 1]])
+    assert not roster.drags
+
+
+def test_stale_hint_does_not_reverse_drag_after_overshoot(roster, monkeypatch):
+    picker = character_list.CharacterList(roster)
+    picker.positions['Himeko'] = character_list.Position(400, 50, 383)
+    roster.offset = 0
+    move = picker._move
+    monkeypatch.setattr(picker, '_move', lambda distance: move(460 if distance > 0 else -460))
+    assert not picker._locate('Himeko')
+    assert roster.drags == [460]
