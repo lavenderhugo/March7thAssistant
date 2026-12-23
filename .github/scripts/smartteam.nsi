@@ -85,7 +85,7 @@ ready:
     Abort "无法创建安装标记"
   SetOverwrite on
   SetOutPath "$INSTDIR\App"
-  File /r /x userdata-smartteam "payload/*"
+  File /r /x userdata-smartteam "payload\*"
   SetOutPath "$INSTDIR"
   File "/oname=LICENSE.txt" "repo-license"
   WriteUninstaller "$INSTDIR\Uninstall.exe"

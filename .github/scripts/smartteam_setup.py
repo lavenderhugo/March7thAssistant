@@ -43,6 +43,10 @@ def exercise(setup, root, source, legacy=False):
         assert registered() == root
         for name in ("m7a.exe", "March7th Launcher.exe", "assets/config/team_builder_catalog.json"):
             assert digest(source / name) == digest(app / name)
+        if not legacy and not attempt:
+            assert not (app / "userdata-smartteam").exists()
+            assert not (app / "config.yaml").exists()
+            print("Clean installation verified before first launch", flush=True)
         if legacy or attempt:
             assert data.read_bytes() == b"test"
         else:
@@ -69,7 +73,11 @@ def main():
         shutil.copyfile("LICENSE", work / "repo-license")
         root = work / "payload"
         shutil.copytree(source, root, ignore=shutil.ignore_patterns("userdata-smartteam"))
-        assert not (root / "config.yaml").exists() and not (root / "userdata").exists()
+        for path in root.rglob("*"):
+            assert path.name.casefold() not in {"userdata", "userdata-smartteam", ".local_data",
+                                                "characters.json", "characters.auto.json", "accounts.json"}
+            assert path.suffix.lower() != ".log"
+        assert not (root / "config.yaml").exists()
         with (work / "remove.nsh").open("w", encoding="utf-8-sig") as out:
             # Never recursively remove the installation folder or any user-generated files.
             for path in sorted(root.rglob("*"), key=lambda p: (-len(p.parts), str(p))):
