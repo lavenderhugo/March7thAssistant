@@ -1,0 +1,93 @@
+"""Build and exercise the per-user SmartTeam installer on a clean Windows runner."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import winreg
+
+KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\March7thAssistant-SmartTeam"
+
+
+def registered():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as key:
+            return Path(winreg.QueryValueEx(key, "InstallLocation")[0])
+    except FileNotFoundError:
+        return None
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+def exercise(setup, root, source, legacy=False):
+    assert registered() is None and not root.exists()
+    app = root / "App"
+    args = []
+    if legacy:
+        (app / "assets/config").mkdir(parents=True)
+        for name in ("Start-SmartTeam.cmd", "README-Windows.txt", "App/March7th Launcher.exe",
+                     "App/assets/config/team_builder_catalog.json"):
+            (root / name).write_text("old", encoding="utf-8")
+        args.append(f"/D={root}")
+    data = app / "userdata-smartteam/exports/characters.test.json"
+    if legacy:
+        data.parent.mkdir(parents=True)
+        data.write_bytes(b"test")
+    for attempt in range(2):
+        subprocess.run([setup, "/S", *args], check=True, timeout=300)
+        assert registered() == root
+        for name in ("m7a.exe", "March7th Launcher.exe", "assets/config/team_builder_catalog.json"):
+            assert digest(source / name) == digest(app / name)
+        if legacy or attempt:
+            assert data.read_bytes() == b"test"
+        else:
+            data.parent.mkdir(parents=True, exist_ok=True)
+            data.write_bytes(b"test")
+        subprocess.run([app / "m7a.exe", "--version"], cwd=app, check=True, timeout=60)
+        if not attempt:
+            (app / "assets/config/team_builder_catalog.json").write_bytes(b"old")
+        args = []
+    subprocess.run([root / "Uninstall.exe", "/S", f"_?={root}"], check=True, timeout=180)
+    assert not (app / "m7a.exe").exists() and registered() is None
+    assert data.read_bytes() == b"test"
+    print("Install, update, launch and uninstall passed", root, flush=True)
+
+
+def main():
+    assert os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_KIND") == "github-hosted"
+    build = os.environ["GITHUB_SHA"][:8]
+    dist = Path("dist").resolve()
+    source = dist / "March7thAssistant"
+    with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+        work = Path(tmp)
+        shutil.copyfile(Path(__file__).with_name("smartteam.nsi"), work / "setup.nsi")
+        shutil.copyfile("LICENSE", work / "repo-license")
+        root = work / "payload"
+        shutil.copytree(source, root, ignore=shutil.ignore_patterns("userdata-smartteam"))
+        assert not (root / "config.yaml").exists() and not (root / "userdata").exists()
+        with (work / "remove.nsh").open("w", encoding="utf-8-sig") as out:
+            # Never recursively remove the installation folder or any user-generated files.
+            for path in sorted(root.rglob("*"), key=lambda p: (-len(p.parts), str(p))):
+                relative = str(path.relative_to(root)).replace("$", "$$")
+                action = "RMDir" if path.is_dir() else "Delete"
+                print(f'{action} "$INSTDIR\\App\\{relative}"', file=out)
+        subprocess.run([sys.argv[1], "/INPUTCHARSET", "UTF8", "/V3", f"/DBUILD_ID={build}", "setup.nsi"],
+                       cwd=work, check=True, timeout=600)
+        setup = work / f"SmartTeam-{build}-Win64-Setup.exe"
+        other = work / "Mainline"
+        other.mkdir()
+        result = subprocess.run([setup, "/S", f"/D={other}"], timeout=60)
+        assert result.returncode and not list(other.iterdir())
+        exercise(setup, Path(os.environ["LOCALAPPDATA"]) / "March7thAssistant-SmartTeam", source)
+        exercise(setup, work / "中文 目录/SmartTeam_38a4db96", source, legacy=True)
+        print("Verified installer SHA256", digest(setup).hex())
+        shutil.move(setup, dist / setup.name)
+
+
+if __name__ == "__main__":
+    main()

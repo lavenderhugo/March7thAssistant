@@ -194,3 +194,25 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           overwrite: true
+
+      - name: Build and verify SmartTeam installer on Windows
+        shell: pwsh
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          uv run --no-sync python -X utf8 .github/scripts/smartteam_setup.py $compiler
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload verified Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: smartteam-windows-setup
+          path: ./dist/SmartTeam-*-Win64-Setup.exe
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
