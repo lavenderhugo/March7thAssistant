@@ -24,12 +24,16 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def exercise(setup, root, source):
+def exercise(setup, root, source, *, custom=False):
     assert registered() is None and not root.exists()
     app = root / "App"
     data = app / "userdata-smartteam/exports/characters.test.json"
     for attempt in range(2):
-        subprocess.run([setup, "/S"], check=True, timeout=300)
+        # NSIS requires /D= as the final unquoted argument, including when it contains spaces.
+        command = f'"{setup}" /S'
+        if custom and not attempt:
+            command += f" /D={root.parent}"
+        subprocess.run(command, check=True, timeout=300)
         assert registered() == root, (registered(), root)
         subprocess.run(["pwsh", "-NoProfile", "-Command", """
             $shell = New-Object -ComObject WScript.Shell
@@ -54,7 +58,8 @@ def exercise(setup, root, source):
         subprocess.run([app / "m7a.exe", "--version"], cwd=app, check=True, timeout=60)
         if not attempt:
             (app / "assets/config/team_builder_catalog.json").write_bytes(b"old")
-    subprocess.run([root / "Uninstall.exe", "/S", f"_?={root}"], check=True, timeout=180)
+    uninstaller = root / "Uninstall.exe"
+    subprocess.run(f'"{uninstaller}" /S _?={root}', check=True, timeout=180)
     assert not (app / "m7a.exe").exists() and registered() is None
     assert data.read_bytes() == b"test"
     print("Install, update, launch and uninstall passed", root, flush=True)
@@ -85,11 +90,15 @@ def main():
         subprocess.run([sys.argv[1], "/INPUTCHARSET", "UTF8", "/V3", f"/DBUILD_ID={build}", "setup.nsi"],
                        cwd=work, check=True, timeout=600)
         setup = work / f"SmartTeam-{build}-Win64-Setup.exe"
-        other = work / "Mainline"
-        other.mkdir()
+        other = work / "Mainline" / "March7thAssistant-SmartTeam"
+        other.mkdir(parents=True)
+        sentinel = other / "existing.txt"
+        sentinel.write_bytes(b"keep")
         result = subprocess.run([setup, "/S", f"/D={other}"], timeout=60)
-        assert result.returncode and not list(other.iterdir())
+        assert result.returncode and list(other.iterdir()) == [sentinel] and sentinel.read_bytes() == b"keep"
         exercise(setup, Path(os.environ["LOCALAPPDATA"]) / "March7thAssistant-SmartTeam", source)
+        assert work.drive.lower() != os.environ["SystemDrive"].lower(), work
+        exercise(setup, work / "中文 目录/March7thAssistant-SmartTeam", source, custom=True)
         print("Verified installer SHA256", digest(setup).hex())
         shutil.move(setup, dist / setup.name)
 
