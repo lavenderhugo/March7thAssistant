@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 from collections import Counter
 from datetime import datetime
 
@@ -68,7 +69,7 @@ def _public_piece(piece):
 
 def _character_key(summary):
     # 开拓者的昵称可能时有时无，重试和翻页始终使用同一个身份。
-    return (None if summary["is_trailblazer"] else summary["name"], summary["path"])
+    return (None if summary.get("is_trailblazer") else summary["name"], summary.get("path", ""))
 
 
 class CharacterExport:
@@ -76,6 +77,9 @@ class CharacterExport:
         self.reader = reader or CharacterReader()
         self.output = output
         self.partial = partial
+        self.walk_complete = False
+        self.record_timing = False
+        self.targets = None
         self.characters = []
         self.seen = set()
         self.attempts = Counter()
@@ -84,8 +88,10 @@ class CharacterExport:
 
     def run(self):
         try:
-            complete = self._walk_with_restarts()
+            complete = self.walk_complete = self._walk_with_restarts()
             if not self.characters:
+                if self.targets is not None:
+                    raise RuntimeError("没有读到补扫目标，原数据已保留，请核对当前命途或重新扫描。")
                 raise RuntimeError("没有读取到角色，当前仅支持简体中文客户端")
             complete = complete and not self.failed
             self._save(self.output, complete)
@@ -122,6 +128,8 @@ class CharacterExport:
         slots = self.reader.avatar_slots()
         for _ in range(MAX_PAGES):
             self._read_page(slots)
+            if self.targets is not None and self.targets <= self.seen:
+                return
             if not self._next_page():
                 return
             slots = self.reader.avatar_slots()[1:]
@@ -130,10 +138,15 @@ class CharacterExport:
     def _read_page(self, slots):
         checking = True
         for x in slots:
+            if self.targets is not None and self.targets <= self.seen:
+                return
             self.reader.select_avatar(x, required=not checking)
             # 翻页后开头的头像已经读过，要逐个确认；遇到新角色后就不等 OCR，直接开始读
-            if checking:
+            if checking or self.targets is not None:
                 summary = self._current_summary()
+                if self.targets is not None and _character_key(summary) not in self.targets:
+                    self.seen.add(_character_key(summary))
+                    continue
                 if self._known(summary) or self._give_up(summary):
                     continue
                 checking = False
@@ -170,7 +183,10 @@ class CharacterExport:
         name = summary["name"] or TRAILBLAZER_NAME
         log.error(f"{name}（{summary['path']}）读取失败，已跳过")
         self.seen.add(key)
-        self.failed.append({"name": name, "path": summary["path"]})
+        failed = {"name": name, "path": summary["path"]}
+        if summary["is_trailblazer"]:
+            failed["is_trailblazer"] = True
+        self.failed.append(failed)
         return True
 
     def _current_summary(self):
@@ -226,6 +242,7 @@ class CharacterExport:
 
     def read_character(self):
         """读取当前选中的角色。"""
+        started = time.monotonic()
         reader = self.reader
         steps = {
             "detail": reader.begin_detail,
@@ -241,6 +258,8 @@ class CharacterExport:
         detail = pending["detail"]
         element, stats = detail["element"], detail["stats"]
         summary = self._load_summary(detail["summary"])
+        if self.targets is not None and _character_key(summary) not in self.targets:
+            raise PageError("补扫时角色身份发生变化")
         if self._known(summary):
             return
         skills = reader.begin_traces(summary["path"], pending["traces"])
@@ -262,13 +281,13 @@ class CharacterExport:
         stats, problems = _finish(stats, lambda pending: reader.finish_stats(pending, totals),
                                   lambda _: self._reread_stats(totals))
         warnings += problems
-        skills, problems = _finish(skills, reader.finish_traces, lambda _: reader.read_skills_by_panel())
+        skills, problems = _finish(skills, reader.finish_traces, lambda _: self._retry_traces(summary["path"]))
         warnings += problems
         light_cone, problems = _finish(light_cone, reader.finish_light_cone,
                                        lambda _: reader.finish_light_cone(reader.begin_light_cone()))
         warnings += problems
         relics, problems = _finish(relics, reader.finish_relics,
-                                   lambda first: reader.finish_relics(reader.begin_relics(), first["by_slot"]))
+                                   lambda first: reader.retry_relics(relics, first))
         warnings += problems
 
         character = {
@@ -286,6 +305,8 @@ class CharacterExport:
             "relics": {"sets": relics["sets"], "pieces": [_public_piece(piece) for piece in relics["pieces"]]},
             "warnings": warnings,
         }
+        if self.record_timing:
+            character["scan_ms"] = round((time.monotonic() - started) * 1000)
         self.seen.add(_character_key(summary))
         self.characters.append(character)
         self._save(self.partial, False)
@@ -293,6 +314,18 @@ class CharacterExport:
                  f"{summary['level']} 级 {eidolon} 魂")
         for warning in warnings:
             log.warning(f"{name}：{warning}")
+
+    def _retry_traces(self, path):
+        # OCR 可能将 2/7 读成 277，不推测等级，换帧后再走技能面板兜底。
+        reader = self.reader
+        frame = reader.open_traces()
+        try:
+            skills, problems = reader.finish_traces(reader.begin_traces(path, frame))
+            if skills and not problems:
+                return skills, []
+        except parser.ParseError as error:
+            log.debug(f"行迹复读失败：{error}")
+        return reader.read_skills_by_panel()
 
     def _reread_totals(self, totals):
         """重新识别详情页的总值。只需要一次 OCR，比重读属性详情快得多。"""
@@ -321,6 +354,7 @@ class CharacterExport:
             **_account_metadata(),
             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "complete": complete,
+            "walk_complete": self.walk_complete,
             "characters": self.characters,
             "failed": self.failed,
         }
@@ -335,3 +369,72 @@ def run():
     if not CharacterExport().run():
         raise RuntimeError("角色面板导出未完成，请检查 characters.json 中的 complete、failed 和运行日志")
     return True
+
+
+def smart_scan(token):
+    """独立版从 GUI 启动的扫描。用临时目录隔离中断、账号变化和补扫中间文件。"""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from module.accounts import runtime
+    from module.config import cfg
+    from module.team_builder import load_catalog
+    from module.team_builder.catalog import read_json
+    from module.team_builder.rosters import RosterStore, scan_token, verified_login
+
+    store = RosterStore(verified_login(cfg), runtime.server_for_path(cfg.game_path))
+    revision = store.revision()
+    repair = token.startswith("repair-")
+    if token != scan_token(store, revision, repair):
+        raise RuntimeError("账号、区服或角色文件已变化，请刷新后重新扫描。")
+    targets = None
+    if repair:
+        old, report = store.select(load_catalog())
+        if not old or report.error or report.invalid_count:
+            raise RuntimeError("无法核对原角色数据，请重新扫描。")
+        issues = [row for row in old["characters"] if row.get("warnings")] + report.failed
+        if any(not isinstance(row, dict) or not row.get("name") or not row.get("path") for row in issues):
+            raise RuntimeError("异常角色缺少身份信息，请重新扫描。")
+        targets = {_character_key(row) for row in issues}
+        if not targets:
+            raise RuntimeError("没有需要补扫的角色。")
+
+    store.target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=store.target.parent) as directory:
+        output = Path(directory) / "characters.json"
+        job = CharacterExport(output=str(output), partial=str(output.with_suffix(".partial.json")))
+        job.record_timing = True
+        job.targets = targets
+        success = job.run()
+        if not job.walk_complete:
+            raise RuntimeError("扫描中断，旧角色数据已保留。")
+        data = read_json(output)
+        if (not store.matches(data.get("account_claim")) or verified_login(cfg) != store.uid
+                or runtime.server_for_path(cfg.game_path) != store.server):
+            raise RuntimeError("扫描期间账号或区服变化，旧角色数据已保留。")
+        if repair:
+            data = _merge_repair(old, data, targets)
+            success = data["complete"]
+        store.publish(data, revision)
+    if not success:
+        raise RuntimeError("仍有读取失败的角色，请刷新文件后补扫。")
+    log.info(f"智能配队角色已更新，共 {len(data['characters'])} 人，"
+             f"仍有 {sum(bool(row.get('warnings')) for row in data['characters'])} 人有警告。")
+    return True
+
+
+def _merge_repair(old, fresh, targets):
+    # 只用无警告的完整新行替代原行，避免不同时间的装备、属性混在一起。
+    recovered = {_character_key(row): row for row in fresh["characters"]
+                 if not row.get("warnings") and _character_key(row) in targets}
+    if not recovered:
+        raise RuntimeError("没有完整读回异常角色，原数据已保留。")
+    rows = [recovered.get(_character_key(row), row) for row in old["characters"]]
+    failed = []
+    for row in old["failed"]:
+        key = _character_key(row)
+        if key in recovered:
+            rows.append(recovered[key])
+        else:
+            failed.append(row)
+    complete = not failed and (old["complete"] or old.get("walk_complete") is True)
+    return dict(old, characters=rows, failed=failed, complete=complete, repaired_at=fresh["exported_at"])

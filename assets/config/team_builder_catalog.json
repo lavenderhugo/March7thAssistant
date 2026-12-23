@@ -1639,9 +1639,7 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Robin",
-    "aliases": [
-      "RobinSummeretto"
-    ]
+    "aliases": []
   },
   "DrRatio": {
     "roles": [
@@ -2311,5 +2309,50 @@
     "aliases": [
       "AeonAhaStarLotto"
     ]
+  },
+  "RobinSummeretto": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [
+      "ACTION_ADVANCE"
+    ],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "知更鸟·晴歌",
+    "name_en": "Robin • Summeretto",
+    "path": "Remembrance",
+    "element": "Wind",
+    "rarity": 5,
+    "exclusivity_group": "RobinSummeretto",
+    "aliases": []
+  },
+  "AstraYao": {
+    "roles": [
+      "BUFFER"
+    ],
+    "tags": [],
+    "sp_delta": 0.3,
+    "mode_scores": {
+      "MOC": 70,
+      "PF": 70,
+      "AS": 70
+    },
+    "synergy_partners": [],
+    "default_technique_count": 0,
+    "name_zh": "耀嘉音",
+    "name_en": "Astra Yao",
+    "path": "Harmony",
+    "element": "Quantum",
+    "rarity": 5,
+    "exclusivity_group": "AstraYao",
+    "aliases": [],
+    "manual_facts": true
   }
 }

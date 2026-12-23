@@ -160,7 +160,7 @@ def test_tc11_adapter(tmp_path, catalog, challenge, caplog):
 def test_tc12_catalog(catalog):
     names = read_json(NAMES)
     records = read_json(CATALOG)
-    assert len(catalog.specs) == 97 and len(SKINS) == 10
+    assert len(catalog.specs) == 99 and len(SKINS) == 9
     assert set(records) | SKINS.keys() == names.keys() == {p.stem for p in PORTRAITS.glob("*.png")}
     assert all(catalog.resolve(k).id == SKINS.get(k, k) for k in names)
     assert sum(bool(s.synergy_partners) for s in catalog.specs.values()) >= 40
@@ -727,3 +727,12 @@ def test_only_retry_once_for_nonempty_incompatible_candidates(catalog, roster, m
     limits.clear()
     assert not engine.solve_nodes(pool[2:], nodes)
     assert engine.diagnostic and limits == [60]
+
+
+def test_distinct_remembrance_robin_and_astra(catalog):
+    from module.team_builder.adapter import parse_roster
+    rows = [dict(name=name, path=path, level=80) for name, path in
+            [("知更鸟", "同谐"), ("知更鸟·晴歌", "记忆"), ("耀嘉音", "同谐")]]
+    report = parse_roster(dict(schema_version=1, characters=rows, complete=True), catalog)
+    assert [e.id for e in report.entries] == ["Robin", "RobinSummeretto", "AstraYao"]
+    assert len({e.spec.exclusivity_group for e in report.entries}) == 3

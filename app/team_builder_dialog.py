@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtWidgets import QFileDialog, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import (BodyLabel, CaptionLabel, CardWidget, CheckBox, ComboBox, MessageBox,
                             PrimaryPushButton, PushButton, StrongBodyLabel, TransparentPushButton)
 
@@ -13,23 +13,18 @@ from app.run.log_view import LogView
 from module.localization import tr
 from module.search.setting_text import technique_labels
 from module.team_builder import (DisjointTeamSolver, Element, EncounterConfig, Mode, MultiNodeRecommendation,
-                                 RosterEntry, RosterReport, challenge_config, load_catalog, load_roster_report)
+                                 RosterEntry, RosterReport, challenge_config, load_catalog)
 from module.team_builder.adapter import PREFIX
+from module.team_builder.rosters import RosterStore, export_file, scan_token
+from module.team_builder.catalog import INPUT_ERRORS
 from utils import paths
 
 
-def roster_revision():
-    stamps = []
-    for partial in (False, True):
-        path = Path(paths.characters_path(partial=partial))
-        try:
-            stat = path.stat()
-            stamps.append((path, stat.st_ino, stat.st_size, stat.st_mtime_ns))
-        except FileNotFoundError:
-            stamps.append(None)
-        except OSError:
-            return None
-    return tuple(stamps)
+def roster_revision(store=None):
+    try:
+        return (store or RosterStore()).revision()
+    except OSError:
+        return None
 
 
 @dataclass
@@ -43,13 +38,13 @@ class Preview:
     unknown_confirmed: bool = False
 
 
-def _compute(mode, weaknesses, gender, demo):
-    revision = roster_revision()
+def _compute(mode, weaknesses, gender, demo, store=None):
+    store = store or RosterStore()
+    revision = roster_revision(store)
     catalog = load_catalog(require_portraits=False)
     if not catalog:
         return Preview(RosterReport(error=tr("角色资料加载失败，请检查安装文件。")), revision)
-    report = load_roster_report(paths.characters_path(), catalog, gender=gender,
-                                partial_path=paths.characters_path(partial=True))
+    _, report = store.select(catalog, gender)
     preview = Preview(report, revision, demo)
     if not weaknesses or (not demo and report.error):
         return preview
@@ -71,10 +66,10 @@ class _Signals(QObject):
 
 
 class _Work(QRunnable):
-    def __init__(self, request_id, mode, weaknesses, gender, demo):
+    def __init__(self, request_id, mode, weaknesses, gender, demo, store):
         super().__init__()
         self.request_id = request_id
-        self.args = mode, weaknesses, gender, demo
+        self.args = mode, weaknesses, gender, demo, store
         self.signals = _Signals()
 
     def run(self):
@@ -124,6 +119,19 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         header.addWidget(self.exportButton)
         header.addWidget(self.refreshButton)
         layout.addLayout(header)
+        files = QHBoxLayout()
+        self.importButton = PushButton(tr("导入角色"), body)
+        self.saveButton = PushButton(tr("导出角色"), body)
+        self.repairButton = PushButton(tr("补扫异常角色"), body)
+        self.diagnosticButton = PushButton(tr("导出诊断包"), body)
+        for button in (self.importButton, self.saveButton, self.repairButton, self.diagnosticButton):
+            files.addWidget(button)
+        layout.addLayout(files)
+        self.importButton.clicked.connect(lambda: self._file_action("import"))
+        self.saveButton.clicked.connect(lambda: self._file_action("export"))
+        self.diagnosticButton.clicked.connect(lambda: self._file_action("diagnostic"))
+        self.repairButton.clicked.connect(lambda: self.export(repair=True))
+        layout.addWidget(_label(tr("同账号同区服自动复用。角色或装备变化后请重新扫描。诊断包仅含脱敏扫描摘要和识别日志。"), body, CaptionLabel))
         self.partial = _label(tr("上次导出中断，当前仍展示旧导出，建议重新导出"), body)
         self.partial.hide()
         layout.addWidget(self.partial)
@@ -183,7 +191,13 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self.stopButton.clicked.connect(self._stop_scan)
         self.textLayout.addWidget(self.stopButton)
         self.notice = _label("", self.widget)
-        self.textLayout.addWidget(self.notice)
+        status = QHBoxLayout()
+        status.addWidget(self.notice, 1)
+        self.openFolderButton = TransparentPushButton(tr("打开所在文件夹"), self.widget)
+        self.openFolderButton.hide()
+        self.openFolderButton.clicked.connect(self._open_folder)
+        status.addWidget(self.openFolderButton)
+        self.textLayout.addLayout(status)
         self.textLayout.addWidget(_label(tr("评分基于等级、行迹、星魂、协同与弱点，未模拟遗器词条与具体光锥效果；开拓者与三月七仅包含导出时游戏内当前命途。"), self.widget, CaptionLabel))
         self.widget.setFixedWidth(self._scroll.minimumWidth() + 48)
         self.widget.setFixedHeight(min(height - 12, self._scroll.minimumHeight() + 270))
@@ -213,7 +227,13 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self.request_id += 1
         super().done(code)
 
+    def _open_folder(self):
+        if not self._switched and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._saved.parent))):
+            self.notice.setText(tr("无法打开文件夹，悬停可查看完整路径。"))
+
     def _invalidate(self, message):
+        self.openFolderButton.hide()
+        self.notice.setToolTip("")
         self.request_id += 1
         self.preview = None
         self.yesButton.setEnabled(False)
@@ -272,10 +292,11 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             self._request(False, False)
             return
         # taskFinished 只携带退出码。不能把别的任务、旧文件或仅更新的 partial 当作成功。
-        after = roster_revision()
+        after = roster_revision(self.editor.roster_store())
+        updated = after and (after.target if self._scan_target else after.manual)
         success = (self._scan_started and not self._stopping and code == 0
                    and self.controller.current_task == "character_export"
-                   and after and after[0] and after[0] != self._before_scan)
+                   and updated and after.scope == self._scan_target and updated != self._before_scan)
         self._set_scanning(False)
         if success:
             self.refresh()
@@ -308,7 +329,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self._invalidate(tr("正在计算推荐…") if solve else tr("正在读取角色…"))
         rows = self.weaknesses[:self.nodes.currentData()] if solve else []
         weaknesses = tuple(frozenset(key for key, box in row.items() if box.isChecked()) for row in rows)
-        work = _Work(self.request_id, self.mode, weaknesses, self.gender.currentData(), demo)
+        work = _Work(self.request_id, self.mode, weaknesses, self.gender.currentData(), demo, self.editor.roster_store())
         work.signals.ready.connect(self._ready, Qt.QueuedConnection)
         QThreadPool.globalInstance().start(work)
 
@@ -316,15 +337,22 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
     def _ready(self, request_id, preview):
         if self.closed or request_id != self.request_id:
             return
+        if preview.revision and preview.revision.scope != self.editor.roster_store().target:
+            self._binding_changed()
+            return
         self.preview = preview
         report = preview.report
+        account = report.account_uid_masked or (tr("账号已核对") if preview.revision and preview.revision.scope
+                                                and report.account_claim else tr("账号未知"))
         self.summary.setText(tr(report.error) if report.error else tr(
             "{time} · {account}\n有效 {count} 人 · 警告 {warnings} · 失败 {failed} · 跳过 {skipped}"
-        ).format(time=report.exported_at or tr("导出时间未知"), account=report.account_uid_masked or tr("账号未知"),
+        ).format(time=report.exported_at or tr("导出时间未知"), account=account,
                  count=len(report.entries), warnings=report.warning_count, failed=len(report.failed),
                  skipped=report.skipped_count))
+        if report.unsupported_count:
+            self.summary.setText(self.summary.text() + tr("\n其中 {n} 名角色暂未收录，保留原始数据，不参与推荐。").format(n=report.unsupported_count))
         self.partial.setVisible(report.has_newer_partial)
-        missing = preview.revision is not None and preview.revision[0] is None
+        missing = preview.revision is not None and not report.entries and bool(report.error)
         self.exportButton.setText(tr("扫描游戏获取角色") if missing else tr("重新扫描游戏"))
         owner = self.editor.ownership(report) if not preview.demo else "unknown"
         reason = self._blocked(owner)
@@ -381,7 +409,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             return preview.message or tr(preview.report.error)
         if not preview.config:
             return tr("请先生成推荐。") if preview.report.entries else tr("没有有效角色，请重新导出。")
-        if preview.revision is None or roster_revision() != preview.revision:
+        if preview.revision is None or roster_revision(self.editor.roster_store()) != preview.revision:
             return tr("角色文件已变化或无法核对，请刷新后重新生成。")
         return ""
 
@@ -395,29 +423,106 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         finally:
             dialog.deleteLater()
 
-    def export(self):
+    def _file_action(self, action):
         if self.closed or self._scanning or self._switched:
             return
         if reason := self.editor.write_problem():
             self.notice.setText(reason)
             return
-        if not self._confirm(tr("导出角色"), tr("扫描会自动操作游戏窗口，需要一些时间。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"), tr("开始导出")):
+        self.openFolderButton.hide()
+        self.notice.setToolTip("")
+        try:
+            store = self.editor.roster_store()
+            if self.preview and self.preview.revision and self.preview.revision.scope != store.target:
+                self._binding_changed()
+                return
+            if not store.target:
+                raise ValueError("请先确认本地游戏账号和区服。")
+            revision = store.revision()
+            if action != "import" and self.preview and self.preview.revision != revision:
+                raise ValueError("角色数据已变化，请刷新后重试。")
+            if action == "import":
+                name, _ = QFileDialog.getOpenFileName(self, tr("导入角色"), "", "JSON (*.json)")
+                if not name:
+                    return
+                data = store.check_import(Path(name))
+                if not self._confirm(tr("导入角色"), tr("将使用所选文件更新当前账号的角色库，智能配队和自动挑战都会使用它。"), tr("导入")):
+                    return
+            else:
+                data, report = store.select(load_catalog())
+                if not data or report.error:
+                    raise ValueError("未找到可核对的本账号扫描数据。")
+                if action == "export" and (not report.complete or report.failed or report.invalid_count):
+                    raise ValueError("请先补扫或重新扫描，未完成的数据可导出诊断包。")
+                if action == "diagnostic":
+                    from utils.data_files import stamp
+                    folder = Path(paths.data_dir()) / "diagnostics"
+                    folder.mkdir(parents=True, exist_ok=True)
+                    name = str(folder / f"SmartTeam-{stamp()}.zip")
+                else:
+                    name, _ = QFileDialog.getSaveFileName(self, tr("导出角色"), "characters.json", "JSON (*.json)")
+                    if not name:
+                        return
+            if (self.closed or self._switched or self._scanning or self.editor.write_problem()
+                    or self.editor.roster_store().target != store.target or store.revision() != revision):
+                raise ValueError("账号、任务或角色数据已变化，请刷新重试。")
+            if action == "import":
+                store.publish(data, revision)
+                self.refresh()
+            else:
+                export_file(Path(name), data, diagnostic=action == "diagnostic")
+                self._saved = Path(name)
+                self.notice.setToolTip(name)
+                self.notice.setText(tr("已保存 {file}").format(file=self.notice.fontMetrics().elidedText(
+                    self._saved.name, Qt.ElideMiddle, 300)))
+                self.openFolderButton.show()
+        except FileExistsError:
+            self.notice.setText(tr("文件已存在，请换一个文件名。"))
+        except INPUT_ERRORS as exc:
+            self.notice.setText(str(exc) if isinstance(exc, ValueError) else tr("文件操作失败，请检查文件格式与目录权限。"))
+
+    def export(self, *, repair=False):
+        if self.closed or self._scanning or self._switched:
+            return
+        if reason := self.editor.write_problem():
+            self.notice.setText(reason)
+            return
+        store = self.editor.roster_store()
+        revision = roster_revision(store)
+        if revision is None:
+            self.notice.setText(tr("无法核对角色文件，请刷新重试。"))
+            return
+        if store.server and not store.target:
+            self.notice.setText(tr("无法确认当前账号，请先登录游戏再扫描。"))
+            return
+        if repair and (not store.target or not self.preview or self.preview.demo
+                       or self.preview.revision != revision or not store.matches(self.preview.report.account_claim)
+                       or not (self.preview.report.warning_count or self.preview.report.failed)):
+            self.notice.setText(tr("请刷新文件并确认本账号有警告或失败的角色。"))
+            return
+        title = tr("补扫异常角色") if repair else tr("重新扫描游戏")
+        if not self._confirm(title, tr("扫描会自动操作游戏窗口。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"), tr("开始扫描")):
             return
         if self.closed or self._switched or self._scanning:
             return
         if reason := self.editor.write_problem():
             self.notice.setText(reason)
             return
-        revision = roster_revision()
-        if revision is None:
+        current = self.editor.roster_store()
+        if current.target != store.target or roster_revision(current) != revision:
             self._invalidate(tr("角色文件已变化或无法核对，请刷新后重新生成。"))
             return
-        self._before_scan = revision[0]
+        self._scan_target = store.target
+        self._before_scan = revision.target if store.target else revision.manual
         self._invalidate(tr("正在扫描游戏，完成后将自动生成推荐。"))
         self._set_scanning(True)
         try:
             from tasks.base.tasks import start_task
-            start_task("character_export")
+            if store.target:
+                start_task({"program": "self", "args": "character_export",
+                            "smart_scan": scan_token(store, revision, repair)})
+            else:
+                start_task("character_export")
         except Exception:
             self._launch_notice(None, tr("未能启动导出，请检查任务状态后重试。"))
             return

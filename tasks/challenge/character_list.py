@@ -82,6 +82,9 @@ class CharacterList:
 
     def begin(self, *teams):
         """清空编队后登记本关需要的所有人。同一任务跨关仅保留位置提示。"""
+        if self.auto_trailblazer:
+            self.portraits.clear()
+            self.positions.clear()
         self.remaining = {name for team in teams for name, _ in team}
         self.positions = {name: pos for name, pos in self.positions.items() if name in self.remaining}
 
@@ -133,6 +136,16 @@ class CharacterList:
 
     def _scan(self, names):
         pending = set(names)
+        if self.auto_trailblazer:
+            from module.team_builder.catalog import SKINS
+            alternatives = {}
+            for name in pending:
+                self.portraits.pop(name, None)
+                base = SKINS.get(name, name)
+                variants = [base, *(k for k, v in SKINS.items() if v == base)]
+                if name.startswith(("Stelle", "Caelum")):
+                    variants.append(("Caelum" if name.startswith("Stelle") else "Stelle") + name[6:])
+                alternatives[name] = [key for key in variants if key != name]
         frame = self._top()
         unchanged = 0
         for page in range(MAX_DRAGS + 1):
@@ -143,12 +156,12 @@ class CharacterList:
                     frame = self._capture()
                 for name in sorted(pending):
                     pos = self._match(name, frame)
-                    # 自定义昵称无法区分星与穹。只在自动队伍中尝试同命途的另一头像。
-                    if not pos and self.auto_trailblazer and name.startswith(("Stelle", "Caelum")):
-                        other = ("Caelum" if name.startswith("Stelle") else "Stelle") + name[6:]
-                        pos = self._match(other, frame)
-                        if pos:
-                            self.portraits[name] = other
+                    if not pos and self.auto_trailblazer:
+                        for other in alternatives[name]:
+                            pos = self._match(other, frame)
+                            if pos:
+                                self.portraits[name] = other
+                                break
                     if pos:
                         self.positions[name] = pos
                         pending.remove(name)
@@ -158,6 +171,13 @@ class CharacterList:
             if page == MAX_DRAGS or unchanged >= 2 or (bar and bar.bottom >= frame.height - 3):
                 break
             previous, frame = frame, self._move(PAGE_STEP)
+            current = scrollbar(frame)
+            if bar and current and current.offset - bar.offset > frame.height - 140:
+                # 惯性跳过整行时只回补一次。无法确认覆盖就停止，避免上下反复滚动。
+                frame = self._move(PAGE_STEP - (current.offset - bar.offset))
+                corrected = scrollbar(frame)
+                if not corrected or not 0 < corrected.offset - bar.offset <= frame.height - 140:
+                    raise SelectionError("角色列表滚动过快，无法确认中间行，已停止选人")
             unchanged = unchanged + 1 if _still(previous, frame) else 0
         from module.localization import get_character_names
         labels = get_character_names()

@@ -287,3 +287,33 @@ def test_auto_trailblazer_matches_other_portrait_on_same_path(roster):
     picker.auto_trailblazer = True
     assert picker.select([['StelleRemembrance', -1]])
     assert roster.selected == ['CaelumRemembrance']
+
+
+def test_two_costumes_across_pages_and_recheck(roster):
+    roster.row = {"FireflySpringMissive": 0, "RuanMeiPlumblossomLetter": 12}
+    for key in (*roster.row, "Firefly", "RuanMei"):
+        roster.templates[key] = np.array(Image.open(f"assets/images/share/character/{key}.png").convert("RGB"))
+    picker = character_list.CharacterList(roster)
+    picker.auto_trailblazer = True
+    team = [["Firefly", -1], ["RuanMei", 0]]
+    picker.begin(team)
+    assert picker.select(team)
+    assert roster.selected == list(roster.row)
+
+
+def test_inertia_skips_row_corrected_once(roster):
+    roster.row["March7th"] = 5
+    roster.offset = 0
+    original = roster.drag_mouse
+
+    def jump(*args, **kwargs):
+        ok = original(*args, **kwargs)
+        if len(roster.drags) == 1:
+            roster.offset += 350
+        return ok
+
+    roster.drag_mouse = jump
+    picker = character_list.CharacterList(roster)
+    assert picker.select([["March7th", -1]])
+    assert roster.drags[0] > 0 and roster.drags[1] < 0
+    assert roster.selected == ["March7th"]

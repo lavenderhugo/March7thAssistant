@@ -736,3 +736,15 @@ def test_log_toolbar_fits_minimum_window_without_wrapping(schedule_runtime, sche
     schedule_runtime.set_overlay(not overlay_enabled)
     page.currentPage.refresh()
     assert card.overlaySwitch.isChecked() != overlay_enabled
+
+
+def test_smart_scan_goes_to_character_export_worker(schedule_runtime, monkeypatch):
+    controller = schedule_runtime
+    process = Mock()
+    monkeypatch.setattr(run_controller, "QProcess", Mock(return_value=process))
+    monkeypatch.setattr(controller, "_setRunningStatus", Mock())
+    monkeypatch.setattr(controller, "_linkScheduledRun", Mock())
+    monkeypatch.setattr(controller, "_launch_problem", Mock(return_value=""))
+    RunController.startTask(controller, {"program": "self", "args": "character_export", "smart_scan": "repair-example"})
+    assert controller.current_task == "character_export"
+    assert process.start.call_args.args[1][-3:] == ["character_export", "--smart-scan", "repair-example"]

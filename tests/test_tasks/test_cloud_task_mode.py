@@ -3591,3 +3591,11 @@ def test_non_takeover_startup_recovers_unrecognized_screens_with_esc(runner, mon
     screen.recover_current_screen.assert_called_once_with()
     startup_auto.press_key.assert_called_once_with("esc")
 
+
+
+def test_smart_scan_only_overrides_explicit_character_export(runner):
+    runner.character_export.smart_scan.return_value = True
+    assert runner.main(action="character_export", smart_scan="repair-example")
+    runner.character_export.smart_scan.assert_called_once_with("repair-example")
+    runner.character_export.run.assert_not_called()
+    runner.game.stop.assert_not_called()

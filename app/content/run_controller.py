@@ -925,7 +925,9 @@ class RunController(QObject):
                 program, args = self._resolveWorkflowLaunch(task)
             timeout = int(task.get('timeout', 0) or 0)
             if program.lower() == 'self':
-                if task.get('page_task') and args == 'routine':
+                if args == 'character_export' and task.get('smart_scan'):
+                    self._startTask(args, timeout, smart_scan=task['smart_scan'])
+                elif task.get('page_task') and args == 'routine':
                     self._startTask(args, timeout, page_task=task['page_task'], retry_step=task.get('retry_step'))
                 elif task.get('retry_step') and args == 'routine':
                     self._startTask(args, timeout, retry_step=task['retry_step'])
@@ -1097,7 +1099,7 @@ class RunController(QObject):
         self.taskFinished.emit(effective_exit_code)
         self._finishTaskSequence(sequence)
 
-    def _startTask(self, task, timeout=0, *, retry_step=None, page_task=None):
+    def _startTask(self, task, timeout=0, *, retry_step=None, page_task=None, smart_scan=None):
         self.current_task = task
         from module.overview.run_data import preview_steps, task_name
         self._preview = (retry_step or page_task,) if retry_step or page_task else preview_steps(task, cfg)
@@ -1188,6 +1190,8 @@ class RunController(QObject):
                 pass
             arguments = [main_script, command]
 
+        if smart_scan:
+            arguments.extend(["--smart-scan", smart_scan])
         if page_task:
             arguments.extend(['--page-task', page_task])
         if retry_step:

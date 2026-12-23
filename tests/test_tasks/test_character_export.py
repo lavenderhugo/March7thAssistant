@@ -1704,3 +1704,129 @@ def test_incomplete_export_reports_task_failure(monkeypatch):
     monkeypatch.setattr(character_export, "CharacterExport", lambda: SimpleNamespace(run=lambda: False))
     with pytest.raises(RuntimeError, match="未完成"):
         character_export.run()
+
+
+@pytest.mark.parametrize("last_value", ["3.8%", None])
+def test_relic_retry_recovers_missing_number_without_losing_other_slots(monkeypatch, last_value):
+    reader = relic_reader()
+    slots = list(reader_module.RELIC_SLOTS)[:4]
+    missing = [line for line in relic_lines("脚部") if line.text != "3.8%"]
+    pending = [(slot, Done(relic_lines(slot)), {}) for slot in slots[:3]] + [("脚部", Done(missing), {})]
+    first, errors = reader.finish_relics(pending)
+    assert any("数值未识别" in e for e in errors)
+    assert any("实际读到 3 件" in e for e in errors)
+    captures = []
+    positions = {reader_module.RELIC_SLOTS[s] for s in slots}
+    monkeypatch.setattr(reader, "open_tab", lambda tab: "overview")
+    monkeypatch.setattr(reader, "_score", lambda im, template, box: int((box[0] + 30, box[1] + 30) not in positions))
+    monkeypatch.setattr(reader, "_act", lambda *a, **kw: "first")
+    monkeypatch.setattr(reader, "_wait_unequip_button", lambda image: image)
+    monkeypatch.setattr(reader, "_settle", lambda *a, **kw: "later")
+    monkeypatch.setattr(reader, "_submit_cells", lambda *a: {})
+
+    def submit(image, *args, **kwargs):
+        captures.append(image)
+        return Done(relic_lines("脚部") if image == "later" and last_value else missing)
+
+    monkeypatch.setattr(reader, "_submit", submit)
+    result, errors = reader.retry_relics(pending, first)
+    assert captures == ["first", "later"]
+    assert result["pieces"][:3] == first["pieces"]
+    if last_value:
+        assert len(result["pieces"]) == 4
+        assert errors == []
+    else:
+        assert len(result["pieces"]) == 3
+        assert any("脚部" in e and "数值未识别" in e for e in errors)
+        assert any("实际读到 3 件" in e for e in errors)
+
+
+def test_relic_retry_does_not_silently_drop_previously_equipped_slot(monkeypatch):
+    reader = relic_reader()
+    pending = [("头部", Done([]), {})]
+    first, errors = reader.finish_relics(pending)
+    assert errors
+    monkeypatch.setattr(reader, "open_tab", lambda tab: None)
+    monkeypatch.setattr(reader, "_score", lambda *args: 1)
+    result, errors = reader.retry_relics(pending, first)
+    assert not result["pieces"]
+    assert any("头部" in e for e in errors)
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_export_relic_same_slot_retry_keeps_only_valid_results(tmp_path, monkeypatch, recover):
+    reader = SectionReader()
+    reader.known_relic_sets = set()
+    reader.finish_relics = reader_module.CharacterReader.finish_relics.__get__(reader)
+    lines = [L(line.text.replace("(4)", "(1)"), line.x, line.y) for line in RELIC]
+    bad = ("头部", Done([line for line in lines if line.text != "3.8%"]), {})
+    good = ("头部", Done(lines), {})
+    begin = Mock(side_effect=[[bad], [bad, good] if recover else [bad]])
+    monkeypatch.setattr(reader, "begin_relics", begin)
+    character = read_one(reader, tmp_path)
+    assert begin.call_count == 2
+    saved = json.loads((tmp_path / "part.json").read_text(encoding="utf-8"))["characters"][0]
+    assert saved == character
+    if recover:
+        assert saved["warnings"] == []
+        assert saved["relics"]["pieces"][0]["slot"] == "头部"
+    else:
+        assert saved["relics"]["pieces"] == []
+        assert any("头部" in e and "数值未识别" in e for e in saved["warnings"])
+
+
+def test_repair_skips_healthy_panels_and_stops_after_last_target(export):
+    job = export([["甲", "乙", "丙"], ["丙", "丁", "戊"], ["戊", "己"]])
+    job.targets = {("乙", "欢愉"), ("丁", "欢愉")}
+    job._walk()
+    assert job.read == ["乙", "丁"]
+    assert job.reader.page == 1 and job.reader.selected == "丁"
+
+
+def test_repair_failed_and_warned_preserves_unresolved(tmp_path):
+    from tasks.character_export import _merge_repair
+    a = dict(name="甲", path="虚无", warnings=["遗器"])
+    b = dict(name="乙", path="同谐")
+    old = dict(characters=[a], failed=[b], complete=False, walk_complete=True)
+    fresh = dict(characters=[dict(a, warnings=["光锥"]), dict(b, warnings=[])], exported_at="now")
+    new = _merge_repair(old, fresh, {("甲", "虚无"), ("乙", "同谐")})
+    assert new["characters"] == [a, dict(b, warnings=[])]
+    assert new["complete"] and not new["failed"]
+    del old["walk_complete"]
+    assert not _merge_repair(old, fresh, {("乙", "同谐")})["complete"]
+
+
+def test_decimal_needs_independent_percent_evidence():
+    assert parser.parse_relic_piece(RELIC, {470: "3.8"})["sub_stats"][-1]["percent"]
+    with pytest.raises(parser.ParseError):
+        parser.parse_relic_piece(relic_lines("头部", "3.8"), {470: "3.8"})
+
+
+def test_lost_trace_slash_reacquires_before_using_panel(monkeypatch, tmp_path):
+    reader = SectionReader()
+    reader.finish_traces = Mock(side_effect=[parser.ParseError("277"), ([{"type": "普攻", "level": 2, "max_level": 7}], [])])
+    reader.read_skills_by_panel = Mock()
+    assert read_one(reader, tmp_path)["skills"][0]["level"] == 2
+    reader.read_skills_by_panel.assert_not_called()
+
+
+def test_inconsistent_complete_slots_are_actually_reread(monkeypatch):
+    reader = relic_reader()
+    slots = list(reader_module.RELIC_SLOTS)[:4]
+    pending = [(slot, Done(relic_lines(slot)), {}) for slot in slots]
+    first, errors = reader.finish_relics(pending)
+    assert not errors
+    first["pieces"][0]["set_count"] = 3
+    monkeypatch.setattr(reader, "begin_relics", lambda known: pending if not known else [])
+    result, errors = reader.retry_relics(pending, first)
+    assert not errors and result["pieces"][0]["set_count"] == 4
+    monkeypatch.setattr(reader, "begin_relics", lambda known: [])
+    result, errors = reader.retry_relics(pending, first)
+    assert errors and result == first
+
+
+def test_missing_numeric_crop_enlarged_only_after_two_misses(monkeypatch):
+    def read(image, origin, recognition_only=False):
+        return [L("7", *origin)] if recognition_only and image.shape[0] == 68 else []
+    monkeypatch.setattr(reader_module, "_recognize", read)
+    assert reader_module._recognize_numeric(np.ones((34, 94, 3), np.uint8), (0, 0))[0].text == "7"

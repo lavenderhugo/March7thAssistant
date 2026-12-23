@@ -22,7 +22,6 @@ SKINS = {
     "HyacineWarmCottonSkies": "Hyacine",
     "SparxieCandyCoatedWaves": "Sparxie",
     "EvanesciaLunarBlossoming": "Evanescia",
-    "RobinSummeretto": "Robin",
     "AventurineWaveflair": "Aventurine",
     "AeonAhaStarLotto": "AeonAha",
 }

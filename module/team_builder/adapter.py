@@ -9,6 +9,10 @@ from .models import PATHS_ZH, RosterEntry
 PREFIX = {"MOC": "forgottenhall", "PF": "purefiction", "AS": "apocalyptic"}
 
 
+class UnsupportedCharacter(ValueError):
+    """结构有效但本版没有资料，不参与推荐。"""
+
+
 def _entry(row, catalog, gender):
     name = row.get("name", "")
     path = row.get("path", "")
@@ -17,8 +21,6 @@ def _entry(row, catalog, gender):
         raise ValueError("角色标识格式错误")
     avatar = catalog.identify(name, path, hero, gender)
     spec = catalog.specs.get(SKINS.get(avatar, avatar))
-    if not spec or (path and PATHS_ZH.get(path) != spec.path):
-        raise ValueError("未知角色或命途不匹配")
     level, eidolon = row["level"], row.get("eidolon", 0)
     if type(level) is not int or not 1 <= level <= 80 or type(eidolon) is not int or not 0 <= eidolon <= 6:
         raise ValueError("等级或星魂无效")
@@ -38,6 +40,10 @@ def _entry(row, catalog, gender):
     cone = row.get("light_cone")
     if cone is not None and not isinstance(cone, dict):
         raise ValueError("光锥格式错误")
+    if not avatar and not hero and name.strip() and path in PATHS_ZH and name.strip() != "三月七":
+        raise UnsupportedCharacter
+    if not spec or (path and PATHS_ZH.get(path) != spec.path):
+        raise ValueError("未知角色或命途不匹配")
     return RosterEntry(spec, level, sum(ratios) / len(ratios) if ratios else .8,
                        eidolon, 1 if cone else .8, avatar)
 
@@ -54,6 +60,11 @@ class RosterReport:
     account_uid_masked: str = ""
     has_newer_partial: bool = False
     error: str = ""
+    unsupported_count: int = 0
+
+    @property
+    def invalid_count(self):
+        return self.skipped_count - self.unsupported_count
 
 
 def roster_ownership(report, uid, *, game_path=""):
@@ -82,14 +93,19 @@ def load_roster_report(path, catalog=None, *, gender=None, partial_path=None):
             report.error = "角色文件超过 8 MiB，请重新导出。"
             return report
         data = read_json(path)
-        if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
-                or data["schema_version"] != 1 or not isinstance(data.get("characters"), list)):
-            report.error = "不支持的角色导出格式，请重新导出。"
-            return report
         partial = Path(partial_path) if partial_path is not None else path.with_suffix(".partial.json")
         report.has_newer_partial = partial.is_file() and partial.stat().st_mtime_ns > path.stat().st_mtime_ns
     except INPUT_ERRORS:
         report.error = "角色文件已损坏或无法读取，请重新导出。"
+        return report
+    return parse_roster(data, catalog, gender=gender, newer_partial=report.has_newer_partial)
+
+
+def parse_roster(data, catalog, *, gender=None, newer_partial=False):
+    report = RosterReport(has_newer_partial=newer_partial)
+    if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+            or data["schema_version"] != 1 or not isinstance(data.get("characters"), list)):
+        report.error = "不支持的角色导出格式，请重新导出。"
         return report
     stamp = data.get("exported_at")
     if isinstance(stamp, str):
@@ -108,6 +124,7 @@ def load_roster_report(path, catalog=None, *, gender=None, partial_path=None):
     if data.get("complete") is False:
         logging.warning("导出未完成，仅使用已读取角色")
     entries = {}
+    unsupported = set()
     for index, row in enumerate(data["characters"], 1):
         if isinstance(row, dict) and row.get("warnings"):
             report.warning_count += 1
@@ -116,6 +133,10 @@ def load_roster_report(path, catalog=None, *, gender=None, partial_path=None):
             if entry.id in entries:
                 report.skipped_count += 1
             entries.setdefault(entry.id, entry)
+        except UnsupportedCharacter:
+            unsupported.add((row["name"].strip().casefold(), row["path"]))
+            report.unsupported_count = len(unsupported)
+            report.skipped_count += 1
         except INPUT_ERRORS as error:
             report.skipped_count += 1
             logging.warning("跳过第 %d 条角色记录：%s", index, error)

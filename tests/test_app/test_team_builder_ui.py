@@ -463,3 +463,115 @@ def test_single_account_identity_loss(setup, qtbot, monkeypatch, stage):
     else:
         assert not editor.recommended
     setup.cfg.set_values.assert_not_called()
+
+
+def test_verified_import_reuse_export_and_diagnostics(setup, qtbot, tmp_path, monkeypatch):
+    from module.accounts import runtime
+    from tasks.base import tasks
+    from zipfile import ZipFile
+    from pathlib import Path
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    manual = export_file(setup, exported_at="2026-01-01T00:00:00+00:00")
+    data = json.loads(manual.read_bytes())
+    data["characters"][0].update(warnings=["攻击力 数值未识别 private123456789"], path="毁灭")
+    manual.write_text(json.dumps(data), encoding="utf-8")
+    editor = setup.make()
+    store = editor.roster_store()
+    manual.rename(store.auto)
+    dialog = open_builder(qtbot, editor)
+    assert dialog.yesButton.isEnabled() and dialog.preview.report.warning_count == 1
+    dest = tmp_path / "导出的角色.json"
+    monkeypatch.setattr(builder.QFileDialog, "getSaveFileName", lambda *args: (str(dest), ""))
+    dialog.saveButton.click()
+    assert json.loads(dest.read_bytes()) == data
+    dialog.diagnosticButton.click()
+    archive, = (Path(paths.data_dir()) / "diagnostics").glob("*.zip")
+    with ZipFile(archive) as bundle:
+        assert bundle.namelist() == ["scan.json", "scan.log"]
+        raw = bundle.read("scan.json").decode() + bundle.read("scan.log").decode()
+        assert "攻击力" in raw and "123456789" not in raw and data["account_claim"] not in raw
+    monkeypatch.setattr(builder.QFileDialog, "getOpenFileName", lambda *args: (str(dest), ""))
+    monkeypatch.setattr(dialog, "_confirm", lambda *args: True)
+    dialog.importButton.click()
+    qtbot.waitUntil(lambda: dialog.preview is not None)
+    assert json.loads(store.target.read_bytes()) == data
+    monkeypatch.setattr(tasks, "start_task", Mock())
+    dialog.repairButton.click()
+    command = tasks.start_task.call_args.args[0]
+    assert command["args"] == "character_export" and command["smart_scan"].startswith("repair-")
+
+
+@pytest.mark.parametrize("reason", ["uid", "server", "unknown", "partial", "bad", "size", "switch"])
+def test_import_rejects_invalid_or_changed_owner(reason, setup, qtbot, monkeypatch):
+    from module.accounts import runtime
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    path = export_file(setup, exported_at="2026-01-01T00:00:00+00:00")
+    data = json.loads(path.read_bytes())
+    if reason == "uid":
+        data["account_claim"] = make_shared_state_claim("999999999", "cn")
+    elif reason == "server":
+        data["account_claim"] = make_shared_state_claim(setup.cfg.bound_account, "global")
+    elif reason == "unknown":
+        del data["account_claim"]
+    elif reason == "partial":
+        data["complete"] = False
+    elif reason == "bad":
+        data["characters"].append({})
+    path.write_bytes(b"x" * 8388609 if reason == "size" else json.dumps(data).encode())
+    dialog = open_builder(qtbot, setup.make())
+    store = dialog.editor.roster_store()
+    monkeypatch.setattr(builder.QFileDialog, "getOpenFileName", lambda *args: (str(path), ""))
+    def confirm(*args):
+        if reason == "switch":
+            setup.cfg.bound_account = "999999999"
+        return True
+    monkeypatch.setattr(dialog, "_confirm", confirm)
+    dialog.importButton.click()
+    assert not store.target.exists()
+
+
+def test_switch_while_exporting_writes_nothing(setup, qtbot, monkeypatch, tmp_path):
+    from module.accounts import runtime
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    export_file(setup, exported_at="2026-01-01T00:00:00+00:00")
+    dialog = open_builder(qtbot, setup.make())
+    dest = tmp_path / "cancelled.json"
+
+    def choose(*args):
+        setup.host.bindingChanged.emit()
+        return str(dest), ""
+
+    monkeypatch.setattr(builder.QFileDialog, "getSaveFileName", choose)
+    dialog.saveButton.click()
+    assert not dest.exists() and not dialog.yesButton.isEnabled()
+
+
+def test_scope_change_blocks_saved_recommendation(qtbot, setup, monkeypatch):
+    from module.accounts import runtime
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    export_file(setup)
+    dialog = open_builder(qtbot, setup.make())
+    dialog.accept()
+    assert dialog.editor.recommended
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "global")
+    assert dialog.editor.save_problem()
+
+
+def test_export_does_not_overwrite_file_or_use_stale_preview(setup, qtbot, tmp_path, monkeypatch):
+    from module.accounts import runtime
+    setup.state["game_path"] = "StarRail.exe"
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    manual = export_file(setup)
+    dialog = open_builder(qtbot, setup.make())
+    destination = tmp_path / "existing.json"
+    destination.write_bytes(b"original")
+    monkeypatch.setattr(builder.QFileDialog, "getSaveFileName", lambda *args: (str(destination), ""))
+    dialog.saveButton.click()
+    assert destination.read_bytes() == b"original" and "已存在" in dialog.notice.text()
+    manual.write_bytes(manual.read_bytes() + b" ")
+    dialog.diagnosticButton.click()
+    assert "刷新" in dialog.notice.text() and dialog.openFolderButton.isHidden()

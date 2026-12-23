@@ -206,6 +206,9 @@ def _recognize_numeric(image, origin):
     if not lines:
         # 数值格已经定位且去除了背景，只补跑识别模型，不回退到整块带噪声的结果。
         lines = _recognize(image, origin, recognition_only=True)
+    if not lines and np.any(image):
+        enlarged = cv2.resize(np.asarray(image), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        lines = _recognize(enlarged, origin, recognition_only=True)
     return lines
 
 
@@ -543,9 +546,15 @@ class CharacterReader:
         """逐个点开技能，比读行迹树慢得多，只在布局表对不上时使用。"""
         self.open_tab("detail")
         frame = self._act(lambda: self._click(*SKILL_TAB), SKILL_LABELS)
-        labels = [line for line in self._submit(frame, SKILL_LABELS).result() if line.text in parser.SKILL_TYPES]
-        types = {line.text for line in labels}
-        if not {"普攻", "战技", "终结技", "天赋"} <= types or len(types) != len(labels):
+        for attempt in range(2):
+            labels = [line for line in self._submit(frame, SKILL_LABELS).result() if line.text in parser.SKILL_TYPES]
+            types = {line.text for line in labels}
+            if {"普攻", "战技", "终结技", "天赋"} <= types and len(types) == len(labels):
+                break
+            if not attempt:
+                frame = self._settle(SKILL_LABELS, timeout=0.6, still=PANEL_STILL)
+                if frame is not None:
+                    continue
             self._act(lambda: self._click(*STAT_TAB), SKILL_LABELS)
             raise parser.ParseError(f"技能列表读取不完整：{[line.text for line in labels]}")
         skills = []
@@ -567,10 +576,12 @@ class CharacterReader:
             self._act(lambda: self._click(*STAT_TAB), SKILL_LABELS)
         return skills, []
 
-    def begin_relics(self):
+    def begin_relics(self, known=None):
         frame = self.open_tab("relics")
         equipped = []
         for slot, (x, y) in RELIC_SLOTS.items():
+            if known is not None and slot in known:
+                continue
             if self._score(frame, RELIC_EMPTY_SLOT, (x - 30, y - 30, 60, 60)) < RELIC_EMPTY_THRESHOLD:
                 equipped.append(slot)
         if not equipped:
@@ -587,13 +598,39 @@ class CharacterReader:
                     worn = self._wait_unequip_button(frame)
                     if worn is None:
                         raise PageError(f"未能确认{slot}已装备的遗器")
-                    pieces.append((slot, self._submit(worn, RELIC_PIECE_BOX, blank=RELIC_BADGES),
-                                   self._submit_cells(worn, RELIC_VALUES)))
+                    pieces.append(self._capture_relic(slot, worn))
+                    if known is not None:
+                        # 只给补读的部位留一个稳定帧，避开闪光遮住数字的瞬间。
+                        later = self._settle(RELIC_PIECE_BOX, timeout=0.5, still=PANEL_STILL)
+                        if later is not None and self._score(later, RELIC_UNEQUIP, RELIC_UNEQUIP_BOX) >= BUTTON_THRESHOLD:
+                            pieces.append(self._capture_relic(slot, later))
                 if slot == equipped[-1]:
                     break
         finally:
             self._act(lambda: self._press("esc"), RELIC_BACK_BOX, operation="退出遗器详情")
         return pieces
+
+    def _capture_relic(self, slot, frame):
+        return (slot, self._submit(frame, RELIC_PIECE_BOX, blank=RELIC_BADGES),
+                self._submit_cells(frame, RELIC_VALUES))
+
+    def retry_relics(self, pending, first):
+        known = first["by_slot"]
+        if known and set(known) == {slot for slot, _, _ in pending}:
+            # 每个部位均解析成功但件数矛盾，不能用原部位缓存跳过整轮复核。
+            _, issues = parser.summarize_relic_sets(first["pieces"])
+            if issues:
+                checked, errors = self.finish_relics(self.begin_relics({}))
+                if not errors and checked["by_slot"].keys() == known.keys():
+                    return checked, []
+                return first, issues
+        retry = self.begin_relics(known)
+        data, problems = self.finish_relics(retry, known)
+        observed = {slot for slot, _, _ in retry}
+        for slot, _, _ in pending:
+            if slot not in known and slot not in observed:
+                problems.append(f"{slot}：首次识别为已装备，补读时未找到该部位")
+        return data, problems
 
     def _wait_unequip_button(self, frame):
         """切到空槽时游戏会自动选中一件未装备的遗器，有“卸下”才是身上那件。按钮比面板出现得晚。"""
@@ -607,7 +644,7 @@ class CharacterReader:
     def finish_relics(self, pending, known=None):
         """解析遗器。known 是上一次的结果：星星一直在闪，两次读错的通常不是同一格，重读时只补读错的部位。"""
         pieces = dict(known or {})
-        problems = []
+        errors = {}
         for slot, block, cells in pending:
             if slot in pieces:
                 continue
@@ -616,13 +653,14 @@ class CharacterReader:
                 if piece["slot"] != slot:
                     raise parser.ParseError(f"遗器部位不符：预期{slot}，读到{piece['slot']}")
             except parser.ParseError as e:
-                problems.append(str(e))
+                errors[slot] = f"{slot}：{e}"
                 continue
             piece["set"] = parser.correct_relic_set(piece["set"], self.known_relic_sets)
+            errors.pop(slot, None)
             pieces[slot] = piece
         ordered = [pieces[slot] for slot in RELIC_SLOTS if slot in pieces]
         sets, set_problems = parser.summarize_relic_sets(ordered)
-        return {"sets": sets, "pieces": ordered, "by_slot": pieces}, problems + set_problems
+        return {"sets": sets, "pieces": ordered, "by_slot": pieces}, list(errors.values()) + set_problems
 
     def _can_switch_to_original_eidolons(self, frame):
         return self._score(frame, EIDOLON_SWITCH, EIDOLON_SWITCH_BOX) >= BUTTON_THRESHOLD

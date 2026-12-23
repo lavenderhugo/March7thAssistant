@@ -85,6 +85,8 @@ class BaseChallenge:
 
     def select_characters(self, team_config, team_image_path, *, switch_team=True):
         '''选择角色'''
+        if check := getattr(self, "check_team_owner", None):
+            check()
         # 切换队伍
         if not switch_team or auto.click_element(team_image_path, "image", 0.8, max_retries=10, crop=(592.0 / 1920, 556.0 / 1080, 256.0 / 1920, 424.0 / 1080)):
             time.sleep(1)

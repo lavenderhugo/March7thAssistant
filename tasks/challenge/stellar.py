@@ -248,6 +248,9 @@ class StellarChallenge:
         raise RuntimeError("确认编队后未返回末日幻影节点详情页")
 
     def _prepare_teams(self):
+        if refresh := getattr(self.challenge, "refresh_teams", None):
+            refresh(self.challenge, auto, 3)
+            self.validate_teams()
         if not auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8,
                                   crop=(0.75, 0.015, 0.10, 0.10)):
             # 三节点和编队标题已确认后，点击截图中顶部的清空编队图标。
@@ -371,6 +374,9 @@ class StellarChallenge:
                 return False
         result = None
         if last == self.highest_level:
+            # 常规关按双队重新分配后，第三队可能已与前两队重叠。
+            if first < last and (refresh := getattr(self.challenge, "refresh_teams", None)):
+                refresh(self.challenge, None, 3)
             result = self.run()
             self.challenge.max_level = max(cleared_level, self.challenge.max_level)
         self.challenge.collect_rewards()

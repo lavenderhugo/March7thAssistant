@@ -12,6 +12,7 @@ from module.accounts import runtime
 from module.accounts.layers import make_shared_state_claim
 from tasks import challenge, character_export
 from utils import paths
+from module.team_builder.rosters import RosterStore, scan_token
 
 ORIGINAL_EXPORT_RUN = character_export.CharacterExport.run
 
@@ -118,7 +119,7 @@ def test_bound_account_mismatch_stops_before_scan(world):
 @pytest.mark.parametrize('reason', ['expired', 'future', 'unknown', 'broken', 'interrupted'])
 def test_refresh_invalid_cache(world, tmp_path, reason):
     assert challenge.start('memoryofchaos')
-    cache = tmp_path / 'characters.auto.json'
+    cache = RosterStore(world.uid, 'cn').target
     data = json.loads(cache.read_text(encoding='utf-8'))
     if reason in ('expired', 'future'):
         days = -2 if reason == 'expired' else 1
@@ -132,7 +133,7 @@ def test_refresh_invalid_cache(world, tmp_path, reason):
         partial.touch()
         os.utime(partial, (cache.stat().st_mtime + 1,) * 2)
     assert challenge.start('apocalyptic')
-    assert world.scans == 2
+    assert world.scans == (1 if reason == 'expired' else 2)
 
 
 def test_unknown_login_only_uses_fresh_scan(world, tmp_path):
@@ -140,13 +141,13 @@ def test_unknown_login_only_uses_fresh_scan(world, tmp_path):
     assert challenge.start('memoryofchaos')
     assert challenge.start('purefiction')
     assert world.scans == 2
-    assert not (tmp_path / 'characters.auto.json').exists()
+    assert not list(tmp_path.glob("*.json"))
 
 
 def test_failed_scan_never_uses_old_or_manual_file(world, tmp_path, monkeypatch):
     assert challenge.start('memoryofchaos')
     manual = Path(paths.characters_path())
-    (tmp_path / 'characters.auto.json').rename(manual)
+    RosterStore(world.uid, 'cn').target.rename(manual)
     original = manual.read_bytes()
     assert challenge.start('apocalyptic')
     assert world.scans == 1
@@ -195,6 +196,243 @@ def test_real_export_writer_then_verified_reuse(world, monkeypatch, tmp_path):
     assert challenge.start('purefiction')
     assert challenge.start('memoryofchaos')
     assert world.scans == 1
-    assert [p.name for p in tmp_path.iterdir()] == ['characters.auto.json']
+    assert list(tmp_path.glob('*.json')) == [RosterStore(world.uid, 'cn').target]
     for game in world.games:
         assert all(key not in ('FuXuan', 'JingYuan') for key, _ in game.team1 + game.team2)
+
+
+def test_switch_back_and_legacy_cache_are_reusable(world, tmp_path):
+    first = world.uid
+    assert challenge.start('purefiction')
+    store = RosterStore(first, "cn")
+    store.target.rename(store.auto)
+    assert challenge.start('purefiction')
+    assert world.scans == 1
+    world.uid += 1
+    assert challenge.start('apocalyptic')
+    assert world.scans == 2
+    world.uid = first
+    assert challenge.start('memoryofchaos')
+    assert world.scans == 2
+
+
+@pytest.mark.parametrize("action", ["ok", "switch", "conflict", "stale", "interrupted"])
+def test_repair_is_bound_to_preview_and_account(world, monkeypatch, action):
+    import module.config
+    from module.team_builder import load_catalog
+    monkeypatch.setattr(module.config, "cfg", challenge.cfg)
+    world.edit = lambda data: data["characters"][0].update(warnings=["攻击力 数值未识别"], path="同谐")
+    assert challenge.start("memoryofchaos")
+    store = RosterStore(world.uid, "cn")
+    old, report = store.select(load_catalog())
+    assert report.warning_count == 1
+    token = scan_token(store, store.revision(), True)
+    original = store.target.read_bytes()
+    if action == "stale":
+        store.target.write_bytes(original + b" ")
+    def scan(job):
+        assert job.targets == {("Asta", "同谐")}
+        data = dict(old, characters=[dict(old["characters"][0], level=70, warnings=[])])
+        Path(job.output).write_text(json.dumps(data), encoding="utf-8")
+        job.walk_complete = action != "interrupted"
+        if action == "switch":
+            world.uid += 1
+        elif action == "conflict":
+            store.target.write_bytes(original + b" ")
+        return job.walk_complete
+
+    monkeypatch.setattr(character_export.CharacterExport, "run", scan)
+    if action == "ok":
+        assert character_export.smart_scan(token)
+        new, report = store.select(load_catalog())
+        assert not report.warning_count and new["characters"][0]["level"] == 70
+        assert new["characters"][1:] == old["characters"][1:]
+        assert challenge.start("purefiction")
+        assert world.scans == 1
+    else:
+        with pytest.raises((RuntimeError, ValueError)):
+            character_export.smart_scan(token)
+        assert store.target.read_bytes() == original + (b" " if action in ("conflict", "stale") else b"")
+
+
+def test_verified_gui_scan_reused_by_automatic_challenge(world, monkeypatch):
+    import module.config
+    from module.team_builder import load_catalog
+    monkeypatch.setattr(module.config, "cfg", challenge.cfg)
+    store = RosterStore(world.uid, "cn")
+    original = character_export.CharacterExport.run
+
+    def scan(job):
+        job.walk_complete = True
+        return original(job)
+
+    monkeypatch.setattr(character_export.CharacterExport, "run", scan)
+    assert character_export.smart_scan(scan_token(store, store.revision(), False))
+    data, report = store.select(load_catalog())
+    assert data and len(report.entries) == 16
+    assert challenge.start("memoryofchaos")
+    assert world.scans == 1
+    assert not store.manual.exists()
+
+
+def test_incomplete_scan_preserves_complete_file_and_is_repairable(world):
+    from module.team_builder import load_catalog
+    assert challenge.start("memoryofchaos")
+    store = RosterStore(world.uid, "cn")
+    original = store.target.read_bytes()
+    data = json.loads(original)
+    failed = [dict(name="黑塔", path="智识")]
+    store.publish(dict(data, complete=False, failed=failed), store.revision())
+    assert store.target.read_bytes() == original
+    assert store.select(load_catalog())[1].failed == failed
+    store.publish(data, store.revision())
+    assert store.select(load_catalog())[1].complete
+
+
+def test_same_uid_different_server_and_other_account_partial(world, monkeypatch):
+    assert challenge.start("memoryofchaos")
+    cn = RosterStore(world.uid, "cn")
+    other = RosterStore(world.uid, "global")
+    assert other.target != cn.target
+    cn.partial.write_text(json.dumps(dict(account_claim=make_shared_state_claim("999999999", "cn"))), encoding="utf-8")
+    assert challenge.start("purefiction")
+    assert world.scans == 1
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "global")
+    world.edit = lambda data: data.update(account_claim=make_shared_state_claim(world.uid, "global"))
+    assert challenge.start("apocalyptic")
+    assert world.scans == 2 and cn.target.exists() and other.target.exists()
+
+
+def test_server_change_before_selection_stops_even_if_uid_unchanged(world, monkeypatch):
+    from tasks.challenge import auto_team
+    build = auto_team.challenge_config
+
+    def change_server(*args):
+        result = build(*args)
+        monkeypatch.setattr(runtime, "server_for_path", lambda _: "global")
+        return result
+
+    monkeypatch.setattr(auto_team, "challenge_config", change_server)
+    with pytest.raises(RuntimeError, match="区服"):
+        challenge.start("memoryofchaos")
+    assert not world.games
+
+
+def _panel(rows):
+    from PIL import Image
+    image = Image.new("RGB", (1920, 1080), "#202035")
+    for node, row in enumerate(rows):
+        for i, key in enumerate(row):
+            with Image.open(f"assets/images/share/character_panel/element_{key.lower()}.png") as icon:
+                image.paste(icon.convert("RGB").resize((30, 30)), (1100 + i * 32, 600 + node * 120))
+    return image
+
+
+def test_weakness_requires_complete_stable_rows(monkeypatch):
+    from tasks.challenge import weakness
+    from module.team_builder import Mode
+    monkeypatch.setattr(weakness, 'time', SimpleNamespace(sleep=Mock()))
+    rows = (("Fire", "Physical"), ("Ice", "Lightning"), ("Quantum", "Imaginary", "Wind"))
+    image = _panel(rows)
+    assert weakness.detect(image, Mode.PF, 3) == tuple(map(frozenset, rows))
+    assert not weakness.detect(image, Mode.AS, 2)
+    assert not weakness.detect(_panel([rows[0], ["Fire"]]), Mode.MOC, 2)
+    camera = Mock()
+    camera.take_screenshot.side_effect = [(image,), (_panel(rows[::-1]),)]
+    assert weakness.read(camera, Mode.AS, 3) == (frozenset(),) * 3
+
+
+@pytest.mark.parametrize("mode", ["memoryofchaos", "purefiction", "apocalyptic"])
+def test_level_refresh_replaces_weaknesses_and_checks_owner(world, mode, monkeypatch):
+    import importlib
+    from tasks.challenge import auto_team, weakness
+    module = importlib.import_module("tasks.challenge." + mode)
+    camera = Mock()
+    for item in (module, weakness):
+        monkeypatch.setattr(item, "time", SimpleNamespace(sleep=Mock()))
+    monkeypatch.setattr(module, "auto", camera)
+    assert challenge.start(mode)
+    game = world.games[0]
+    game.select_characters = game.select_buff = Mock(return_value=True)
+    game.character_list.begin = Mock()
+    rows = (("Fire", "Physical"), ("Ice", "Lightning"))
+    camera.take_screenshot.return_value = (_panel(rows),)
+    encounter = Mock(wraps=auto_team.EncounterConfig)
+    monkeypatch.setattr(auto_team, "EncounterConfig", encounter)
+    assert game.prepare_level(True)
+    assert [c.args[1] for c in encounter.call_args_list] == list(map(frozenset, rows))
+    camera.take_screenshot.return_value = (_panel([]),)
+    assert game.prepare_level(True)
+    assert not any(c.args[1] for c in encounter.call_args_list[-2:])
+    world.uid += 1
+    with pytest.raises(RuntimeError, match="账号"):
+        game.prepare_level(True)
+    assert game.character_list.begin.call_count == 2
+    assert world.scans == 1
+
+
+def test_unknown_valid_row_preserved_without_accepting_duplicates(world, tmp_path):
+    from module.team_builder import load_catalog
+    from module.team_builder.rosters import export_file
+    assert challenge.start("purefiction")
+    store = RosterStore(world.uid, "cn")
+    data = store.check_import(store.target)
+    row = dict(name="未来新角色", path="智识", level=80)
+    data["characters"].append(row)
+    export_file(tmp_path / "future.json", data)
+    store.publish(store.check_import(tmp_path / "future.json"), store.revision())
+    saved, report = store.select(load_catalog())
+    assert saved == data and len(report.entries) == 16
+    assert report.unsupported_count == 1 and report.invalid_count == 0
+    data["characters"].append(row)
+    export_file(tmp_path / "duplicate.json", data)
+    with pytest.raises(ValueError):
+        store.check_import(tmp_path / "duplicate.json")
+
+
+def test_mixed_levels_rebuild_three_teams_before_stellar_validation(world, monkeypatch):
+    from tasks.challenge import basechallenge, stellar, weakness
+    world.defaults["forgottenhall_stellar_enable"] = True
+    challenge.cfg.forgottenhall_level = [11, 12]
+    assert challenge.start("memoryofchaos")
+    game = world.games[0]
+    runner = game.stellar
+    camera = Mock()
+    camera.take_screenshot.return_value = (_panel([["Fire", "Ice"], ["Wind", "Physical"], ["Lightning", "Quantum"]]),)
+    monkeypatch.setattr(stellar, "auto", camera)
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    for module in (basechallenge, stellar, weakness):
+        monkeypatch.setattr(module, "time", SimpleNamespace(sleep=Mock()))
+    runner.ensure_mode = runner._click_node_control = game.collect_rewards = Mock()
+    game.character_list.select = Mock(return_value=True)
+
+    def regular():
+        game.refresh_teams(game, None, 2)
+        runner.team3 = game.team1
+        return True
+
+    def highest():
+        runner.validate_teams()
+        runner._prepare_teams()
+        return True
+
+    game.start_challenges = regular
+    runner.run = highest
+    assert runner.run_selected_levels()
+    assert game.character_list.select.call_count == 3
+    assert len({k for team in (game.team1, game.team2, runner.team3) for k, _ in team}) == 12
+    assert camera.take_screenshot.call_count == 2 and world.scans == 1
+
+
+def test_file_change_before_level_does_not_clear_teams(world, monkeypatch):
+    from tasks.challenge import memoryofchaos
+    assert challenge.start("memoryofchaos")
+    game = world.games[0]
+    camera = Mock()
+    camera.take_screenshot.return_value = (_panel([]),)
+    monkeypatch.setattr(memoryofchaos, "auto", camera)
+    store = RosterStore(world.uid, "cn")
+    store.publish(store.check_import(store.target), store.revision())
+    with pytest.raises(RuntimeError, match="角色库已变化"):
+        game.prepare_level(True)
+    camera.click_element.assert_not_called()

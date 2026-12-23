@@ -150,6 +150,10 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
             return tr("任务运行中，请等任务结束后再修改队伍。")
         return ""
 
+    def roster_store(self):
+        from module.team_builder.rosters import RosterStore, identity
+        return RosterStore(*identity(cfg))
+
     def ownership(self, report):
         from module.team_builder import roster_ownership
 
@@ -177,7 +181,7 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
                 return tr("无法再次核对账号，请重新打开智能配队。")
             if owner == "mismatch":
                 return tr("当前角色文件属于其他账号，请切回对应账号或重新导出")
-            if self.recommended.revision != roster_revision():
+            if self.recommended.revision != roster_revision(self.roster_store()):
                 return tr("角色文件已变化，请重新生成推荐并核对队伍。")
         return ""
 

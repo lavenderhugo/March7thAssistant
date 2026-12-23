@@ -364,6 +364,10 @@ def parse_relic_piece(lines, cells=None):
             text = cell.text if cell else None
         if not text:
             raise ParseError(f"遗器词条读取失败：{label} 数值未识别")
+        # 单格漏掉百分号时只接受同一行整块识别给出的完全一致数字和百分号。
+        if (cell and re.fullmatch(r"\d+\.\d", text) and cell.text == text + "%"
+                and label != "速度"):
+            text = cell.text
         stats.append(_relic_stat(label, text))
     if not stats:
         raise ParseError(f"遗器词条读取失败：{[line.text for line in lines]}")
