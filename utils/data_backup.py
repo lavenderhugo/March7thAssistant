@@ -309,7 +309,7 @@ _SAVED_SCREENSHOT = re.compile(
 _TASK_IDS = set(AVAILABLE_TASKS) | set(CLI_ONLY_TASKS) | set(STEP_NAMES) | {"workflow"}
 _ENUMS = {
     **dict.fromkeys(("id", "task", "current_step", "retry_step", "screenshot_step", "step"), _TASK_IDS),
-    "kind": {"step", "exception", "recovery", "task"},
+    "kind": {"challenge", "step", "exception", "recovery", "task"},
     "status": {"running", "waiting", "success", "failed", "partial", "skipped", "stopped", "interrupted",
                "timeout", "blocked", "aborted"},
     "reason": set(ACCOUNT_REASONS) | {"invalid_game_connection", "unsupported_backend", "data_busy",
@@ -598,6 +598,8 @@ def _stage_log(source, stage, scrub, reports):
 
 def _stage_failure(rid, record, current, stage, items, scrub, layout=None):
     failure = _failure_report(record, scrub)
+    if isinstance(record.get("build"), str) and re.fullmatch("[a-fA-F0-9]{8}", record["build"]):
+        failure["build"] = record["build"]
     failure["run_id"] = rid
     failure["log_file"] = f"{rid}.log" if f"{rid}.log" in items else None
     exported = {}
@@ -772,7 +774,12 @@ def run_diagnostics(run_id):
         log = _stage_log(source, stage, context.scrub, reports)
         if log:
             items[log.name] = log
-        skipped = _stage_failure(run_id, reports[run_id], current, stage, items, context.scrub, context.layout)
+        # 仅在用户选择单次任务时加入已恢复步骤的现场，仍走同一截图路径检查、遮挡与去重。
+        selected = reports[run_id]
+        if isinstance(selected.get("challenge_frames"), list):
+            normal = selected.get("frames")
+            selected = dict(selected, frames=(normal if isinstance(normal, list) else []) + selected["challenge_frames"][-12:])
+        skipped = _stage_failure(run_id, selected, current, stage, items, context.scrub, context.layout)
 
         def add(name, data):
             path = stage / name

@@ -96,7 +96,7 @@ def prepare(game, mode, cfg, *, practice_token=None):
     kind = _MODES[mode]
     stellar = game.stellar
     third = stellar.enabled and game.level_range[-1] == stellar.highest_level
-    if third and stellar.team3 != [['DanHeng', -1]]:
+    if third and not getattr(game, "force_auto", False) and stellar.team3 != [['DanHeng', -1]]:
         raise RuntimeError("前两队仍为示例，第三队已有手动设置。为避免覆盖，请核对星启队伍。")
     nodes = 3 if third else 2
     uid = verified_login(cfg)
@@ -136,7 +136,7 @@ def _feedback_key(encounters):
         details = [sorted(node.weaknesses)]
         if node.intel:
             waves = [[sorted(card) for card in wave] for wave in node.intel.waves]
-            details.extend((node.intel.boss, node.intel.basic_boost, waves))
+            details.extend((node.intel.boss, node.intel.basic_boost, waves, list(node.intel.effects)))
         key.append(details)
     return key
 
@@ -148,11 +148,15 @@ def _recent_failures(path, key):
         row = read_json(path)
         if row.get("key") == key:
             return {int(i): (stamp, frozenset(ids)) for i, (stamp, ids) in row["failed"].items()
-                    if i in ("1", "2") and isinstance(ids, list) and len(ids) == 4
+                    if i in ("0", "1", "2") and isinstance(ids, list) and len(ids) == (8 if i == "0" else 4)
                     and all(isinstance(x, str) for x in ids) and 0 <= time() - stamp < 86400}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         log.warning("上次挑战记录不可用，按当前角色重新选择")
     return {}
+
+
+def _pair(groups):
+    return frozenset(f"{i}:{key}" for i, team in enumerate(groups) for key in team)
 
 
 def _remember(game, path, key, room, success):
@@ -162,7 +166,7 @@ def _remember(game, path, key, room, success):
             if path.is_symlink():
                 return
             previous = _recent_failures(path, key)
-            groups = game.last_groups[room - 1]
+            groups = game.last_groups[room - 1] if room else _pair(game.last_groups)
             if success:
                 if room not in previous or previous[room][1] != groups:
                     return
@@ -179,6 +183,23 @@ def _remember(game, path, key, room, success):
 def _choose(entries, encounters, solver, retry, previous, failures):
     # 第二间失败时锁住已通过的第一队。无可行替换再放开，仍不得重复失败队。
     def search(pool):
+        if isinstance(retry, tuple):
+            # 虚构两间合计结算。优先换低分间输出，兼顾另一间，不把换位当作新队。
+            weak = 1 if None not in retry and retry[1] < retry[0] else 0
+            damage = {x.spec.exclusivity_group for x in pool
+                      if Role.HYPERCARRY_DPS in x.spec.roles or Role.SUB_DPS in x.spec.roles}
+            options = solver.solve_nodes(pool, encounters, top_k=64)
+            options = [r for r in options if any(t.groups not in previous for t in r.teams)]
+            if not options:
+                return []
+            floor = options[0].total_score - 4
+
+            def priority(result):
+                changed = [t.groups not in previous for t in result.teams]
+                core = [changed[i] and bool((t.groups ^ previous[i]) & damage) for i, t in enumerate(result.teams)]
+                return (result.total_score >= floor, core[weak] if retry[0] != retry[1] else any(core),
+                        all(changed), sum(core), result.total_score)
+            return sorted(options, key=priority, reverse=True)
         if retry == 2:
             locked = [replace(encounters[0], locked_ids=frozenset(x.id for x in pool
                       if x.spec.exclusivity_group in previous[0])), encounters[1]]
@@ -208,7 +229,7 @@ def _choose(entries, encounters, solver, retry, previous, failures):
             log.info("优先使用光锥可靠的主输出，替换未确认角色")
             options = alt
     best = options[0]
-    if not failures:
+    if not failures or isinstance(retry, tuple):
         return best
     for result in options:
         if any(x.id in risky for team in result.teams for x in team.members) and not any(
@@ -216,6 +237,8 @@ def _choose(entries, encounters, solver, retry, previous, failures):
             continue
         if result.total_score < best.total_score - 2:
             break
+        if 0 in failures and failures[0] == _pair([t.groups for t in result.teams]):
+            continue
         if all(failures.get(i) != team.groups for i, team in enumerate(result.teams, 1)):
             if result is not best:
                 log.info("避开当前账号此层最近失败的阵容")
@@ -237,9 +260,13 @@ def _assign(catalog, report, kind, game, auto, nodes):
             if not all(elements):
                 from tasks.base.task_steps import save_error_screenshot
                 game.check_team_owner()
-                save_error_screenshot(log, error=f"{game.name}第{floor}层建议属性未确认", kind="step")
+                save_error_screenshot(log, error=f"{game.name}第{floor}层建议属性未确认", kind="challenge")
             if nodes == 2 and kind == Mode.MOC:
                 encounters = weakness.inspect_enemies(auto, game.check_team_owner, encounters)
+            elif nodes == 2:
+                game.check_team_owner()
+                encounters = weakness.inspect_nodes(auto, encounters, getattr(game, "boss_hints", {}))
+            if nodes == 2:
                 game.floor_encounters = encounters
     elements = [e.weaknesses for e in encounters]
     if any(elements):
@@ -259,7 +286,9 @@ def _assign(catalog, report, kind, game, auto, nodes):
         if retry:
             raise RuntimeError("失败分间没有合适的替代阵容，已停止重试。")
         raise RuntimeError(f"{game.name}需要 {nodes} 队共 {nodes * 4} 人。{solver.diagnostic}")
-    if retry:
+    if isinstance(retry, tuple):
+        log.info(f"虚构叙事按两间积分 {retry} 联合重排，不锁定第一间")
+    elif retry:
         log.info(f"重新按弱点配队，替换第{retry}间阵容")
     config = challenge_config(result, kind, catalog)
     if not config or len(config) != nodes:

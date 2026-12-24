@@ -42,7 +42,11 @@ def detect(frame, mode, count):
     crop = cv2.cvtColor(np.asarray(image.crop(area)), cv2.COLOR_RGB2BGR)
     small = cv2.resize(crop, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     hits = []
-    for element, icon in templates():
+    icons = templates()
+    if mode == Mode.AS:
+        icons += tuple((key, cv2.resize(icon, (n, n), interpolation=cv2.INTER_AREA))
+                       for key, icon in templates() if len(icon) == 18 for n in (11, 12, 13, 19, 20))
+    for element, icon in icons:
         scores = cv2.matchTemplate(small, icon, cv2.TM_CCOEFF_NORMED)
         mask = (scores >= .64) & (scores == cv2.dilate(scores, np.ones((5, 5), np.uint8)))
         if mask.sum() > 32:
@@ -62,8 +66,21 @@ def detect(frame, mode, count):
         if not rows or y - rows[-1][0] > 4:
             rows.append((y, []))
         rows[-1][1].append((x, element))
+    if mode == Mode.AS and count == 2:
+        # 末日节点卡可能夹杂孤立图标。不能把两个节点间距很远的图标拼成一组。
+        clusters = []
+        for y, group in rows:
+            group.sort()
+            start = 0
+            for end in range(1, len(group) + 1):
+                if end == len(group) or group[end][0] - group[end-1][0] > 26:
+                    if end - start >= 2:
+                        clusters.append((y, group[start:end]))
+                    start = end
+        rows = clusters
     if len(rows) != count:
         return ()
+    spacing = (10, 26) if mode == Mode.AS else (12, 22)
     left = []
     result = []
     for y, entries in rows:
@@ -72,9 +89,14 @@ def detect(frame, mode, count):
         group = frozenset(element for _, element in entries)
         if not 2 <= len(group) == len(entries) <= 3:
             return ()
-        if any(not 12 <= b[0] - a[0] <= 22 for a, b in zip(entries, entries[1:])):
+        if any(not spacing[0] <= b[0] - a[0] <= spacing[1] for a, b in zip(entries, entries[1:])):
             return ()
         result.append(group)
+    if mode == Mode.AS and count == 2 and rows[0][0] < 150 <= rows[1][0]:
+        # 两张卡内的弱点组可能未左对齐，要求每卡唯一且均在节点面板内。
+        if all(755 <= area[0] + x*2 <= 1769 and 203 <= area[1] + y*2 <= 747
+               for y, entries in rows for x, _ in entries) and rows[1][0] - rows[0][0] >= 80:
+            return tuple(result)
     if max(left) - min(left) > 12 or any(b[0] - a[0] < 32 for a, b in zip(rows, rows[1:])):
         return ()
     return tuple(result)
@@ -90,6 +112,7 @@ def read(auto, mode, count):
             shot = auto.take_screenshot()
             current = detect(shot[0], mode, count) if shot else ()
             if current and current == previous:
+                log.info(f"{mode.value}建议属性来自连续两帧一致的节点图标")
                 return current
             previous = current
     except (OSError, ValueError, cv2.error) as exc:
@@ -167,14 +190,14 @@ def _coverage(waves):
     return frozenset(e for e in common if sum(e in card for card in cards) * 2 >= len(cards))
 
 
-def _text(frame, box):
+def _text(frame, box, *, separator=""):
     from module.ocr import ocr
     if not isinstance(frame, Image.Image) or not frame.height or abs(frame.width / frame.height - 16/9) > .025:
         return ""
     image = frame.resize((1920, 1080)).crop(box).convert("RGB")
     try:
         lines = ocr.recognize_multi_lines(np.asarray(image)) or []
-        return "".join("".join(t.split()) for _, (t, confidence) in lines if confidence >= .88)
+        return separator.join("".join(t.split()) for _, (t, confidence) in lines if confidence >= .88)
     except (OSError, ValueError, cv2.error, RuntimeError) as exc:
         if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
             raise
@@ -198,6 +221,52 @@ def basic_boost(text):
     return "我方全体目标造成的普攻伤害提高" in text
 
 
+def effects(text):
+    """只匹配明确的我方收益，不因提及某类攻击就加分。"""
+    import re
+    return tuple(key for key in ("追加攻击", "持续伤害", "击破", "终结技")
+                 if re.search(r"我方(?:全体目标|目标|角色)?(?:造成的)?"+key+
+                              r"(?:伤害|特攻|效率|伤害量)?提高", text))
+
+
+def boss_brief(frame):
+    text = _text(frame, (80, 84, 1840, 965))
+    nodes = [i for i, keys in enumerate((("节点一", "节点—"), ("节点二",))) if any(k in text for k in keys)]
+    if len(nodes) != 1:
+        return None
+    return nodes[0], text
+
+
+def inspect_nodes(auto, encounters, hints):
+    """虚构看全局增益，末日只在同节点使用首领说明。"""
+    try:
+        shot = auto.take_screenshot()
+    except OSError:
+        log.warning("无法补读编队页，沿用已确认的节点信息")
+        shot = None
+    frame = shot[0] if isinstance(shot, tuple) and shot else None
+    pf = encounters[0].mode == Mode.PF
+    shared = _text(frame, (612, 130, 1890, 434)) if pf else ""
+    result = []
+    for i, e in enumerate(encounters):
+        text = shared
+        if not pf:
+            card = _text(frame, (755, 203 + i*272, 1770, 475 + i*272))
+            label = ("节点一", "节点—") if not i else ("节点二",)
+            other = ("节点二",) if not i else ("节点一", "节点—")
+            same = any(k in card for k in label) and not any(k in card for k in other)
+            text = hints.get(i, "") + "。" + (card if same else "")
+        boosts = effects(text)
+        if not pf and ("弱点击破后受到的伤害提高" in text or "弱点击破后受到伤害提高" in text):
+            boosts += ("破韧易伤",)
+        if not pf and "击败召唤物" in text and "削减" in text:
+            boosts += ("清召唤物",)
+        basic = basic_boost(text)
+        log.info(f"{e.mode.value}第{i+1}间增益与机制：" + ("、".join(boosts + (("普攻",) if basic else ())) or "未确认，仅按玩法与可用弱点"))
+        result.append(replace(e, intel=EnemyIntel(basic_boost=basic, effects=boosts)))
+    return tuple(result)
+
+
 def inspect_enemies(auto, check_owner, encounters):
     """只从常规混沌回忆编队页进入。识别不到入口不点击，返回失败禁止继续选人。"""
     title = (0, 0, .23, .15)
@@ -205,10 +274,14 @@ def inspect_enemies(auto, check_owner, encounters):
     marker = "./assets/images/forgottenhall/team1.png"
     check_owner()
     panel = auto.take_screenshot()
-    boost = basic_boost(_text(panel[0], (612, 170, 1890, 274))) if panel else False
+    text = _text(panel[0], (612, 170, 1890, 274)) if panel else ""
+    boost = basic_boost(text)
+    extra = effects(text)
+    if extra:
+        log.info("本层增益：" + "、".join(extra))
     if boost:
         log.info("本层增益：我方全体普攻伤害提高")
-    result = [replace(e, intel=EnemyIntel(basic_boost=True)) if boost else e for e in encounters]
+    result = [replace(e, intel=EnemyIntel(basic_boost=boost, effects=extra)) if boost or extra else e for e in encounters]
     for i, y in enumerate((722, 833)):
         check_owner()
         if not auto.find_element(marker, "image", .8, crop=team):
@@ -260,5 +333,5 @@ def inspect_enemies(auto, check_owner, encounters):
         if not elements and 2 <= len(coverage) <= 3:
             elements = coverage
             log.info(f"第{i+1}间使用两波共同弱点补足编队信息")
-        result[i] = replace(result[i], weaknesses=elements, intel=EnemyIntel(waves, boss, boost))
+        result[i] = replace(result[i], weaknesses=elements, intel=EnemyIntel(waves, boss, boost, extra))
     return tuple(result)

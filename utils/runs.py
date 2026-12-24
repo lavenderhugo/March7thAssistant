@@ -463,6 +463,14 @@ def register_failure_screenshot(path, *, error=None, kind="task"):
     """截图保存成功后立即绑定所在运行和步骤，兼顾返回 False 而不抛异常的任务。"""
     if not path:
         return
+    if kind == "challenge":
+        if _current_session:
+            record = _current_session.record
+            frames = list(record.get("challenge_frames", ()))
+            frames.append(dict(file=path, step=record.get("current_step"), time=_now_iso(),
+                               error=str(error or "")[:300], kind=kind))
+            publish_progress(challenge_frames=frames[-12:])
+        return
     global _failure_screenshot_count
     _failure_screenshot_count += 1
     if _current_session:
@@ -646,6 +654,7 @@ class RunSession:
             "args": list(argv or []),
             "invoker": invoker,
             "version": version,
+            "build": getattr(sys, "_m7a_build", None),
             "pid": pid,
             "pid_create_time": process_create_time(pid),
             "started_at": _now_iso(),

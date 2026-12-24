@@ -14651,3 +14651,19 @@ msgstr ""
 #: app/team_builder_dialog.py:412
 msgid "正在扫描游戏，完成后将自动生成推荐。"
 msgstr ""
+
+#: app/challenge_config_dialog.py:70
+msgid "沿用设置（示例队自动，已有队伍固定）"
+msgstr ""
+
+#: app/challenge_config_dialog.py:70
+msgid "自动扫描配队（保留已保存队伍）"
+msgstr ""
+
+#: app/challenge_config_dialog.py:71
+msgid "固定使用下方队伍"
+msgstr ""
+
+#: app/challenge_config_dialog.py:76
+msgid "配队来源"
+msgstr ""

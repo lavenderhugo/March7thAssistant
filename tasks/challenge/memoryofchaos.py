@@ -215,6 +215,17 @@ class MemoryOfChaos(BaseChallenge):
 
                 failed = auto.find_element("./assets/images/forgottenhall/again.png", "image", 0.9)
                 paused = not failed and auto.find_element("./assets/images/forgottenhall/pause.png", "image", 0.9)
+                if getattr(self, "room", None) and not (first_room or failed or paused):
+                    from .settlement import capture
+                    outcome, _ = capture(self, auto)
+                    if outcome is None:
+                        log.warning("混沌回忆未确认最终胜利，不记为通关")
+                        self.return_to_stage_list()
+                        return False
+                    if outcome is False:
+                        self.battle_failure("识别到失败结算", settled=True)
+                        self.return_to_stage_list()
+                        return False
                 if first_room or failed or paused:
                     signal = "出现再来一次" if failed else "暂停退出" if paused else "第一间提前结算"
                     self.battle_failure(signal, settled=True)
@@ -265,14 +276,11 @@ class MemoryOfChaos(BaseChallenge):
             if auto.click_element("./assets/images/share/base/RedExclamationMark.png", "image", 0.9, max_retries=5, crop=(1775.0 / 1920, 902.0 / 1080, 116.0 / 1920, 110.0 / 1080)):
                 time.sleep(1)
 
-                while auto.click_element("./assets/images/forgottenhall/receive.png", "image", 0.9, crop=(1081.0 / 1920, 171.0 / 1080, 500.0 / 1920, 736.0 / 1080)):
-                    auto.click_element("./assets/images/zh_CN/base/click_close.png", "image", 0.9, max_retries=10)
-                    time.sleep(1)
+                self.claim_available(auto, time.sleep)
 
                 Base.send_notification_with_screenshot(cfg.notify_template['LevelCleared'].format(name=self.name, level=self.max_level), NotificationLevel.ALL)
 
                 auto.press_key("esc")
                 time.sleep(1)
             else:
-                log.error("领取星琼失败")
-                Base.send_notification_with_screenshot(cfg.notify_template['LevelClearedWithIssue'].format(name=self.name, level=self.max_level), NotificationLevel.ERROR)
+                log.info("未检测到可领奖标记，领取状态未知")

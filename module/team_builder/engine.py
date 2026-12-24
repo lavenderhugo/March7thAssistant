@@ -24,8 +24,8 @@ def shortlist(pool, encounter, locked):
         buckets[2 if sustain(c) else 0 if damage else 1].append(c)
     ids = {c.id for bucket, limit in zip(buckets, (10, 10, 6)) for c in bucket[:limit]} | locked
     if encounter.intel:
-        # 最多为两种机制各补一个人。其余角色保留原有名额。
-        for flag in (1, 2):
+        # 最多为三种机制各补一个人。其余角色保留原有名额。
+        for flag in (1, 2, 4):
             match = max((c for c in pool if counter_traits(c.spec, encounter.intel) & flag),
                         key=prior, default=None)
             if match:

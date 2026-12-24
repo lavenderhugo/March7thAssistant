@@ -100,6 +100,7 @@ class EnemyIntel:
     waves: tuple[tuple[frozenset[Element], ...], ...] = ()
     boss: str = ""
     basic_boost: bool = False
+    effects: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

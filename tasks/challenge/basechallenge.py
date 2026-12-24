@@ -49,10 +49,11 @@ class BaseChallenge:
         for self.attempt in (1, 2):
             self.room = None
             self.settled = False
+            self.joint_retry = None
             yield True
             if getattr(self, "practice", False) or not self.settled or not self.room:
                 return
-            self.retry_room = self.room
+            self.retry_room = self.joint_retry or self.room
 
     def begin_room(self, room):
         if getattr(self, "refresh_teams", None):
@@ -64,6 +65,7 @@ class BaseChallenge:
             self.before_failure = None
             self.next_capture = 0
             self.auto_highlight = 0
+            self.ever_lit = False
             self.auto_clear = 0
 
     def observe_auto(self, camera, cfg, disabled):
@@ -79,8 +81,7 @@ class BaseChallenge:
             crop=(.83, 0, .07, .08), scale_range=(.65, 1.05))
         if not active:
             self.manual_frames = 0
-            if self.auto_highlight < 2:
-                self.auto_highlight = 0
+            self.auto_highlight = 0
             if self.auto_clear < 2:
                 self.auto_clear = 0
             return
@@ -111,7 +112,8 @@ class BaseChallenge:
             self.auto_highlight = 0
         elif self.auto_highlight < 2:
             self.auto_highlight += 1
-            if self.auto_highlight == 2:
+            if self.auto_highlight == 2 and not self.ever_lit:
+                self.ever_lit = True
                 log.info("连续两次识别到自动按钮高亮")
 
     def _remember_battle(self, camera):
@@ -132,7 +134,7 @@ class BaseChallenge:
             log.debug(f"战斗诊断帧不可用：{exc}")
 
     def _room_summary(self):
-        state = "按钮高亮" if self.auto_highlight >= 2 else "疑似开启" if self.auto_clear >= 2 else "未确认"
+        state = "按钮高亮" if self.auto_highlight >= 2 else "曾确认高亮" if self.ever_lit else "疑似开启" if self.auto_clear >= 2 else "未确认"
         return (f"{self.name} 第{self.floor}层 第{self.attempt}次 第{self.room}间，"
                 f"含秘技耗时 {monotonic() - self.room_started:.1f} 秒，自动键 {self.auto_presses} 次，"
                 f"自动状态{state}")
@@ -142,7 +144,11 @@ class BaseChallenge:
             self.check_team_owner()
             self.before_failure = None
             if getattr(self, "remember_result", None):
-                self.remember_result(self.room, True)
+                if not getattr(self, "joint_score", False):
+                    self.remember_result(self.room, True)
+                elif self.room == 2:
+                    self.remember_result(0, True)
+                    self.remember_result(1, True)
             log.info(self._room_summary() + "，分间流程完成")
 
     def battle_failure(self, signal, *, settled=False):
@@ -154,13 +160,17 @@ class BaseChallenge:
         reason = self._room_summary() + f"，{signal}，具体原因待核对"
         log.warning(reason)
         if self.before_failure is not None:
-            save_error_screenshot(log, error=self._room_summary() + "，结算前战斗画面", kind="step",
+            save_error_screenshot(log, error=self._room_summary() + "，结算前战斗画面", kind="challenge",
                                   frame=self.before_failure)
             self.before_failure = None
         self.check_team_owner()
         save_error_screenshot(log, error=reason, kind="step")
         if settled and signal not in ("暂停退出", "第一间提前结算") and getattr(self, "remember_result", None):
-            self.remember_result(self.room, False)
+            if getattr(self, "joint_retry", None):
+                # 总分不足只能确认该组合失败，不能据此判定任一队单独失败。
+                self.remember_result(0, False)
+            else:
+                self.remember_result(self.room, False)
 
     def prepare(self):
         '''切换场景并判断是否刷新'''
@@ -189,6 +199,20 @@ class BaseChallenge:
     def check_fight(self):
         '''检查战斗是否结束'''
         raise NotImplementedError
+
+    @staticmethod
+    def claim_available(camera, sleep):
+        claimed = 0
+        for _ in range(12):
+            if not camera.click_element("./assets/images/forgottenhall/receive.png", "image", 0.9,
+                                        crop=(1081/1920, 171/1080, 500/1920, 736/1080)):
+                break
+            if not camera.click_element("./assets/images/zh_CN/base/click_close.png", "image", 0.9, max_retries=10):
+                log.warning("已点击领取，奖励弹窗未确认")
+                break
+            claimed += 1
+            sleep(1)
+        log.info(f"确认奖励弹窗 {claimed} 次")
 
     def collect_rewards(self):
         '''领取奖励'''

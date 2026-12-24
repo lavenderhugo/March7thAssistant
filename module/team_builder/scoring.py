@@ -59,13 +59,26 @@ def counter_traits(spec, intel):
         flags |= 1
     if intel.basic_boost and spec.id in _BASIC:
         flags |= 2
+    for effect in intel.effects:
+        if ((effect == "追加攻击" and ("FUA_DPS" in spec.tags or "FUA_SUB_DPS" in spec.tags))
+                or (effect == "持续伤害" and ("DOT_DPS" in spec.tags or "DOT_DETONATOR" in spec.tags))
+                or (effect == "击破" and "BREAK_DPS" in spec.tags)
+                or (effect == "终结技" and spec.id in ("Acheron", "Argenti", "Yunli"))
+                or (effect == "清召唤物" and spec.path == Path.Erudition)):
+            flags |= 4
     return flags
 
 
 class _EnemyFit:
     """同一请求内按输出元素组合缓存覆盖率，避免每支候选队重复遍历卡片。"""
 
-    def __init__(self, specs, intel):
+    def __init__(self, specs, intel, encounter):
+        self.effects = intel.effects
+        self.mode = encounter.mode
+        self.area = tuple(s.path == Path.Erudition and ("HYPERCARRY_DPS" in s.roles or "SUB_DPS" in s.roles)
+                          for s in specs)
+        self.breaker = tuple("HYPERCARRY_DPS" in s.roles and (s.element in encounter.weaknesses
+                             or "WEAKNESS_IMPLANT" in s.tags or "COLORLESS_BREAK" in s.tags) for s in specs)
         self.cards = tuple(tuple(sum(_ELEMENT_BITS[e] for e in card) for card in wave)
                            for wave in intel.waves if wave)
         self.boss = intel.boss
@@ -75,7 +88,7 @@ class _EnemyFit:
             if "HYPERCARRY_DPS" in s.roles or "SUB_DPS" in s.roles else 0 for s in specs)
         self.traits = tuple(counter_traits(s, intel) for s in specs)
 
-    def adjust(self, indices, elem, suggested, reasons):
+    def adjust(self, indices, elem, suggested, reasons, mode):
         mask = flags = 0
         for i in indices:
             mask |= self.attack[i]
@@ -102,7 +115,25 @@ class _EnemyFit:
             if reasons is not None:
                 reasons.append(f"本层普攻增益适配，弱点分 +{min(3, 100-elem):.1f}")
             elem = min(100, elem + 3)
-        return elem
+        # 每队每类只计一次，不让多标签或辅助蹭到首领机制收益。
+        bonus = 0
+        if self.mode == "PF" and any(map(self.area.__getitem__, indices)):
+            bonus = 8
+            if reasons is not None:
+                reasons.append("虚构叙事：智识输出覆盖群怪")
+        if self.mode == "AS" and (suggested or "破韧易伤" in self.effects) and any(map(self.breaker.__getitem__, indices)):
+            bonus = 10 if "破韧易伤" in self.effects else 5
+            if reasons is not None:
+                reasons.append("末日幻影：主输出可削韧" + ("，首领破韧易伤" if bonus == 10 else ""))
+        if flags & 4:
+            bonus += 5
+            if reasons is not None:
+                reasons.append("输出匹配本层增益或机制（" + "、".join(self.effects) + "）")
+        if bonus:
+            if reasons is not None:
+                reasons.append(f"玩法分 {mode:.1f}→{min(100, mode+bonus):.1f}")
+            mode = min(100, mode + bonus)
+        return elem, mode
 
 
 class SearchContext:
@@ -113,7 +144,7 @@ class SearchContext:
         self.weights = WEIGHTS[encounter.mode]
         self.has_weakness = bool(encounter.weaknesses)
         specs = [c.spec for c in self.members]
-        self.enemy = _EnemyFit(specs, encounter.intel) if encounter.intel else None
+        self.enemy = _EnemyFit(specs, encounter.intel, encounter) if encounter.intel else None
         self.groups = tuple(s.exclusivity_group for s in specs)
         group_ids = dict.fromkeys(self.groups)
         bits = {g: 1 << i for i, g in enumerate(group_ids)}
@@ -316,11 +347,11 @@ def _eval_score(indices, ctx, *, parts=None, reasons=None):
                             reasons.append("全队命中时，辅助和生存位不再叠加第四份弱点收益")
                 elif reasons is not None:
                     reasons.append("仅靠植弱或无视弱点命中，弱点分为65，同属性辅助不追加分数")
-    if ctx.enemy:
-        elem = ctx.enemy.adjust(indices, elem, ctx.has_weakness, reasons)
     net = round(sum(map(ctx.sp.__getitem__, indices)), 8)
     sp = _sp_score(net)
     mode = sum(map(ctx.mode.__getitem__, indices)) / len(indices)
+    if ctx.enemy:
+        elem, mode = ctx.enemy.adjust(indices, elem, ctx.has_weakness, reasons, mode)
     if parts is not None:
         for i in indices:
             if ctx.members[i].durability:

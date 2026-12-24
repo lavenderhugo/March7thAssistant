@@ -979,3 +979,155 @@ def test_details_to_score_with_buff_and_fallback(monkeypatch):
     assert "机械臂" in "".join(result.reasons) and "普攻增益" in "".join(result.reasons)
     assert score_team(team, second).score == pytest.approx(score_team(team, original).score + .6)
     assert result.components["weakness"] <= 100
+
+
+@pytest.mark.parametrize("mode,prefix", [("memoryofchaos", "forgottenhall"), ("purefiction", "purefiction"),
+                                         ("apocalyptic", "apocalyptic")])
+def test_explicit_source_preserves_saved_teams(world, mode, prefix):
+    saved = [["Firefly", -1]]
+    setattr(challenge.cfg, prefix + "_team1", saved)
+    world.defaults[prefix + "_team_source"] = "manual"
+    assert challenge.start(mode) and world.scans == 0
+    world.defaults[prefix + "_team_source"] = "auto"
+    assert challenge.start(mode) and world.scans == 1
+    assert len(world.games[-1].team1) == 4 and saved == [["Firefly", -1]]
+
+
+def test_pf_result_requires_consistent_evidence():
+    from tasks.challenge.settlement import parse
+    rows = ["挑战失败", "积分8400", "节点—5600", "节点二 2800", "通关目标", "获得30000分"]
+    assert parse(rows) == (False, 8400, (5600, 2800), 30000)
+    assert parse(rows[1:])[0] is False
+    assert parse(["挑战成功", *rows[1:]])[0] is None
+    assert parse(["挑战结束", "获得30000分"])[0] is None
+    assert parse(["积分8401", *rows[2:]])[2] is None
+    assert parse(["挑战成功", "积分40000", "节点一10000", "节点二30000"])[0] is True
+
+
+def test_apocalyptic_nodes_effects_and_noise(monkeypatch):
+    from tasks.challenge import weakness
+    from module.team_builder import Mode
+    rows = (("Fire", "Physical"), ("Ice", "Lightning"))
+    image = _panel([["Wind"], *rows])
+    assert weakness.detect(image, Mode.AS, 2) == tuple(map(frozenset, rows))
+    assert not weakness.detect(image, Mode.PF, 2)
+    monkeypatch.setattr(weakness, "_text", lambda *a: "节点一首领弱点击破后受到的伤害提高")
+    brief = weakness.boss_brief(image)
+    assert brief[0] == 0
+    camera = Mock()
+    camera.take_screenshot.return_value = (image,)
+    nodes = weakness.inspect_nodes(camera, [EncounterConfig(Mode.AS)] * 2, dict([brief]))
+    assert nodes[0].intel.effects == ("破韧易伤",) and not nodes[1].intel.effects
+    assert weakness.effects("我方全体目标造成的追加攻击伤害提高") == ("追加攻击",)
+    assert not weakness.effects("敌方全体目标造成的追加攻击伤害提高")
+
+
+def test_joint_retry_and_no_unverified_win(world, monkeypatch):
+    from tasks.challenge import purefiction, settlement, weakness
+    from tasks.base import task_steps
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(purefiction, "time", SimpleNamespace(sleep=Mock(), monotonic=lambda: 1))
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: key == "返回虚构叙事"
+    monkeypatch.setattr(purefiction, "auto", camera)
+    monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(["Physical", "Lightning"]), frozenset(["Fire", "Quantum"])))
+    assert challenge.start("purefiction")
+    game = world.games[-1]
+    game.return_to_stage_list = Mock()
+    game.is_battle_active = lambda: False
+    attempts = game.attempts(4)
+    assert next(attempts)
+    game.refresh_teams(game, camera, 2)
+    previous = game.last_groups
+    game.begin_room(2)
+    monkeypatch.setattr(settlement, "capture", lambda *_: (False, (5600, 2800)))
+    assert not game.check_fight(5, final=True)
+    from tasks.challenge.auto_team import _recent_failures, _feedback_key, _pair
+    saved = _recent_failures(game.history_target.with_suffix(".PF.4.feedback.json"), _feedback_key(game.floor_encounters))
+    assert set(saved) == {0} and saved[0][1] == _pair(previous)
+    assert next(attempts) and game.retry_room == (5600, 2800)
+    game.refresh_teams(game, camera, 2)
+    assert len(set.union(*map(set, game.last_groups))) == 8
+    assert game.last_groups != previous
+    game.begin_room(2)
+    monkeypatch.setattr(settlement, "capture", lambda *_: (None, None))
+    assert not game.check_fight(5, final=True) and not game.settled
+    assert not list(attempts)
+
+
+def test_challenge_frames_do_not_replace_error_or_cross_sessions(tmp_path, monkeypatch):
+    from utils import runs
+    monkeypatch.setattr(runs, "runs_dir", lambda: str(tmp_path))
+    session = runs.RunSession(dict(run_id=runs.new_run_id(), screenshot="error", frames=[]))
+    monkeypatch.setattr(runs, "_current_session", session)
+    marker = runs.failure_screenshot_marker()
+
+    def action():
+        for i in range(15):
+            runs.register_failure_screenshot(f"{i}.png", kind="challenge")
+        return True
+
+    assert runs.observe_step("apocalyptic", action)()
+    assert runs.failure_screenshot_marker() == marker and not session.record["frames"]
+    assert len(session.record["challenge_frames"]) == 12
+    other = runs.RunSession(dict(run_id=runs.new_run_id()))
+    monkeypatch.setattr(runs, "_current_session", other)
+    assert not other.record.get("challenge_frames")
+
+
+@pytest.mark.parametrize("outcome,expected", [(True, True), (None, False), (False, False)])
+def test_apocalyptic_back_button_alone_is_not_a_win(world, monkeypatch, outcome, expected):
+    from tasks.challenge import apocalyptic, settlement
+    from tasks.base import task_steps
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(apocalyptic, "time", SimpleNamespace(sleep=Mock(), monotonic=lambda: 1))
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith("back.png")
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+    monkeypatch.setattr(settlement, "capture", lambda *_: (outcome, None))
+    assert challenge.start("apocalyptic")
+    game = world.games[-1]
+    game.return_to_stage_list = Mock()
+    assert next(game.attempts(4))
+    game.begin_room(2)
+    assert game.check_fight(5) is expected
+    assert game.settled == (outcome is False)
+
+
+def test_intel_bonus_is_mode_specific_and_capped():
+    from module.team_builder import load_catalog, score_team, RosterEntry, Mode
+    from module.team_builder.models import EnemyIntel
+    catalog = load_catalog()
+    team = [RosterEntry(catalog.resolve(k)) for k in ("Himeko", "Herta", "RuanMei", "Gallagher")]
+    for mode, effects in [(Mode.PF, ("追加攻击",)), (Mode.AS, ("破韧易伤",))]:
+        plain = score_team(team, EncounterConfig(mode, frozenset(["Fire"])))
+        boosted = score_team(team, EncounterConfig(mode, frozenset(["Fire"]), intel=EnemyIntel(effects=effects)))
+        assert 100 >= boosted.components["mode"] > plain.components["mode"]
+        assert any(("群怪" if mode == Mode.PF else "易伤") in reason for reason in boosted.reasons)
+
+
+def test_apocalyptic_small_icons_in_two_offset_cards():
+    from PIL import Image
+    from module.team_builder import Mode
+    from tasks.challenge.weakness import detect
+
+    image = _panel([])
+    for (x, y), names in [((1040, 286), ["fire", "wind"]), ((1420, 614), ["ice", "lightning"]),
+                          ((900, 614), ["physical"])]:
+        for i, name in enumerate(names):
+            with Image.open(f"assets/images/share/character_panel/element_{name}.png") as icon:
+                image.paste(icon.convert("RGB").resize((24, 24)), (x + i*26, y))
+    assert detect(image, Mode.AS, 2) == ({"Fire", "Wind"}, {"Ice", "Lightning"})
+
+
+def test_manual_examples_blocked_and_auto_stellar_preserves_third(world):
+    world.defaults["forgottenhall_team_source"] = "manual"
+    with pytest.raises(RuntimeError, match="示例"):
+        challenge.start("memoryofchaos")
+    assert not world.games and not world.scans
+    world.defaults.update(forgottenhall_team_source="auto", forgottenhall_stellar_enable=True,
+                          forgottenhall_team3=[["Firefly", -1]])
+    challenge.cfg.forgottenhall_level = [12]
+    assert challenge.start("memoryofchaos")
+    assert len(world.games[-1].stellar.team3) == 4
+    assert world.defaults["forgottenhall_team3"] == [["Firefly", -1]]

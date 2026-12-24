@@ -64,6 +64,18 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         level_row.addWidget(self.last_level)
         layout.addLayout(level_row)
 
+        self.source = None
+        if hasattr(self, "builderButton"):
+            self.source = ComboBox(content)
+            self.source.addItems([tr("沿用设置（示例队自动，已有队伍固定）"), tr("自动扫描配队（保留已保存队伍）"),
+                                  tr("固定使用下方队伍")])
+            self.sources = ("inherit", "auto", "manual")
+            current = cfg.get_value(f"{prefix}_team_source", "inherit")
+            self.source.setCurrentIndex(self.sources.index(current) if current in self.sources else 0)
+            row = QHBoxLayout()
+            row.addWidget(BodyLabel(tr("配队来源") + f" · {edition.BUILD}", content))
+            row.addWidget(self.source)
+            layout.addLayout(row)
         self.stellar_enable = None
         if prefix in ("purefiction", "forgottenhall", "apocalyptic"):
             self.stellar_enable = CheckBox(tr("启用星启模式"), content)
@@ -202,6 +214,8 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         for character, technique, name, count in changes:
             character.setCurrentText(name)
             technique.setCurrentIndex(technique.findData(count))
+        if self.source is not None and self.source.currentIndex() == 1:
+            self.source.setCurrentIndex(2)
         self.select_team(0)
         if nodes == 3 and (not self.stellar_enable.isChecked() or self.last_level.value() != self.highest_level):
             InfoBar.info(title=tr("智能配队"), content=tr("已填入三队；第三队需开启星启模式且关卡包含最高关才会生效"),
@@ -232,6 +246,8 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         values = {f"{self.prefix}_level": [self.first_level.value(), self.last_level.value()]}
         if self.stellar_enable is not None:
             values[f"{self.prefix}_stellar_enable"] = self.stellar_enable.isChecked()
+        if self.source is not None:
+            values[f"{self.prefix}_team_source"] = self.sources[self.source.currentIndex()]
         for index, rows in enumerate(self.team_rows, 1):
             team = [[reverse.get(character.text(), character.text()), technique.currentData()]
                     for character, technique in rows if character.text().strip()]
@@ -245,6 +261,8 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         seen = set()
         team_count = 3 if (self.stellar_enable is not None and self.stellar_enable.isChecked()
                            and self.last_level.value() == self.highest_level) else 2
+        if self.source is not None and self.source.currentIndex() == 1:
+            team_count = 0
         for index, rows in enumerate(self.team_rows[:team_count], 1):
             selected_rows = [(character, technique) for character, technique in rows if character.text().strip()]
             characters = [character.text() for character, _ in selected_rows]
@@ -316,7 +334,11 @@ class ChallengeConfigCard(SettingCard):
             mode_changed = (self.prefix in ("purefiction", "forgottenhall", "apocalyptic") and
                             values[f"{self.prefix}_stellar_enable"] != bool(
                                 cfg.get_value(f"{self.prefix}_stellar_enable", False)))
-            if range_changed or mode_changed:
+            source = f"{self.prefix}_team_source"
+            if values.get(source) == "auto":
+                for index in (1, 2, 3):
+                    values.pop(f"{self.prefix}_team{index}", None)
+            if range_changed or mode_changed or (source in values and values[source] != cfg.get_value(source, "inherit")):
                 values[f"{self.prefix}_timestamp"] = 0
             try:
                 cfg.set_values(values)

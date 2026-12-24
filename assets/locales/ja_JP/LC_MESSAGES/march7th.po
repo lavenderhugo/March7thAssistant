@@ -15045,3 +15045,19 @@ msgstr ""
 #: app/team_builder_dialog.py:412
 msgid "正在扫描游戏，完成后将自动生成推荐。"
 msgstr "スキャン中です。完了後に編成を自動で提案します。"
+
+#: app/challenge_config_dialog.py:70
+msgid "沿用设置（示例队自动，已有队伍固定）"
+msgstr "従来どおり（サンプル編成のみ自動）"
+
+#: app/challenge_config_dialog.py:70
+msgid "自动扫描配队（保留已保存队伍）"
+msgstr "自動スキャン・編成（保存済み編成は保持）"
+
+#: app/challenge_config_dialog.py:71
+msgid "固定使用下方队伍"
+msgstr "下の編成を使用"
+
+#: app/challenge_config_dialog.py:76
+msgid "配队来源"
+msgstr "編成方法"

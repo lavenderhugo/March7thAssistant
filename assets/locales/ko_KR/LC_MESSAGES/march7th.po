@@ -15073,3 +15073,19 @@ msgstr ""
 #: app/team_builder_dialog.py:412
 msgid "正在扫描游戏，完成后将自动生成推荐。"
 msgstr "게임을 스캔하는 중입니다. 완료되면 자동으로 파티를 추천합니다."
+
+#: app/challenge_config_dialog.py:70
+msgid "沿用设置（示例队自动，已有队伍固定）"
+msgstr "기존 방식 유지 (예시 파티만 자동)"
+
+#: app/challenge_config_dialog.py:70
+msgid "自动扫描配队（保留已保存队伍）"
+msgstr "자동 스캔 및 편성 (저장된 파티 유지)"
+
+#: app/challenge_config_dialog.py:71
+msgid "固定使用下方队伍"
+msgstr "아래 파티 고정 사용"
+
+#: app/challenge_config_dialog.py:76
+msgid "配队来源"
+msgstr "파티 구성 방식"

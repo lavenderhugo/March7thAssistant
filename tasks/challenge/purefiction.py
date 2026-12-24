@@ -12,6 +12,8 @@ from tasks.base.task_steps import optional_reward
 
 
 class PureFiction(BaseChallenge):
+    joint_score = True
+
     def __init__(self, team1, team2, level_range=(1, 4), hotkey_technique="e", auto_battle_detect_enable=True, *, team3=None, stellar_enable=False) -> None:
         super().__init__("虚构叙事", 12, hotkey_technique, auto_battle_detect_enable)
         self.team1 = team1
@@ -77,6 +79,10 @@ class PureFiction(BaseChallenge):
 
             time.sleep(2)
             self.return_to_stage_list()
+            if getattr(self, "refresh_teams", None):
+                point = self.find_level(level)
+                after = self.judge_stars(point) if point else None
+                log.info(f"第{level}层历史最佳星数 {stars} → {after if after is not None else '未确认'}，与本次得分分别记录")
         return True
 
     def find_level(self, level, max_retries=4):
@@ -212,6 +218,16 @@ class PureFiction(BaseChallenge):
                     failed = bool(
                         auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True)
                         or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9))
+                    if getattr(self, "room", None):
+                        from .settlement import capture
+                        outcome, scores = capture(self, auto)
+                        if not failed and outcome is None:
+                            log.warning("无法确认虚构叙事结算，停止本层，不记录败队")
+                            self.return_to_stage_list()
+                            return False
+                        failed = failed or not outcome or not final
+                        if failed and final:
+                            self.joint_retry = scores or (None, None)
                     if failed:
                         self.battle_failure("识别到失败结算", settled=True)
                     self.return_to_stage_list()
@@ -262,14 +278,11 @@ class PureFiction(BaseChallenge):
             if auto.click_element("./assets/images/share/base/RedExclamationMark.png", "image", 0.9, max_retries=5, crop=(1775.0 / 1920, 902.0 / 1080, 116.0 / 1920, 110.0 / 1080)):
                 time.sleep(1)
 
-                while auto.click_element("./assets/images/forgottenhall/receive.png", "image", 0.9, crop=(1081.0 / 1920, 171.0 / 1080, 500.0 / 1920, 736.0 / 1080)):
-                    auto.click_element("./assets/images/zh_CN/base/click_close.png", "image", 0.9, max_retries=10)
-                    time.sleep(1)
+                self.claim_available(auto, time.sleep)
 
                 Base.send_notification_with_screenshot(cfg.notify_template['LevelCleared'].format(name=self.name, level=self.max_level), NotificationLevel.ALL)
 
                 auto.press_key("esc")
                 time.sleep(1)
             else:
-                log.error("领取星琼失败")
-                Base.send_notification_with_screenshot(cfg.notify_template['LevelClearedWithIssue'].format(name=self.name, level=self.max_level), NotificationLevel.ERROR)
+                log.info("未检测到可领奖标记，领取状态未知")

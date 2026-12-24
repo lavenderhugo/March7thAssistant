@@ -515,3 +515,28 @@ def test_persistent_rollback_error_blocks_tasks_until_recovery(current, tmp_path
     data_migration.initialize(current.install, override=current.root)
     assert current.path(paths.CONFIG).read_bytes() == OLD[paths.CONFIG]
     assert not os.getenv(paths.RECOVERY_ENV)
+
+
+def test_smart_success_keeps_only_selected_challenge_frames(current, monkeypatch):
+    from PIL import Image
+    from utils import diagnostic_screenshot
+
+    monkeypatch.setattr(diagnostic_screenshot, "_local_ocr", lambda _: [])
+    for i in (1, 2):
+        rid = f"20261206-150000-000{i}"
+        image = current.root / f"logs/screenshots/private-{i}.png"
+        image.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (1920, 1080), "white").save(image)
+        record = dict(run_id=rid, status="success", task="apocalyptic", build="abcde123",
+                      challenge_frames=[dict(file=str(image), kind="challenge", error=f"node{i}")])
+        write(current.root, f"logs/runs/{rid}.json", json.dumps(record).encode())
+        write(current.root, f"logs/runs/{rid}.log", b"done")
+    destination, skipped = data.run_diagnostics(rid)
+    assert not skipped
+    with zipfile.ZipFile(destination) as archive:
+        report = json.loads(archive.read(rid + ".json"))
+        assert report["build"] == "abcde123" and not report["screenshot"]
+        assert len(report["frames"]) == 1 and report["frames"][0]["error"] == "node2"
+        assert report["frames"][0]["screenshot"] in archive.namelist()
+        assert "private-" not in str(report) and "node1" not in str(report)
+        assert json.loads(archive.read("manifest.json"))["screenshots"] == 1

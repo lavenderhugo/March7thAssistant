@@ -85,6 +85,10 @@ class Apocalyptic(BaseChallenge):
 
             # 常规结算的首次点击可能只展开详细积分；需要再次点击返回并确认主页。
             self.return_to_stage_list()
+            if getattr(self, "refresh_teams", None):
+                point = self.find_level(level)
+                after = self.judge_stars(point) if point else None
+                log.info(f"第{level}层历史最佳星数 {stars} → {after if after is not None else '未确认'}")
         return True
 
     def find_level(self, level, max_retries=4):
@@ -129,6 +133,7 @@ class Apocalyptic(BaseChallenge):
         '''开始挑战'''
         for status in self.attempts(level):
             log.info(f"开始挑战第{level:02}层")
+            self.boss_hints = {}
             if not self._open_regular_teams(level):
                 return False
 
@@ -190,6 +195,12 @@ class Apocalyptic(BaseChallenge):
                 button = auto.find_element(["下一步", "前往编队"], "text",
                                            take_screenshot=False, include=False)
                 if button:
+                    if getattr(self, "refresh_teams", None):
+                        from .weakness import boss_brief
+                        self.check_team_owner()
+                        brief = boss_brief(auto.screenshot)
+                        if brief:
+                            self.boss_hints[brief[0]] = brief[1]
                     auto.click_element_with_pos(button)
                 elif (auto.find_element("角色列表", "text", need_ocr=False, include=False)
                       or (auto.find_element(["角色编队", "编队"], "text", need_ocr=False, include=False)
@@ -289,6 +300,16 @@ class Apocalyptic(BaseChallenge):
 
         return True
 
+    def _failed_node(self):
+        self.battle_failure("识别到失败结算")
+        if auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
+            if getattr(self, "room", None):
+                self.return_to_stage_list()
+                self.settled = True
+                if getattr(self, "remember_result", None):
+                    self.remember_result(self.room, False)
+        return False
+
     def check_fight(self, timeout, *, final=False):
         '''检查战斗是否结束'''
         if final:
@@ -300,25 +321,32 @@ class Apocalyptic(BaseChallenge):
             if auto.find_element("./assets/images/apocalyptic/next_node.png", "image", 0.9):
                 # 挑战失败
                 if auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9):
-                    self.battle_failure("识别到失败结算")
-                    returned = auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10)
-                    self.settled = bool(returned)
-                    return False
+                    return self._failed_node()
                 # 前往下一节点
                 else:
-                    auto.click_element("./assets/images/apocalyptic/next_node.png", "image", 0.9)
-                    return True
+                    if getattr(self, "room", None) and self.room != 1:
+                        log.warning("第二间仍显示下一节点，未确认最终结算")
+                        return False
+                    return bool(auto.click_element("./assets/images/apocalyptic/next_node.png", "image", 0.9))
             elif auto.find_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
-                # 挑战失败
-                if auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9):
-                    self.battle_failure("识别到失败结算")
-                    returned = auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10)
-                    self.settled = bool(returned)
-                    return False
+                outcome = None
+                if getattr(self, "room", None):
+                    from .settlement import capture
+                    outcome, _ = capture(self, auto)
+                if outcome is False or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9):
+                    return self._failed_node()
                 else:
-                    auto.click_element("挑战结束", "text", max_retries=10, crop=(0, 0, 1, 1), include=True)
+                    expanded = auto.click_element("挑战结束", "text", max_retries=10, crop=(0, 0, 1, 1), include=True)
                     time.sleep(2)
+                    if getattr(self, "room", None) and expanded and outcome is None:
+                        outcome, _ = capture(self, auto)
+                        if outcome is False:
+                            return self._failed_node()
                     if auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
+                        if getattr(self, "room", None) and (self.room != 2 or outcome is None):
+                            self.return_to_stage_list()
+                            log.warning("末日幻影未确认最终胜利，不记为通关")
+                            return False
                         return True
                     else:
                         return False
@@ -385,19 +413,16 @@ class Apocalyptic(BaseChallenge):
         if auto.click_element("./assets/images/share/base/RedExclamationMark.png", "image", 0.9, max_retries=5, crop=(24.0 / 1920, 769.0 / 1080, 221.0 / 1920, 138.0 / 1080)):
             time.sleep(1)
 
-            while auto.click_element("./assets/images/forgottenhall/receive.png", "image", 0.9, crop=(1081.0 / 1920, 171.0 / 1080, 500.0 / 1920, 736.0 / 1080)):
-                auto.click_element("./assets/images/zh_CN/base/click_close.png", "image", 0.9, max_retries=10)
-                time.sleep(1)
+            self.claim_available(auto, time.sleep)
 
             if self.max_level > 0:
                 Base.send_notification_with_screenshot(cfg.notify_template['LevelCleared'].format(name=self.name, level=self.max_level), NotificationLevel.ALL)
             else:
-                log.info("末日幻影奖励领取完成")
+                log.info("末日幻影奖励检查完成")
 
             auto.press_key("esc")
             time.sleep(1)
         elif self.stellar.enabled:
             log.info("末日幻影没有发现可领取的奖励")
         else:
-            log.error("领取星琼失败")
-            Base.send_notification_with_screenshot(cfg.notify_template['LevelClearedWithIssue'].format(name=self.name, level=self.max_level), NotificationLevel.ERROR)
+            log.info("未检测到可领奖标记，领取状态未知")

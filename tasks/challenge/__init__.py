@@ -33,9 +33,20 @@ class ChallengeManager:
         game_mode = self.game_modes.get(mode)
         if mode == "memoryone":
             return game_mode.run(count)
-        if edition.SMART_TEAM and (game_mode.team1, game_mode.team2) == _EXAMPLE_TEAMS:
-            from .auto_team import prepare
-            prepare(game_mode, mode, cfg)
+        if edition.SMART_TEAM:
+            from module.logger import log
+            prefix = "forgottenhall" if mode == "memoryofchaos" else mode
+            source = cfg.get_value(f"{prefix}_team_source", "inherit")
+            example = (game_mode.team1, game_mode.team2) == _EXAMPLE_TEAMS
+            if source == "manual" and example:
+                raise RuntimeError("固定配队仍为示例，请设置自己的队伍或切换为自动配队。")
+            game_mode.force_auto = source == "auto"
+            automatic = game_mode.force_auto or example
+            label = "自动配队" if automatic else "固定队伍"
+            log.info(f"SmartTeam {edition.BUILD} {game_mode.name} 配队来源：{label}，设置={source}")
+            if automatic:
+                from .auto_team import prepare
+                prepare(game_mode, mode, cfg)
         return game_mode.run()
 
 

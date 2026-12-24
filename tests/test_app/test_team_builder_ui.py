@@ -634,3 +634,16 @@ def test_single_floor_requires_confirmation_and_account(setup, qtbot, monkeypatc
     assert command["args"] == "forgottenhall"
     floor, token = command["smart_practice"]
     assert floor == "7" and token.startswith("scan-")
+
+
+@pytest.mark.parametrize("prefix", ["forgottenhall", "purefiction", "apocalyptic"])
+def test_auto_source_saved_without_replacing_manual_teams(setup, monkeypatch, prefix):
+    setup.state[prefix + "_team1"] = [["Firefly", -1]]
+    editor = setup.make(prefix)
+    editor.source.setCurrentIndex(1)
+    assert editor.validate_inputs()
+    save(setup, monkeypatch, editor)
+    values = setup.cfg.set_values.call_args.args[0]
+    assert values[prefix + "_team_source"] == "auto" and values[prefix + "_timestamp"] == 0
+    assert not any(prefix + "_team" + str(i) in values for i in (1, 2, 3))
+    assert setup.state[prefix + "_team1"] == [["Firefly", -1]]

@@ -77,6 +77,9 @@ def save_error_screenshot(logger, *, propagate_errors=(), error=None, kind="task
                 return None
             image.save(filepath)
             runs.register_failure_screenshot(filepath, error=error, kind=kind)
+            if kind == "challenge":
+                logger.info("已保存挑战诊断画面")
+                return filepath
             logger.info(f"错误截图已保存: {filepath}")
             notice_key = runs._current_session.run_id if runs._current_session else None
             if notice_key not in _notified_runs:

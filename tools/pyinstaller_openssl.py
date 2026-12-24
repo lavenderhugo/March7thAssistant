@@ -6,6 +6,17 @@ OPENSSL_DLLS = ("libssl-3-x64.dll", "libcrypto-3-x64.dll")
 
 OPENSSL_RUNTIME_HOOKS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyi_rth_openssl_env.py")]
 if os.environ.get("M7A_BUILD_SMART_TEAM") == "1":
+    import re
+    import tempfile
+
+    sha = os.environ.get("GITHUB_SHA", "")
+    if re.fullmatch("[a-fA-F0-9]{40}", sha):
+        # 三个打包进程独立生成，运行时无需 Git 或环境变量。
+        _hooks = tempfile.TemporaryDirectory()
+        build_hook = os.path.join(_hooks.name, "pyi_rth_smart_build.py")
+        with open(build_hook, "w", encoding="ascii") as stream:
+            stream.write(f"import sys\nsys._m7a_build = '{sha[:8]}'\n")
+        OPENSSL_RUNTIME_HOOKS.append(build_hook)
     OPENSSL_RUNTIME_HOOKS.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyi_rth_smart_team.py"))
 
 

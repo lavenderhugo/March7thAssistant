@@ -1,0 +1,53 @@
+"""结算页只信明确的胜负文字与可对账的积分，不把返回按钮当作胜利。"""
+import re
+
+from PIL import Image
+
+from module.logger import log
+from tasks.base import task_steps
+from .weakness import _text
+
+
+def parse(lines):
+    rows = ["".join(line.split()).replace(",", "").replace("，", "") for line in lines]
+
+    def number(pattern, limit):
+        values = {int(m[1]) for row in rows if (m := re.fullmatch(pattern, row))}
+        if len(values) == 1 and max(values) <= limit:
+            return values.pop()
+
+    total = number(r"(?:总?积分|得分)[:：]?(\d{1,5})", 80000)
+    first = number(r"节点[一—-][:：]?(\d{1,5})", 40000)
+    second = number(r"节点二[:：]?(\d{1,5})", 40000)
+    scores = None
+    if first is not None and second is not None and first + second == total:
+        scores = (first, second)
+    targets = [int(m[1]) for row in rows if (m := re.fullmatch(r"获得(\d{4,5})分", row))]
+    target = min(targets, default=None)
+    success = any(row in ("挑战成功", "挑战胜利", "战斗胜利", "挑战达成") for row in rows)
+    failure = any(row in ("挑战失败", "战斗失败") for row in rows)
+    if scores and target and total < target and "通关目标" in rows:
+        failure = True
+    return (success if success != failure else None), total, scores, target
+
+
+def capture(game, camera):
+    game.check_team_owner()
+    try:
+        shot = camera.take_screenshot()
+    except (OSError, RuntimeError) as exc:
+        if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
+            raise
+        shot = None
+    frame = shot[0] if isinstance(shot, tuple) and shot else None
+    if not isinstance(frame, Image.Image):
+        log.warning("结算截图不可用")
+        return None, None
+    game.check_team_owner()
+    task_steps.save_error_screenshot(log, error=game._room_summary() + "，结算画面", kind="challenge", frame=frame)
+    text = _text(frame, (450, 200, 1470, 846), separator="\n")
+    result, total, scores, target = parse(text.splitlines())
+    state = {True: "胜利", False: "失败", None: "未确认"}[result]
+    log.info(f"{game.name}结算识别 {state}，积分 {total if total is not None else '未知'}，"
+             f"分间 {scores or '未核对'}，可见最低目标 {target or '未知'}")
+    return result, scores

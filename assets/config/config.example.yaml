@@ -333,6 +333,7 @@ genshin_starRail_fps_unlocker_path: .\3rdparty\Genshin_StarRail_fps_unlocker
 
 # 忘却之庭配置
 forgottenhall_enable: false # 是否启用混沌回忆功能。true 开启，false 关闭。
+forgottenhall_team_source: inherit # SmartTeam 配队来源：inherit 沿用，auto 自动，manual 固定
 forgottenhall_stellar_enable: false # 是否启用混沌回忆星启模式；默认使用常规模式。
 forgottenhall_level: # 混沌回忆关卡范围，设置允许尝试的关卡等级范围。
   - 10
@@ -365,6 +366,7 @@ forgottenhall_timestamp: 0 # 上次运行混沌回忆的时间戳，用于记录
 
 # 虚构叙事配置
 purefiction_enable: false # 是否启用虚构叙事功能。true 开启，false 关闭。
+purefiction_team_source: inherit # SmartTeam 配队来源：inherit 沿用，auto 自动，manual 固定
 purefiction_stellar_enable: false # 是否启用虚构叙事星启模式；默认使用常规模式。
 purefiction_level: # 虚构叙事关卡范围，设置允许尝试的关卡等级范围。
   - 3
@@ -397,6 +399,7 @@ purefiction_timestamp: 0 # 上次运行虚构叙事的时间戳，用于记录�
 
 # 末日幻影配置
 apocalyptic_enable: false # 是否启用末日幻影功能。true 开启，false 关闭。
+apocalyptic_team_source: inherit # SmartTeam 配队来源：inherit 沿用，auto 自动，manual 固定
 apocalyptic_stellar_enable: false # 是否启用末日幻影星启模式；默认使用常规模式。
 apocalyptic_level: # 末日幻影关卡范围，设置允许尝试的关卡等级范围。
   - 3

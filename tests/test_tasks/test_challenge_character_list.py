@@ -289,12 +289,14 @@ def test_auto_trailblazer_matches_other_portrait_on_same_path(roster):
     assert roster.selected == ['CaelumRemembrance']
 
 
-def test_two_costumes_across_pages_and_recheck(roster):
+@pytest.mark.parametrize("automatic", [False, True])
+def test_two_costumes_across_pages_and_recheck(roster, automatic, monkeypatch):
+    monkeypatch.setattr(character_list.edition, "SMART_TEAM", True)
     roster.row = {"FireflySpringMissive": 0, "RuanMeiPlumblossomLetter": 12}
     for key in (*roster.row, "Firefly", "RuanMei"):
         roster.templates[key] = np.array(Image.open(f"assets/images/share/character/{key}.png").convert("RGB"))
     picker = character_list.CharacterList(roster)
-    picker.auto_trailblazer = True
+    picker.auto_trailblazer = automatic
     team = [["Firefly", -1], ["RuanMei", 0]]
     picker.begin(team)
     assert picker.select(team)

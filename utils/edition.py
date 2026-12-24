@@ -2,6 +2,7 @@
 import os
 import sys
 
+BUILD = getattr(sys, "_m7a_build", "local")
 SMART_TEAM = getattr(sys, "_m7a_smart_team", False)
 
 

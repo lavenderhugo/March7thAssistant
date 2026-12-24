@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from module.logger import log
+from utils import edition
 from tasks.base.list_drag import changed_ratio, drag_list
 
 
@@ -136,14 +137,14 @@ class CharacterList:
 
     def _scan(self, names):
         pending = set(names)
-        if self.auto_trailblazer:
+        if self.auto_trailblazer or edition.SMART_TEAM:
             from module.team_builder.catalog import SKINS
             alternatives = {}
             for name in pending:
                 self.portraits.pop(name, None)
                 base = SKINS.get(name, name)
                 variants = [base, *(k for k, v in SKINS.items() if v == base)]
-                if name.startswith(("Stelle", "Caelum")):
+                if self.auto_trailblazer and name.startswith(("Stelle", "Caelum")):
                     variants.append(("Caelum" if name.startswith("Stelle") else "Stelle") + name[6:])
                 alternatives[name] = [key for key in variants if key != name]
         frame = self._top()
@@ -156,14 +157,14 @@ class CharacterList:
                     frame = self._capture()
                 for name in sorted(pending):
                     pos = self._match(name, frame)
-                    if not pos and self.auto_trailblazer:
+                    if not pos and (self.auto_trailblazer or edition.SMART_TEAM):
                         for other in alternatives[name]:
                             pos = self._match(other, frame)
                             if pos:
                                 self.portraits[name] = other
                                 break
                     if pos:
-                        if self.auto_trailblazer:
+                        if self.auto_trailblazer or name in self.portraits:
                             log.info(f"选人定位 第{page + 1}页 {name}，头像 {self.portraits.get(name, name)}，行位置 {pos.y}")
                         self.positions[name] = pos
                         pending.remove(name)
