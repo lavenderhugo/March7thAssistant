@@ -10,7 +10,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Gepard"
+    ],
     "default_technique_count": 0,
     "name_zh": "阿兰",
     "name_en": "Arlan",
@@ -18,7 +20,8 @@
     "element": "Lightning",
     "rarity": 4,
     "exclusivity_group": "Arlan",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Asta": {
     "roles": [
@@ -31,7 +34,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Himeko",
+      "Hook"
+    ],
     "default_technique_count": 0,
     "name_zh": "艾丝妲",
     "name_en": "Asta",
@@ -39,7 +45,8 @@
     "element": "Fire",
     "rarity": 4,
     "exclusivity_group": "Asta",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Bailu": {
     "roles": [
@@ -60,7 +67,8 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "Bailu",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Bronya": {
     "roles": [
@@ -87,7 +95,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "Bronya",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Boothill": {
     "roles": [
@@ -115,7 +124,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Boothill",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "DanHeng": {
     "roles": [
@@ -128,7 +138,9 @@
       "PF": 70,
       "AS": 80
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Welt"
+    ],
     "default_technique_count": 0,
     "name_zh": "丹恒",
     "name_en": "Dan Heng",
@@ -136,7 +148,8 @@
     "element": "Wind",
     "rarity": 4,
     "exclusivity_group": "DanHeng",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "DanHengImbibitorLunae": {
     "roles": [
@@ -173,7 +186,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Phainon"
+    ],
     "default_technique_count": 0,
     "name_zh": "丹恒·腾荒",
     "name_en": "Dan Heng • Permansor Terrae",
@@ -181,7 +196,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "DanHengPermansorTerrae",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Jade": {
     "roles": [
@@ -207,7 +223,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "Jade",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Feixiao": {
     "roles": [
@@ -235,7 +252,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "Feixiao",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "FuXuan": {
     "roles": [
@@ -248,7 +266,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Seele"
+    ],
     "default_technique_count": 0,
     "name_zh": "符玄",
     "name_en": "Fu Xuan",
@@ -256,20 +276,25 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "FuXuan",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Guinaifen": {
     "roles": [
       "DEBUFFER"
     ],
-    "tags": [],
+    "tags": [
+      "DOT_DPS"
+    ],
     "sp_delta": 0.3,
     "mode_scores": {
       "MOC": 70,
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Kafka"
+    ],
     "default_technique_count": 0,
     "name_zh": "桂乃芬",
     "name_en": "Guinaifen",
@@ -277,7 +302,8 @@
     "element": "Fire",
     "rarity": 4,
     "exclusivity_group": "Guinaifen",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Huohuo": {
     "roles": [
@@ -301,7 +327,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "Huohuo",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Sparkle": {
     "roles": [
@@ -327,7 +354,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "Sparkle",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Hook": {
     "roles": [
@@ -340,7 +368,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Tingyun"
+    ],
     "default_technique_count": 0,
     "name_zh": "虎克",
     "name_en": "Hook",
@@ -348,7 +378,8 @@
     "element": "Fire",
     "rarity": 4,
     "exclusivity_group": "Hook",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Acheron": {
     "roles": [
@@ -376,7 +407,8 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "Acheron",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Herta": {
     "roles": [
@@ -402,7 +434,8 @@
     "element": "Ice",
     "rarity": 4,
     "exclusivity_group": "Herta",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "BlackSwan": {
     "roles": [
@@ -441,7 +474,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Argenti",
+      "DanHengImbibitorLunae"
+    ],
     "default_technique_count": 0,
     "name_zh": "寒鸦",
     "name_en": "Hanya",
@@ -449,7 +485,8 @@
     "element": "Physical",
     "rarity": 4,
     "exclusivity_group": "Hanya",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Jingliu": {
     "roles": [
@@ -462,7 +499,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Luocha",
+      "Sunday"
+    ],
     "default_technique_count": 0,
     "name_zh": "镜流",
     "name_en": "Jingliu",
@@ -470,7 +510,8 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "Jingliu",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Gallagher": {
     "roles": [
@@ -509,7 +550,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Yanqing"
+    ],
     "default_technique_count": 0,
     "name_zh": "杰帕德",
     "name_en": "Gepard",
@@ -517,7 +560,8 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "Gepard",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Jiaoqiu": {
     "roles": [
@@ -543,7 +587,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "Jiaoqiu",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "JingYuan": {
     "roles": [
@@ -569,7 +614,8 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "JingYuan",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Himeko": {
     "roles": [
@@ -596,7 +642,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "Himeko",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Kafka": {
     "roles": [
@@ -623,20 +670,25 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "Kafka",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Clara": {
     "roles": [
       "HYPERCARRY_DPS"
     ],
-    "tags": [],
+    "tags": [
+      "FUA_DPS"
+    ],
     "sp_delta": -1,
     "mode_scores": {
       "MOC": 70,
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Lynx"
+    ],
     "default_technique_count": 0,
     "name_zh": "克拉拉",
     "name_en": "Clara",
@@ -644,7 +696,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Clara",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Luocha": {
     "roles": [
@@ -657,7 +710,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Blade",
+      "Mydei"
+    ],
     "default_technique_count": 0,
     "name_zh": "罗刹",
     "name_en": "Luocha",
@@ -665,20 +721,25 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "Luocha",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Luka": {
     "roles": [
       "DEBUFFER"
     ],
-    "tags": [],
+    "tags": [
+      "DOT_DPS"
+    ],
     "sp_delta": 0.3,
     "mode_scores": {
       "MOC": 70,
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Kafka"
+    ],
     "default_technique_count": 0,
     "name_zh": "卢卡",
     "name_en": "Luka",
@@ -686,7 +747,8 @@
     "element": "Physical",
     "rarity": 4,
     "exclusivity_group": "Luka",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Lynx": {
     "roles": [
@@ -699,7 +761,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Blade"
+    ],
     "default_technique_count": 0,
     "name_zh": "玲可",
     "name_en": "Lynx",
@@ -707,7 +771,8 @@
     "element": "Quantum",
     "rarity": 4,
     "exclusivity_group": "Lynx",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Rappa": {
     "roles": [
@@ -762,7 +827,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "Lingsha",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Firefly": {
     "roles": [
@@ -794,7 +860,8 @@
     "exclusivity_group": "Firefly",
     "aliases": [
       "FireflySpringMissive"
-    ]
+    ],
+    "optional_basic": true
   },
   "Misha": {
     "roles": [
@@ -807,7 +874,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Sparkle"
+    ],
     "default_technique_count": 0,
     "name_zh": "米沙",
     "name_en": "Misha",
@@ -815,7 +884,8 @@
     "element": "Ice",
     "rarity": 4,
     "exclusivity_group": "Misha",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Moze": {
     "roles": [
@@ -841,7 +911,8 @@
     "element": "Lightning",
     "rarity": 4,
     "exclusivity_group": "Moze",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Natasha": {
     "roles": [
@@ -862,7 +933,8 @@
     "element": "Physical",
     "rarity": 4,
     "exclusivity_group": "Natasha",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Pela": {
     "roles": [
@@ -886,7 +958,8 @@
     "element": "Ice",
     "rarity": 4,
     "exclusivity_group": "Pela",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Qingque": {
     "roles": [
@@ -899,7 +972,9 @@
       "PF": 85,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Sparkle"
+    ],
     "default_technique_count": 0,
     "name_zh": "青雀",
     "name_en": "Qingque",
@@ -928,7 +1003,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "CaelumDestruction": {
     "roles": [
@@ -949,7 +1025,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "CaelumImaginary": {
     "roles": [
@@ -975,7 +1052,8 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "CaelumRemembrance": {
     "roles": [
@@ -1001,7 +1079,8 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "CaelumElation": {
     "roles": [
@@ -1022,7 +1101,8 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Blade": {
     "roles": [
@@ -1073,7 +1153,8 @@
     "exclusivity_group": "RuanMei",
     "aliases": [
       "RuanMeiPlumblossomLetter"
-    ]
+    ],
+    "optional_basic": true
   },
   "Sampo": {
     "roles": [
@@ -1098,7 +1179,8 @@
     "element": "Wind",
     "rarity": 4,
     "exclusivity_group": "Sampo",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Aventurine": {
     "roles": [
@@ -1127,7 +1209,8 @@
     "exclusivity_group": "Aventurine",
     "aliases": [
       "AventurineWaveflair"
-    ]
+    ],
+    "optional_basic": true
   },
   "Sushang": {
     "roles": [
@@ -1140,7 +1223,10 @@
       "PF": 70,
       "AS": 80
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "StelleImaginary",
+      "CaelumImaginary"
+    ],
     "default_technique_count": 0,
     "name_zh": "素裳",
     "name_en": "Sushang",
@@ -1148,7 +1234,8 @@
     "element": "Physical",
     "rarity": 4,
     "exclusivity_group": "Sushang",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "March7th": {
     "roles": [
@@ -1161,7 +1248,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Clara"
+    ],
     "default_technique_count": 0,
     "name_zh": "三月七（冰）",
     "name_en": "March 7th",
@@ -1171,7 +1260,8 @@
     "exclusivity_group": "march7th",
     "aliases": [
       "March7thNascentSpring"
-    ]
+    ],
+    "optional_basic": true
   },
   "March7thImaginary": {
     "roles": [
@@ -1224,7 +1314,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "TopazandNumby",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Tingyun": {
     "roles": [
@@ -1248,7 +1339,8 @@
     "element": "Lightning",
     "rarity": 4,
     "exclusivity_group": "Tingyun",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Welt": {
     "roles": [
@@ -1269,7 +1361,8 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "Welt",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Seele": {
     "roles": [
@@ -1290,7 +1383,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "Seele",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Serval": {
     "roles": [
@@ -1311,7 +1405,8 @@
     "element": "Lightning",
     "rarity": 4,
     "exclusivity_group": "Serval",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Sunday": {
     "roles": [
@@ -1339,20 +1434,27 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "Sunday",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Xueyi": {
     "roles": [
       "HYPERCARRY_DPS"
     ],
-    "tags": [],
+    "tags": [
+      "BREAK_DPS",
+      "COLORLESS_BREAK"
+    ],
     "sp_delta": -1,
     "mode_scores": {
       "MOC": 70,
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "StelleImaginary",
+      "CaelumImaginary"
+    ],
     "default_technique_count": 0,
     "name_zh": "雪衣",
     "name_en": "Xueyi",
@@ -1360,7 +1462,8 @@
     "element": "Quantum",
     "rarity": 4,
     "exclusivity_group": "Xueyi",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "StellePreservation": {
     "roles": [
@@ -1381,7 +1484,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "StelleDestruction": {
     "roles": [
@@ -1402,7 +1506,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "StelleImaginary": {
     "roles": [
@@ -1428,7 +1533,8 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "StelleRemembrance": {
     "roles": [
@@ -1454,7 +1560,8 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "StelleElation": {
     "roles": [
@@ -1475,7 +1582,8 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "trailblazer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Yukong": {
     "roles": [
@@ -1488,7 +1596,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Welt"
+    ],
     "default_technique_count": 0,
     "name_zh": "驭空",
     "name_en": "Yukong",
@@ -1496,7 +1606,8 @@
     "element": "Imaginary",
     "rarity": 4,
     "exclusivity_group": "Yukong",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "SilverWolf": {
     "roles": [
@@ -1522,11 +1633,12 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "SilverWolf",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "SilverWolfLV999": {
     "roles": [
-      "SUB_DPS"
+      "HYPERCARRY_DPS"
     ],
     "tags": [],
     "sp_delta": 0.3,
@@ -1535,7 +1647,12 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "YaoGuang",
+      "Sparxie",
+      "StelleElation",
+      "CaelumElation"
+    ],
     "default_technique_count": 0,
     "name_zh": "银狼LV.999",
     "name_en": "Silver Wolf LV.999",
@@ -1569,7 +1686,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Yunli",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Yanqing": {
     "roles": [
@@ -1590,7 +1708,8 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "Yanqing",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Argenti": {
     "roles": [
@@ -1611,7 +1730,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Argenti",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Robin": {
     "roles": [
@@ -1639,7 +1759,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Robin",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "DrRatio": {
     "roles": [
@@ -1666,7 +1787,8 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "DrRatio",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Fugue": {
     "roles": [
@@ -1694,7 +1816,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "Fugue",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "TheHerta": {
     "roles": [
@@ -1719,7 +1842,8 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "TheHerta",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Aglaea": {
     "roles": [
@@ -1771,7 +1895,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "Tribbie",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Mydei": {
     "roles": [
@@ -1784,7 +1909,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Sunday"
+    ],
     "default_technique_count": 0,
     "name_zh": "万敌",
     "name_en": "Mydei",
@@ -1792,7 +1919,8 @@
     "element": "Imaginary",
     "rarity": 5,
     "exclusivity_group": "Mydei",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Castorice": {
     "roles": [
@@ -1821,7 +1949,8 @@
     "exclusivity_group": "Castorice",
     "aliases": [
       "CastoriceGossamerFlutter"
-    ]
+    ],
+    "optional_basic": true
   },
   "Anaxa": {
     "roles": [
@@ -1847,7 +1976,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "Anaxa",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Hyacine": {
     "roles": [
@@ -1873,7 +2003,8 @@
     "exclusivity_group": "Hyacine",
     "aliases": [
       "HyacineWarmCottonSkies"
-    ]
+    ],
+    "optional_basic": true
   },
   "Cipher": {
     "roles": [
@@ -1886,7 +2017,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Acheron",
+      "DrRatio"
+    ],
     "default_technique_count": 0,
     "name_zh": "赛飞儿",
     "name_en": "Cipher",
@@ -1894,7 +2028,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "Cipher",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Phainon": {
     "roles": [
@@ -1944,7 +2079,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "Archer",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Saber": {
     "roles": [
@@ -1957,7 +2093,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Sunday",
+      "Huohuo"
+    ],
     "default_technique_count": 0,
     "name_zh": "Saber",
     "name_en": "Saber",
@@ -1965,7 +2104,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "Saber",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Hysilens": {
     "roles": [
@@ -1991,7 +2131,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "Hysilens",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Cerydra": {
     "roles": [
@@ -2015,7 +2156,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "Cerydra",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Evernight": {
     "roles": [
@@ -2041,11 +2183,12 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "Evernight",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Cyrene": {
     "roles": [
-      "SUB_DPS"
+      "BUFFER"
     ],
     "tags": [],
     "sp_delta": 0.3,
@@ -2054,7 +2197,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Castorice",
+      "Evernight"
+    ],
     "default_technique_count": 0,
     "name_zh": "昔涟",
     "name_en": "Cyrene",
@@ -2062,20 +2208,27 @@
     "element": "Ice",
     "rarity": 5,
     "exclusivity_group": "Cyrene",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "TheDahlia": {
     "roles": [
       "DEBUFFER"
     ],
-    "tags": [],
+    "tags": [
+      "BREAK_SUPPORT",
+      "SUPER_BREAK_ENABLER",
+      "WEAKNESS_IMPLANT"
+    ],
     "sp_delta": 0.3,
     "mode_scores": {
       "MOC": 70,
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Firefly"
+    ],
     "default_technique_count": 0,
     "name_zh": "大丽花",
     "name_en": "The Dahlia",
@@ -2083,7 +2236,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "TheDahlia",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "YaoGuang": {
     "roles": [
@@ -2109,7 +2263,8 @@
     "element": "Physical",
     "rarity": 5,
     "exclusivity_group": "YaoGuang",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Sparxie": {
     "roles": [
@@ -2159,7 +2314,8 @@
     "exclusivity_group": "Evanescia",
     "aliases": [
       "EvanesciaLunarBlossoming"
-    ]
+    ],
+    "optional_basic": true
   },
   "Ashveil": {
     "roles": [
@@ -2180,7 +2336,8 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "Ashveil",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "MortenaxBlade": {
     "roles": [
@@ -2193,7 +2350,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Ashveil"
+    ],
     "default_technique_count": 0,
     "name_zh": "千冶·刃",
     "name_en": "Mortenax Blade",
@@ -2201,7 +2360,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "MortenaxBlade",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "HimekoNova": {
     "roles": [
@@ -2222,7 +2382,8 @@
     "element": "Fire",
     "rarity": 5,
     "exclusivity_group": "HimekoNova",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "RinTohsaka": {
     "roles": [
@@ -2243,7 +2404,8 @@
     "element": "Quantum",
     "rarity": 5,
     "exclusivity_group": "RinTohsaka",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Gilgamesh": {
     "roles": [
@@ -2256,7 +2418,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "Saber"
+    ],
     "default_technique_count": 0,
     "name_zh": "吉尔伽美什",
     "name_en": "Gilgamesh",
@@ -2264,11 +2428,12 @@
     "element": "Lightning",
     "rarity": 5,
     "exclusivity_group": "Gilgamesh",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "Pearl": {
     "roles": [
-      "SUB_DPS"
+      "SUSTAIN"
     ],
     "tags": [],
     "sp_delta": 0.3,
@@ -2277,7 +2442,10 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "SilverWolfLV999",
+      "Evanescia"
+    ],
     "default_technique_count": 0,
     "name_zh": "真珠",
     "name_en": "Pearl",
@@ -2289,7 +2457,7 @@
   },
   "AeonAha": {
     "roles": [
-      "SUB_DPS"
+      "BUFFER"
     ],
     "tags": [],
     "sp_delta": 0.3,
@@ -2298,7 +2466,11 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "SilverWolfLV999",
+      "Evanescia",
+      "Sparxie"
+    ],
     "default_technique_count": 0,
     "name_zh": "星神★阿哈",
     "name_en": "Aeon ★ Aha",
@@ -2308,7 +2480,8 @@
     "exclusivity_group": "AeonAha",
     "aliases": [
       "AeonAhaStarLotto"
-    ]
+    ],
+    "optional_basic": true
   },
   "RobinSummeretto": {
     "roles": [
@@ -2331,7 +2504,8 @@
     "element": "Wind",
     "rarity": 5,
     "exclusivity_group": "RobinSummeretto",
-    "aliases": []
+    "aliases": [],
+    "optional_basic": true
   },
   "AstraYao": {
     "roles": [
@@ -2344,7 +2518,9 @@
       "PF": 70,
       "AS": 70
     },
-    "synergy_partners": [],
+    "synergy_partners": [
+      "DanHengImbibitorLunae"
+    ],
     "default_technique_count": 0,
     "name_zh": "耀嘉音",
     "name_en": "Astra Yao",

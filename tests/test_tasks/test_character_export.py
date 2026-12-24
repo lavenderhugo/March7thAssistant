@@ -820,7 +820,7 @@ class SectionReader(reader_module.CharacterReader):
         self.calls.append(("traces",))
         return "frame"
 
-    def begin_traces(self, path, frame):
+    def begin_traces(self, path, frame, *, skip_basic=False):
         return "traces"
 
     def finish_traces(self, pending):
@@ -1976,3 +1976,28 @@ def test_repair_never_promotes_partial_candidate_pool():
     old = dict(scan_mode="candidates", complete=False, walk_complete=True, failed=[], characters=[row])
     fixed = _merge_repair(old, dict(characters=[row], exported_at="now"), {("丹恒", "巡猎")})
     assert not fixed["complete"]
+
+
+@pytest.mark.parametrize("path", reader_module.TRACE_LAYOUT)
+def test_candidate_trace_crop_only_skips_basic(path):
+    reader = Mock()
+    begin = reader_module.CharacterReader.begin_traces
+    all_labels = begin(reader, path, None)
+    reader.reset_mock()
+    selected = begin(reader, path, None, skip_basic=True)
+    assert set(selected) == set(all_labels) - {"普攻"}
+    assert reader._submit.call_count == len(all_labels) - 1
+
+
+def test_candidate_short_trace_cache_never_replaces_full_scan():
+    from module.team_builder import load_catalog
+
+    row = dict(name="流萤", path="毁灭", level=80, max_level=80, totals=TOTALS,
+               is_trailblazer=False)
+    job = CharacterExport()
+    job.catalog = load_catalog()
+    job.previous = {("流萤", "毁灭"): dict(row, skipped_traces=["普攻"])}
+    job.detail_ids = {"Firefly"}
+    assert job._reusable(row)
+    job.detail_ids = None
+    assert not job._reusable(row)

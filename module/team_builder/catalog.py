@@ -67,7 +67,8 @@ def parse_spec(key, data, names):
         data = {k: v for k, v in data.items() if k != "manual_facts"}
     scores = data["mode_scores"]
     technique = data["default_technique_count"]
-    if (not data["roles"] or not number(data["sp_delta"])
+    if (type(data.get("optional_basic", False)) is not bool
+            or not data["roles"] or not number(data["sp_delta"])
             or type(technique) is not int or technique not in (-1, 0, 1, 2)
             or not isinstance(scores, dict) or not set(scores) <= set(Mode)
             or not all(number(v) and 0 <= v <= 100 for v in scores.values())

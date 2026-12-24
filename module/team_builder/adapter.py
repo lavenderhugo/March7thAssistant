@@ -46,6 +46,10 @@ def _entry(row, catalog, gender):
     skills = row.get("skills", [])
     if type(maximum) is not int or not level <= maximum <= 80 or not isinstance(skills, list):
         raise ValueError("等级上限或行迹格式无效")
+    # 旧导入可能只有未命名技能，不能据此丢弃唯一可确认的普攻。
+    skip_basic = spec and spec.optional_basic and any(
+        skill.get("type") in ("战技", "终结技", "天赋", "忆灵技", "忆灵天赋", "欢愉技") for skill in skills
+    )
     ratios = []
     for skill in skills:
         cap = skill.get("max_level")
@@ -54,7 +58,9 @@ def _entry(row, catalog, gender):
         value = skill["level"]
         if type(cap) is not int or type(value) is not int or not 1 <= value <= 20 or not 1 <= cap <= 20:
             raise ValueError("行迹等级无效")
-        ratios.append(min(1, value / cap))
+        # 完整导入和候选精读共用分母，仍校验被省略的普攻字段。
+        if not (skip_basic and skill.get("type") == "普攻"):
+            ratios.append(min(1, value / cap))
     cone = row.get("light_cone")
     if cone is not None and not isinstance(cone, dict):
         raise ValueError("光锥格式错误")

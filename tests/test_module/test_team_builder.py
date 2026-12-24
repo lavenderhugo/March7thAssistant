@@ -413,12 +413,21 @@ def test_static_preview_cache(tmp_path, monkeypatch):
 
 
 # 固定 60 候选最优分，另用笛卡尔积核对完整 Top-5。
+@pytest.mark.parametrize("legacy", [True, False])
 @pytest.mark.parametrize("size, expected", [(10, 135.9725), (18, 210.3600)])
-def test_full_candidate_search(catalog, roster, size, expected):
+def test_full_candidate_search(catalog, roster, size, expected, legacy):
     from itertools import product
 
     pool = (pick(catalog, "DanHeng Serval Huohuo Lynx Cipher Jiaoqiu Acheron RinTohsaka Gallagher Cerydra")
             if size == 10 else roster[:18])
+    if legacy:
+        # 冻结旧池内原本不存在的搭档与持续伤害标签，保留原始搜索反例。
+        changed = {"Cipher", "Asta", "Arlan", "DanHeng", "DanHengPermansorTerrae",
+                   "FuXuan", "Guinaifen", "Hook", "Lynx"}
+        pool = [replace(x, spec=replace(x.spec, synergy_partners=(), tags=())) if x.id in changed else x
+                for x in pool]
+    else:
+        expected = 139.5725 if size == 10 else 211.635
     nodes = [EncounterConfig(weaknesses={w}) for w in ("Fire", "Wind", "Ice")[:2 if size == 10 else 3]]
     options = [recommend(pool, e, 60, diverse=True) for e in nodes]
     groups = {id(team): team.groups for teams in options for team in teams}
@@ -778,3 +787,40 @@ def test_sub_damage_alone_does_not_stack_support_weakness(catalog):
     result = score_team(team, EncounterConfig(Mode.MOC, {"Fire"}))
     assert result.components["weakness"] == 65
     assert any("仅副输出" in reason for reason in result.reasons)
+
+
+def test_mechanism_roles_and_partners(catalog):
+    from module.team_builder.models import Role, Tag
+
+    assert Role.SUSTAIN in catalog.specs["Pearl"].roles
+    assert Role.HYPERCARRY_DPS in catalog.specs["SilverWolfLV999"].roles
+    assert Tag.SUPER_BREAK_ENABLER in catalog.specs["TheDahlia"].tags
+    assert "Firefly" in catalog.specs["TheDahlia"].synergy_partners
+    assert Tag.DOT_DPS in catalog.specs["Guinaifen"].tags
+    assert not catalog.specs["Blade"].optional_basic
+    assert not catalog.specs["SilverWolfLV999"].optional_basic
+
+
+def test_candidate_trace_parity(catalog):
+    from module.team_builder.adapter import parse_roster
+
+    def ratio(name, skills):
+        row = dict(name=name, level=80, skills=skills)
+        return parse_roster(dict(schema_version=1, characters=[row]), catalog).entries[0].trace_ratio
+
+    skill = dict(type="战技", level=10)
+    basic = dict(type="普攻", level=3)
+    assert ratio("流萤", [basic, skill]) == ratio("流萤", [skill]) == 1
+    assert ratio("刃", [basic, skill]) == .75
+    assert ratio("流萤", [basic]) == .5
+
+
+def test_candidate_protects_providers_and_durable_sustain(roster):
+    from module.team_builder.candidates import shortlist
+
+    pool = [replace(x, durability=5) if x.id == "Pearl" else x for x in roster]
+    ids = shortlist(pool, Mode.MOC, 2)
+    assert {"Kafka", "Pearl"} <= ids
+    assert 8 <= len(ids) < len(pool)
+    for mode in Mode:
+        assert DisjointTeamSolver().solve_nodes([x for x in pool if x.id in ids], [EncounterConfig(mode)] * 2)

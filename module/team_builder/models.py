@@ -75,6 +75,7 @@ class CharacterSpec:
     mode_scores: dict[Mode, float]
     synergy_partners: tuple[str, ...]
     default_technique_count: int
+    optional_basic: bool = False
 
 
 @dataclass(frozen=True)

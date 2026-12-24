@@ -551,13 +551,14 @@ class CharacterReader:
     def open_traces(self):
         return self.open_tab("traces")
 
-    def begin_traces(self, path, frame):
+    def begin_traces(self, path, frame, *, skip_basic=False):
         """按命途的布局裁剪标签。从星魂页往回读时要读完详情页才知道命途，所以 frame 由 open_traces 先抓好。"""
         layout = TRACE_LAYOUT.get(path)
         if layout is None:
             return None
         width, height = TRACE_LABEL_SIZE
-        return {skill: self._submit(frame, (x - width // 2, y - height // 2, width, height)) for skill, (x, y) in layout.items()}
+        return {skill: self._submit(frame, (x - width // 2, y - height // 2, width, height)) for skill, (x, y) in layout.items()
+                if not skip_basic or skill != "普攻"}
 
     def finish_traces(self, pending):
         if pending is None:

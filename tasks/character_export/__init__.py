@@ -393,6 +393,12 @@ class CharacterExport:
 
     def _reusable(self, summary):
         previous = self.previous.get(_character_key(summary))
+        if previous and previous.get("skipped_traces"):
+            if not self.detail_ids:
+                return False
+            spec = self.catalog.resolve(summary["name"], path=summary["path"], trailblazer=summary["is_trailblazer"])
+            if not spec or not spec.optional_basic or previous["skipped_traces"] != ["普攻"]:
+                return False
         return (previous and not summary.get("switchable") and not summary["is_trailblazer"]
                 and len(summary["totals"]) == len(parser.TOTAL_LABELS)
                 and all(previous.get(k) == summary[k] for k in ("level", "max_level", "totals")))
@@ -415,13 +421,18 @@ class CharacterExport:
             except parser.ParseError:
                 row["light_cone"] = None
                 warnings.append("光锥状态未确认，按缺失折算")
-            pending = reader.begin_traces(path, reader.open_traces())
+            # 仅挑战候选省略低优先级普攻。完整导出、手动智能扫描和重试仍读取全部。
+            spec = self.catalog.resolve(row["name"], path=path, trailblazer=row["is_trailblazer"]) if self.detail_ids else None
+            skip_basic = bool(spec and spec.optional_basic)
+            pending = reader.begin_traces(path, reader.open_traces(), skip_basic=skip_basic)
             try:
                 row["eidolon"] = self._read_eidolon()
             except parser.ParseError:
                 warnings.append("星魂未确认，按零魂折算")
             skills, problems = _finish(pending, reader.finish_traces, lambda _: self._retry_traces(path))
             row["skills"] = skills or []
+            if skip_basic and not any(s["type"] == "普攻" for s in row["skills"]):
+                row["skipped_traces"] = ["普攻"]
             if problems or not skills:
                 warnings.append("行迹读取不完整，按可用技能折算")
         row["scan_ms"] = round((time.monotonic() - started) * 1000)
