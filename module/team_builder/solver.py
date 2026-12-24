@@ -25,7 +25,7 @@ class DisjointTeamSolver:
             candidates = []
             for e in encounters:
                 key = (e.mode, frozenset(e.weaknesses), e.allow_sustainless, e.team_size,
-                       frozenset(e.locked_ids), frozenset(e.excluded_ids))
+                       frozenset(e.locked_ids), frozenset(e.excluded_ids), e.intel)
                 if key not in cache:
                     locked = {SKINS.get(k, k) for k in e.locked_ids}
                     pool = [c for c in roster if c.spec.exclusivity_group not in reserved or c.id in locked]

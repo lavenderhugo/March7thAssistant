@@ -1,6 +1,6 @@
 from itertools import combinations
 
-from .models import EncounterConfig, Path, Role, RosterEntry, Tag, TeamRecommendation
+from .models import Element, EncounterConfig, Path, Role, RosterEntry, Tag, TeamRecommendation
 
 WEIGHTS = {
     "MOC": (.20, .30, .20, .15, .15),
@@ -43,6 +43,68 @@ def _readiness(entry):
     return 1.
 
 
+# 普攻增益仅覆盖已确认以强化普攻输出的角色，不从行迹是否跳读推断。
+_BASIC = {"DanHengImbibitorLunae", "Qingque", "Blade"}
+_ELEMENT_BITS = {e: 1 << i for i, e in enumerate(Element)}
+_BYPASS = 1 << len(Element)
+
+
+def counter_traits(spec, intel):
+    if not intel or not ("HYPERCARRY_DPS" in spec.roles or "SUB_DPS" in spec.roles):
+        return 0
+    flags = 0
+    if intel.boss == "深魇蝗灾" and any(t in spec.tags for t in ("BREAK_DPS", "DOT_DPS", "DOT_DETONATOR")):
+        flags |= 1
+    if intel.boss == "史瓦罗" and spec.element in ("Lightning", "Wind", "Quantum"):
+        flags |= 1
+    if intel.basic_boost and spec.id in _BASIC:
+        flags |= 2
+    return flags
+
+
+class _EnemyFit:
+    """同一请求内按输出元素组合缓存覆盖率，避免每支候选队重复遍历卡片。"""
+
+    def __init__(self, specs, intel):
+        self.cards = tuple(tuple(sum(_ELEMENT_BITS[e] for e in card) for card in wave)
+                           for wave in intel.waves if wave)
+        self.boss = intel.boss
+        self.cache = {}
+        self.attack = tuple(
+            (_ELEMENT_BITS[s.element] | (_BYPASS if "WEAKNESS_IMPLANT" in s.tags or "COLORLESS_BREAK" in s.tags else 0))
+            if "HYPERCARRY_DPS" in s.roles or "SUB_DPS" in s.roles else 0 for s in specs)
+        self.traits = tuple(counter_traits(s, intel) for s in specs)
+
+    def adjust(self, indices, elem, suggested, reasons):
+        mask = flags = 0
+        for i in indices:
+            mask |= self.attack[i]
+            flags |= self.traits[i]
+        if self.cards:
+            if mask not in self.cache:
+                # 卡片不等于实际出场数量。波内均分、波间等权，植弱或无视弱点只给部分覆盖。
+                miss = 65 if mask & _BYPASS else 0
+                self.cache[mask] = tuple(sum(100 if mask & card else miss for card in wave) / len(wave)
+                                         for wave in self.cards)
+            waves = self.cache[mask]
+            coverage = sum(waves) / len(waves)
+            before = elem
+            elem = .75 * elem + .25 * coverage if suggested else .5 * elem + .5 * coverage
+            if reasons is not None:
+                detail = " / ".join(f"{v:.1f}" for v in waves)
+                reasons.append(f"逐波输出覆盖 {detail}，弱点分 {before:.1f}→{elem:.1f}")
+        if flags & 1:
+            label = "深魇蝗灾：击破或持续伤害应对暴击限制" if self.boss == "深魇蝗灾" else "史瓦罗：输出可削机械臂韧性"
+            if reasons is not None:
+                reasons.append(f"{label}，弱点分 +{min(5, 100-elem):.1f}")
+            elem = min(100, elem + 5)
+        if flags & 2:
+            if reasons is not None:
+                reasons.append(f"本层普攻增益适配，弱点分 +{min(3, 100-elem):.1f}")
+            elem = min(100, elem + 3)
+        return elem
+
+
 class SearchContext:
     """一次推荐共用一份索引，角色位用于搭档，互斥组位用于选人。"""
 
@@ -51,6 +113,7 @@ class SearchContext:
         self.weights = WEIGHTS[encounter.mode]
         self.has_weakness = bool(encounter.weaknesses)
         specs = [c.spec for c in self.members]
+        self.enemy = _EnemyFit(specs, encounter.intel) if encounter.intel else None
         self.groups = tuple(s.exclusivity_group for s in specs)
         group_ids = dict.fromkeys(self.groups)
         bits = {g: 1 << i for i, g in enumerate(group_ids)}
@@ -253,6 +316,8 @@ def _eval_score(indices, ctx, *, parts=None, reasons=None):
                             reasons.append("全队命中时，辅助和生存位不再叠加第四份弱点收益")
                 elif reasons is not None:
                     reasons.append("仅靠植弱或无视弱点命中，弱点分为65，同属性辅助不追加分数")
+    if ctx.enemy:
+        elem = ctx.enemy.adjust(indices, elem, ctx.has_weakness, reasons)
     net = round(sum(map(ctx.sp.__getitem__, indices)), 8)
     sp = _sp_score(net)
     mode = sum(map(ctx.mode.__getitem__, indices)) / len(indices)

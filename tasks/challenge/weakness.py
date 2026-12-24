@@ -1,4 +1,5 @@
 """采集编队建议属性与常规混沌回忆两波敌方弱点。复用角色面板七种属性图标，按纵向节点顺序返回。"""
+from dataclasses import replace
 from functools import lru_cache
 import time
 
@@ -8,6 +9,7 @@ from PIL import Image
 
 from module.logger import log
 from module.team_builder import Element, Mode
+from module.team_builder.models import EnemyIntel
 from utils import paths
 
 LABELS = dict(zip(Element, ("物理", "火", "冰", "雷", "风", "量子", "虚数"), strict=True))
@@ -142,6 +144,9 @@ def enemy_waves(frame):
             x = left + col * 162
             card = sorted((a, e) for _, a, b, e in peaks if abs(b-y) <= 7 and x-9 <= a <= x+58)
             if not card:
+                # 已有后续卡片但中间缺失时，拒绝用前半行推断整波覆盖率。
+                if any(abs(b-y) <= 7 and a >= x+153 for _, a, b, _ in peaks):
+                    return ()
                 break
             group = frozenset(e for a, e in card)
             if (abs(card[0][0]-x) > 9 or not 2 <= len(group) == len(card) <= 3
@@ -162,12 +167,48 @@ def _coverage(waves):
     return frozenset(e for e in common if sum(e in card for card in cards) * 2 >= len(cards))
 
 
-def inspect_enemies(auto, check_owner, suggested):
+def _text(frame, box):
+    from module.ocr import ocr
+    if not isinstance(frame, Image.Image) or not frame.height or abs(frame.width / frame.height - 16/9) > .025:
+        return ""
+    image = frame.resize((1920, 1080)).crop(box).convert("RGB")
+    try:
+        lines = ocr.recognize_multi_lines(np.asarray(image)) or []
+        return "".join("".join(t.split()) for _, (t, confidence) in lines if confidence >= .88)
+    except (OSError, ValueError, cv2.error, RuntimeError) as exc:
+        if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
+            raise
+        log.warning("敌情文字未确认，保留可用的弱点信息")
+        return ""
+
+
+def boss_name(title, waves):
+    # 实拍中 OCR 会把魇读成魔。仅容许此别名，且必须由末波卡片的完整弱点交叉确认。
+    if not waves:
+        return ""
+    name = title.replace("：", ":")
+    if name in ("示死祸源:深魇蝗灾", "示死祸源:深魔蝗灾") and {"Physical", "Fire", "Wind"} in waves[-1]:
+        return "深魇蝗灾"
+    if name == "史瓦罗" and {"Fire", "Lightning", "Wind"} in waves[-1]:
+        return name
+    return ""
+
+
+def basic_boost(text):
+    return "我方全体目标造成的普攻伤害提高" in text
+
+
+def inspect_enemies(auto, check_owner, encounters):
     """只从常规混沌回忆编队页进入。识别不到入口不点击，返回失败禁止继续选人。"""
     title = (0, 0, .23, .15)
     team = (592/1920, 556/1080, 256/1920, 424/1080)
     marker = "./assets/images/forgottenhall/team1.png"
-    result = list(suggested)
+    check_owner()
+    panel = auto.take_screenshot()
+    boost = basic_boost(_text(panel[0], (612, 170, 1890, 274))) if panel else False
+    if boost:
+        log.info("本层增益：我方全体普攻伤害提高")
+    result = [replace(e, intel=EnemyIntel(basic_boost=True)) if boost else e for e in encounters]
     for i, y in enumerate((722, 833)):
         check_owner()
         if not auto.find_element(marker, "image", .8, crop=team):
@@ -183,12 +224,14 @@ def inspect_enemies(auto, check_owner, suggested):
                 continue
             raise RuntimeError("无法确认敌方信息页，请返回编队页后重试")
         waves = ()
+        boss = ""
         try:
             for _ in range(3):
                 time.sleep(.18)
                 shot = auto.take_screenshot()
                 current = enemy_waves(shot[0]) if shot else ()
                 if current and current == waves:
+                    boss = boss_name(_text(shot[0], (80, 176, 750, 245)), waves)
                     break
                 waves = current
             else:
@@ -209,7 +252,13 @@ def inspect_enemies(auto, check_owner, suggested):
             groups = ["、".join(LABELS[e] for e in sorted(card)) for card in wave]
             log.info(f"第{i+1}间第{j}波敌方弱点：" + " / ".join(groups))
         coverage = _coverage(waves)
-        if not result[i] and 2 <= len(coverage) <= 3:
-            result[i] = coverage
+        if boss:
+            log.info(f"第{i+1}间首领已交叉确认：{boss}")
+        else:
+            log.info(f"第{i+1}间首领未确认，仅按逐波弱点计算敌情")
+        elements = result[i].weaknesses
+        if not elements and 2 <= len(coverage) <= 3:
+            elements = coverage
             log.info(f"第{i+1}间使用两波共同弱点补足编队信息")
+        result[i] = replace(result[i], weaknesses=elements, intel=EnemyIntel(waves, boss, boost))
     return tuple(result)

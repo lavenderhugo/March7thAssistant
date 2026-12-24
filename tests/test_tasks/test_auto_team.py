@@ -12,6 +12,7 @@ from module.accounts import runtime
 from module.accounts.layers import make_shared_state_claim
 from tasks import challenge, character_export
 from utils import paths
+from module.team_builder import EncounterConfig
 from module.team_builder.rosters import RosterStore, scan_token
 
 ORIGINAL_EXPORT_RUN = character_export.CharacterExport.run
@@ -503,6 +504,7 @@ def test_partial_verified_roster_reaches_battle(world, monkeypatch, walked):
     assert challenge.start("memoryofchaos")
     game = world.games[-1]
     monkeypatch.setattr(memoryofchaos, "auto", Mock())
+    memoryofchaos.auto.take_screenshot.return_value = None
     memoryofchaos.auto.find_element.side_effect = lambda key, *a, **kw: key != "详情"
     monkeypatch.setattr(basechallenge, "auto", Mock())
     monkeypatch.setattr(memoryofchaos.time, "sleep", Mock())
@@ -524,6 +526,7 @@ def test_smart_stops_before_start_if_selection_not_safe(world, monkeypatch, faul
     assert challenge.start("memoryofchaos")
     game = world.games[-1]
     monkeypatch.setattr(memoryofchaos, "auto", Mock())
+    memoryofchaos.auto.take_screenshot.return_value = None
     memoryofchaos.auto.find_element.side_effect = lambda key, *a, **kw: key != "详情"
     monkeypatch.setattr(basechallenge, "auto", Mock())
     monkeypatch.setattr(memoryofchaos.time, "sleep", Mock())
@@ -773,13 +776,13 @@ def test_retry_preserves_first_room_and_feedback_is_scoped(world, monkeypatch):
     game.refresh_teams(game, Mock(), 2)
     assert game.last_groups[0] == first and game.last_groups[1] != second
     path = game.history_target.with_suffix(".MOC.10.feedback.json")
-    assert auto_team._recent_failures(path, [[], []])[2][1] == second
-    assert not auto_team._recent_failures(path, [["Ice"], []])
+    assert auto_team._recent_failures(path, auto_team._feedback_key(game.floor_encounters))[2][1] == second
+    assert not auto_team._recent_failures(path, auto_team._feedback_key([EncounterConfig(weaknesses={"Ice"}), EncounterConfig()]))
     for uid, server in ((world.uid + 1, "cn"), (world.uid, "global")):
         other = RosterStore(uid, server).target.with_suffix(".MOC.10.feedback.json")
-        assert not auto_team._recent_failures(other, [[], []])
+        assert not auto_team._recent_failures(other, auto_team._feedback_key(game.floor_encounters))
     monkeypatch.setattr(auto_team, "time", lambda: 0)
-    assert not auto_team._recent_failures(path, [[], []])
+    assert not auto_team._recent_failures(path, auto_team._feedback_key(game.floor_encounters))
 
 
 def test_battle_frame_is_scoped_and_released(world, monkeypatch):
@@ -853,15 +856,19 @@ def test_enemy_waves_and_safe_return(monkeypatch):
     camera.find_element.side_effect = [True, True, True, True, True, False] * 2
     camera.take_screenshot.return_value = (frame,)
     known = frozenset(("Ice", "Lightning"))
-    assert weakness.inspect_enemies(camera, Mock(), (known, frozenset())) == (known, {"Physical", "Fire"})
+    monkeypatch.setattr(weakness, "_text", lambda *_: "")
+    result = weakness.inspect_enemies(camera, Mock(), (EncounterConfig(weaknesses=known), EncounterConfig()))
+    assert result[0].weaknesses == known and result[1].weaknesses == {"Physical", "Fire"}
+    assert result[0].intel.waves == result[1].intel.waves == weakness.enemy_waves(frame)
     assert camera.click_element_with_pos.call_count == camera.press_key.call_count == 2
 
 
 def test_enemy_detail_missing_or_unsafe(monkeypatch):
     from tasks.challenge import weakness
     monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=Mock()))
-    rows = (frozenset(),) * 2
+    rows = (EncounterConfig(),) * 2
     camera = Mock()
+    camera.take_screenshot.return_value = None
     camera.find_element.side_effect = [True, False] * 2
     assert weakness.inspect_enemies(camera, Mock(), rows) == rows
     camera.find_element.side_effect = [True, True]
@@ -884,7 +891,8 @@ def test_enemy_details_once_per_confirmed_floor(world, monkeypatch):
     from tasks.base import task_steps
     monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
     monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(),) * 2)
-    inspect = Mock(return_value=(frozenset(["Fire", "Physical"]), frozenset(["Ice", "Lightning"])))
+    rows = (("Fire", "Physical"), ("Ice", "Lightning"))
+    inspect = Mock(return_value=tuple(EncounterConfig(weaknesses=frozenset(row)) for row in rows))
     monkeypatch.setattr(weakness, "inspect_enemies", inspect)
     assert challenge.start("memoryofchaos")
     game = world.games[-1]
@@ -899,3 +907,75 @@ def test_enemy_details_once_per_confirmed_floor(world, monkeypatch):
     assert next(game.attempts(10))
     game.refresh_teams(game, Mock(), 2)
     assert inspect.call_count == 2
+
+
+def test_two_wave_score_and_cache_separate_same_suggestions():
+    from module.team_builder import DisjointTeamSolver, load_catalog, score_team, RosterEntry
+    from module.team_builder.scoring import SearchContext, _eval_score
+    from module.team_builder.models import EnemyIntel
+    catalog = load_catalog()
+    pool = [RosterEntry(catalog.resolve(k)) for k in
+            "Firefly Fugue RuanMei Lingsha Kafka Jiaoqiu Sparkle Aventurine".split()]
+    fire = frozenset(("Fire", "Physical", "Wind"))
+    ice = frozenset(("Ice", "Lightning"))
+    a = EncounterConfig(weaknesses=fire, intel=EnemyIntel(((fire,), (fire,)), "深魇蝗灾"))
+    b = EncounterConfig(weaknesses=fire, intel=EnemyIntel(((ice,), (ice,))))
+    assert score_team(pool[:4], a).score > score_team(pool[:4], b).score
+    result = DisjointTeamSolver().solve_nodes(pool, [a, b])[0]
+    assert not result.teams[0].groups & result.teams[1].groups
+    for team, node in zip(result.teams, (a, b)):
+        assert team.score == score_team(team.members, node).score
+        assert team.score == _eval_score(range(4), SearchContext(team.members, node))
+        assert "逐波" in "".join(team.reasons)
+
+
+def test_detail_name_guard():
+    from tasks.challenge import weakness
+    card = frozenset(("Physical", "Fire", "Wind"))
+    rows = ((card,), (card,))
+    assert weakness.boss_name("示死祸源：深魔蝗灾", rows) == "深魇蝗灾"
+    assert not weakness.boss_name("示死祸源：深魔蝗灾", ((card,), (frozenset(("Ice", "Lightning")),)))
+    assert not weakness.boss_name("未知蝗灾", rows)
+
+
+def test_mechanic_evidence_and_feedback_key(monkeypatch):
+    from dataclasses import replace
+    from tasks.challenge import weakness, auto_team
+    from module.team_builder.models import EnemyIntel
+    from module.ocr import ocr
+    card = frozenset(("Fire", "Lightning", "Wind"))
+    waves = ((card,), (card,))
+    assert weakness.boss_name("史瓦罗", waves) == "史瓦罗"
+    assert weakness.basic_boost("我方全体目标造成的普攻伤害提高50%")
+    assert not weakness.basic_boost("敌方全体目标造成的普攻伤害提高50%")
+    low = Mock(return_value=[([], ("史瓦罗", .7))])
+    monkeypatch.setattr(ocr, "recognize_multi_lines", low)
+    assert not weakness._text(_panel([]), (80, 176, 750, 245))
+    low.side_effect = RuntimeError("OCR unavailable")
+    assert not weakness._text(_panel([]), (80, 176, 750, 245))
+    node = EncounterConfig(weaknesses=card, intel=EnemyIntel(waves, "史瓦罗"))
+    keys = {json.dumps(auto_team._feedback_key([replace(node, intel=intel), node]))
+            for intel in (None, node.intel, EnemyIntel(waves), EnemyIntel(waves, "史瓦罗", True),
+                          EnemyIntel(((card, card), (card,)), "史瓦罗"))}
+    assert len(keys) == 5
+
+
+def test_details_to_score_with_buff_and_fallback(monkeypatch):
+    from tasks.challenge import weakness
+    from module.team_builder import load_catalog, score_team, RosterEntry
+    camera = Mock()
+    camera.find_element.side_effect = [True, True, True, True, True, False, True, False]
+    camera.take_screenshot.return_value = (_panel([]),)
+    monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=Mock()))
+    monkeypatch.setattr(weakness, "_text", Mock(side_effect=["我方全体目标造成的普攻伤害提高50%", "史瓦罗"]))
+    card = frozenset(("Fire", "Lightning", "Wind"))
+    monkeypatch.setattr(weakness, "enemy_waves", lambda frame: ((card,), (card,)))
+    original = EncounterConfig(weaknesses=card)
+    first, second = weakness.inspect_enemies(camera, Mock(), (original, original))
+    assert first.intel.boss == "史瓦罗" and not second.intel.waves
+    catalog = load_catalog()
+    team = [RosterEntry(catalog.resolve(k)) for k in ("Blade", "Bronya", "Pela", "Bailu")]
+    result = score_team(team, first)
+    assert "机械臂" in "".join(result.reasons) and "普攻增益" in "".join(result.reasons)
+    assert score_team(team, second).score == pytest.approx(score_team(team, original).score + .6)
+    assert result.components["weakness"] <= 100

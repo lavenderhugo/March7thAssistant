@@ -130,6 +130,17 @@ def _check_owner(cfg, store, revision):
         raise AccountError("account_mismatch", "挑战前游戏账号或区服发生变化，已停止挑战。")
 
 
+def _feedback_key(encounters):
+    key = ["waves-v1"]
+    for node in encounters:
+        details = [sorted(node.weaknesses)]
+        if node.intel:
+            waves = [[sorted(card) for card in wave] for wave in node.intel.waves]
+            details.extend((node.intel.boss, node.intel.basic_boost, waves))
+        key.append(details)
+    return key
+
+
 def _recent_failures(path, key):
     try:
         if not path or path.is_symlink() or not path.is_file():
@@ -215,32 +226,32 @@ def _choose(entries, encounters, solver, retry, previous, failures):
 def _assign(catalog, report, kind, game, auto, nodes):
     game.check_team_owner()
     floor = getattr(game, "floor", None)
-    elements = (frozenset(),) * nodes
-    if auto is not None:
-        cached = getattr(game, "floor_elements", None) if nodes == 2 else None
-        if cached and all(cached):
-            elements = cached
-            log.info("同层重试，复用本层已核对的弱点")
-        else:
-            elements = weakness.read(auto, kind, nodes)
-            if floor and not all(elements):
+    cached = getattr(game, "floor_encounters", None) if auto is not None and nodes == 2 else None
+    if cached and all(e.weaknesses or (e.intel and e.intel.waves) for e in cached):
+        encounters = cached
+        log.info("同层重试，复用本层已核对的敌情")
+    else:
+        elements = weakness.read(auto, kind, nodes) if auto is not None else (frozenset(),) * nodes
+        encounters = tuple(EncounterConfig(kind, row) for row in elements)
+        if auto is not None and floor:
+            if not all(elements):
                 from tasks.base.task_steps import save_error_screenshot
                 game.check_team_owner()
                 save_error_screenshot(log, error=f"{game.name}第{floor}层建议属性未确认", kind="step")
-            if floor and nodes == 2 and kind == Mode.MOC:
-                elements = weakness.inspect_enemies(auto, game.check_team_owner, elements)
-                game.floor_elements = elements
+            if nodes == 2 and kind == Mode.MOC:
+                encounters = weakness.inspect_enemies(auto, game.check_team_owner, encounters)
+                game.floor_encounters = encounters
+    elements = [e.weaknesses for e in encounters]
     if any(elements):
         log.info("关卡建议属性：" + " / ".join("、".join(weakness.LABELS[e] for e in sorted(row))
                                              or "不限" for row in elements))
     solver = DisjointTeamSolver()
-    encounters = [EncounterConfig(kind, row) for row in elements]
     retry = getattr(game, "retry_room", None) if nodes == 2 and auto is not None else None
     game.remember_result = None
     failures = {}
     if auto is not None and nodes == 2 and floor and game.history_target:
         path = game.history_target.with_suffix(f".{kind.value}.{floor}.feedback.json")
-        key = [sorted(row) for row in elements]
+        key = _feedback_key(encounters)
         failures = {i: g for i, (_, g) in _recent_failures(path, key).items()}
         game.remember_result = partial(_remember, game, path, key)
     result = _choose(report.entries, encounters, solver, retry, game.last_groups if retry else (), failures)

@@ -44,7 +44,7 @@ class BaseChallenge:
             yield False
             return
         self.floor = level
-        self.floor_elements = None
+        self.floor_encounters = None
         self.retry_room = None
         for self.attempt in (1, 2):
             self.room = None

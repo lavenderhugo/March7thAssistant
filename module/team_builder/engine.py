@@ -1,7 +1,7 @@
 from itertools import combinations
 
 from .catalog import SKINS
-from .scoring import SearchContext, _eval_score, explain_team, investment
+from .scoring import SearchContext, _eval_score, counter_traits, explain_team, investment
 
 
 def sustain(c):
@@ -11,13 +11,25 @@ def sustain(c):
 def shortlist(pool, encounter, locked):
     def prior(c):
         s = c.spec
-        return investment(c) + s.mode_scores.get(encounter.mode, 70) + 30 * (s.element in encounter.weaknesses)
+        match = float(s.element in encounter.weaknesses)
+        if encounter.intel and encounter.intel.waves:
+            waves = encounter.intel.waves
+            coverage = sum(sum(s.element in card for card in w) / len(w) for w in waves) / len(waves)
+            match = .75 * match + .25 * coverage if encounter.weaknesses else coverage
+        return investment(c) + s.mode_scores.get(encounter.mode, 70) + 30 * match
 
     buckets = [[], [], []]
     for c in sorted(pool, key=prior, reverse=True):
         damage = "HYPERCARRY_DPS" in c.spec.roles or "SUB_DPS" in c.spec.roles
         buckets[2 if sustain(c) else 0 if damage else 1].append(c)
     ids = {c.id for bucket, limit in zip(buckets, (10, 10, 6)) for c in bucket[:limit]} | locked
+    if encounter.intel:
+        # 最多为两种机制各补一个人。其余角色保留原有名额。
+        for flag in (1, 2):
+            match = max((c for c in pool if counter_traits(c.spec, encounter.intel) & flag),
+                        key=prior, default=None)
+            if match:
+                ids.add(match.id)
     partners = {k for c in pool if c.id in ids for k in c.spec.synergy_partners}
     return [c for c in pool if c.id in ids or c.id in partners or ids.intersection(c.spec.synergy_partners)]
 

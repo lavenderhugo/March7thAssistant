@@ -824,3 +824,27 @@ def test_candidate_protects_providers_and_durable_sustain(roster):
     assert 8 <= len(ids) < len(pool)
     for mode in Mode:
         assert DisjointTeamSolver().solve_nodes([x for x in pool if x.id in ids], [EncounterConfig(mode)] * 2)
+
+
+def test_same_advice_different_wave_targets(catalog):
+    from module.team_builder.models import EnemyIntel
+    fire = frozenset(("Physical", "Fire", "Wind"))
+    shock = frozenset(("Lightning", "Ice"))
+    first = EncounterConfig(weaknesses=frozenset(("Fire", "Lightning")),
+                            intel=EnemyIntel(((fire,), (fire,))))
+    second = replace(first, intel=EnemyIntel(((shock,), (shock,))))
+    team = pick(catalog, "Firefly Fugue RuanMei Lingsha")
+    assert score_team(team, first).components["weakness"] > score_team(team, second).components["weakness"]
+    assert score_team(team, replace(first, intel=None)) == score_team(team, EncounterConfig(weaknesses=first.weaknesses))
+    dots = pick(catalog, "Kafka BlackSwan RuanMei Bailu")
+    assert score_team(dots, second).components["weakness"] >= score_team(dots, first).components["weakness"]
+
+
+def test_boss_bonus_once_even_for_two_matching_dps(catalog):
+    from module.team_builder.models import EnemyIntel
+    fire = frozenset(("Physical", "Fire", "Wind"))
+    base = EncounterConfig(weaknesses=fire, intel=EnemyIntel(((fire,), (fire,))))
+    swarm = replace(base, intel=replace(base.intel, boss="深魇蝗灾"))
+    team = pick(catalog, "Kafka BlackSwan Sparkle Bailu")
+    assert score_team(team, swarm).score == pytest.approx(score_team(team, base).score + 1)
+    assert score_team(team, swarm).reasons.count("深魇蝗灾：击破或持续伤害应对暴击限制，弱点分 +5.0") == 1

@@ -96,6 +96,13 @@ class RosterEntry:
 
 
 @dataclass(frozen=True)
+class EnemyIntel:
+    waves: tuple[tuple[frozenset[Element], ...], ...] = ()
+    boss: str = ""
+    basic_boost: bool = False
+
+
+@dataclass(frozen=True)
 class EncounterConfig:
     mode: Mode = Mode.MOC
     weaknesses: frozenset[Element] = frozenset()
@@ -103,6 +110,7 @@ class EncounterConfig:
     locked_ids: frozenset[str] = frozenset()
     excluded_ids: frozenset[str] = frozenset()
     team_size: int = 4
+    intel: EnemyIntel | None = None
 
 
 @dataclass(frozen=True)
