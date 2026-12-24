@@ -1,4 +1,6 @@
 """独立版的自动阵容仅用于当前任务，不改写账号的手动配置。"""
+from dataclasses import replace
+from time import time
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -12,6 +14,8 @@ from module.team_builder import (DisjointTeamSolver, EncounterConfig, Mode, chal
 from module.team_builder.adapter import PREFIX, parse_roster
 from module.team_builder.rosters import RosterStore, record_scan, valid_time, verified_login
 from module.team_builder.catalog import read_json
+from module.team_builder.models import Role
+from utils.data_files import atomic_json, data_lock
 from tasks.character_export import CharacterExport
 from . import weakness
 
@@ -113,6 +117,7 @@ def prepare(game, mode, cfg, *, practice_token=None):
     log.info(f"智能配队：{game.name}，可用 {len(report.entries)} 人，"
              f"有警告 {report.warning_count} 人，跳过 {report.skipped_count} 条记录。")
     game.check_team_owner = partial(_check_owner, cfg, store, store.revision())
+    game.history_target = store.target
     refresh = partial(_assign, catalog, report, kind)
     refresh(game, None, nodes)
     game.refresh_teams = refresh
@@ -125,36 +130,142 @@ def _check_owner(cfg, store, revision):
         raise AccountError("account_mismatch", "挑战前游戏账号或区服发生变化，已停止挑战。")
 
 
+def _recent_failures(path, key):
+    try:
+        if not path or path.is_symlink() or not path.is_file():
+            return {}
+        row = read_json(path)
+        if row.get("key") == key:
+            return {int(i): (stamp, frozenset(ids)) for i, (stamp, ids) in row["failed"].items()
+                    if i in ("1", "2") and isinstance(ids, list) and len(ids) == 4
+                    and all(isinstance(x, str) for x in ids) and 0 <= time() - stamp < 86400}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        log.warning("上次挑战记录不可用，按当前角色重新选择")
+    return {}
+
+
+def _remember(game, path, key, room, success):
+    game.check_team_owner()
+    try:
+        with data_lock(path.parent, timeout=1, name=".challenge.lock"):
+            if path.is_symlink():
+                return
+            previous = _recent_failures(path, key)
+            groups = game.last_groups[room - 1]
+            if success:
+                if room not in previous or previous[room][1] != groups:
+                    return
+                del previous[room]
+            else:
+                previous[room] = (time(), groups)
+            game.check_team_owner()
+            atomic_json(path, dict(key=key, failed={i: (stamp, sorted(g))
+                                                    for i, (stamp, g) in previous.items()}))
+    except OSError as exc:
+        log.warning(f"未能保存分间反馈：{type(exc).__name__}")
+
+
+def _choose(entries, encounters, solver, retry, previous, failures):
+    # 第二间失败时锁住已通过的第一队。无可行替换再放开，仍不得重复失败队。
+    def search(pool):
+        if retry == 2:
+            locked = [replace(encounters[0], locked_ids=frozenset(x.id for x in pool
+                      if x.spec.exclusivity_group in previous[0])), encounters[1]]
+            if len(locked[0].locked_ids) == 4:
+                fixed = solver.solve_nodes(pool, locked, top_k=12)
+                fixed = [r for r in fixed if r.teams[0].groups == previous[0] and r.teams[1].groups not in previous]
+                if fixed:
+                    return fixed
+        options = solver.solve_nodes(pool, encounters, top_k=24 if retry or failures else 1)
+        if retry:
+            options = [r for r in options if r.teams[retry - 1].groups not in previous]
+        return options
+
+    # 明确空锥优先换下。未知装备仅在有接近的可靠替代方案时让位。
+    risky = {x.id for x in entries if Role.HYPERCARRY_DPS in x.spec.roles and x.cone_unconfirmed}
+    empty = {x.id for x in entries if x.id in risky and x.cone_empty}
+    options = search([x for x in entries if x.id not in empty]) if empty else []
+    if options:
+        log.info("已有合法替代，跳过确认未装备光锥的主输出")
+    else:
+        options = search(entries)
+    if not options:
+        return None
+    if any(x.id in risky for team in options[0].teams for x in team.members):
+        alt = search([x for x in entries if x.id not in risky])
+        if alt and alt[0].total_score >= options[0].total_score - 2:
+            log.info("优先使用光锥可靠的主输出，替换未确认角色")
+            options = alt
+    best = options[0]
+    if not failures:
+        return best
+    for result in options:
+        if any(x.id in risky for team in result.teams for x in team.members) and not any(
+                x.id in risky for team in best.teams for x in team.members):
+            continue
+        if result.total_score < best.total_score - 2:
+            break
+        if all(failures.get(i) != team.groups for i, team in enumerate(result.teams, 1)):
+            if result is not best:
+                log.info("避开当前账号此层最近失败的阵容")
+            return result
+    return best
+
+
 def _assign(catalog, report, kind, game, auto, nodes):
     game.check_team_owner()
-    elements = weakness.read(auto, kind, nodes) if auto is not None else (frozenset(),) * nodes
+    floor = getattr(game, "floor", None)
+    elements = (frozenset(),) * nodes
+    if auto is not None:
+        cached = getattr(game, "floor_elements", None) if nodes == 2 else None
+        if cached and all(cached):
+            elements = cached
+            log.info("同层重试，复用本层已核对的弱点")
+        else:
+            elements = weakness.read(auto, kind, nodes)
+            if floor and not all(elements):
+                from tasks.base.task_steps import save_error_screenshot
+                game.check_team_owner()
+                save_error_screenshot(log, error=f"{game.name}第{floor}层建议属性未确认", kind="step")
+            if floor and nodes == 2 and kind == Mode.MOC:
+                elements = weakness.inspect_enemies(auto, game.check_team_owner, elements)
+                game.floor_elements = elements
     if any(elements):
-        log.info("关卡建议属性：" + " / ".join("、".join(weakness.LABELS[e] for e in sorted(row)) for row in elements))
+        log.info("关卡建议属性：" + " / ".join("、".join(weakness.LABELS[e] for e in sorted(row))
+                                             or "不限" for row in elements))
     solver = DisjointTeamSolver()
     encounters = [EncounterConfig(kind, row) for row in elements]
     retry = getattr(game, "retry_room", None) if nodes == 2 and auto is not None else None
-    results = solver.solve_nodes(report.entries, encounters, top_k=12 if retry else 1)
-    if retry:
-        previous = game.last_groups
-        results = [r for r in results if r.teams[retry - 1].groups not in previous]
-        if not results:
+    game.remember_result = None
+    failures = {}
+    if auto is not None and nodes == 2 and floor and game.history_target:
+        path = game.history_target.with_suffix(f".{kind.value}.{floor}.feedback.json")
+        key = [sorted(row) for row in elements]
+        failures = {i: g for i, (_, g) in _recent_failures(path, key).items()}
+        game.remember_result = partial(_remember, game, path, key)
+    result = _choose(report.entries, encounters, solver, retry, game.last_groups if retry else (), failures)
+    if result is None:
+        if retry:
             raise RuntimeError("失败分间没有合适的替代阵容，已停止重试。")
-        log.info(f"重新按弱点配队，替换第{retry}间阵容")
-    if not results:
         raise RuntimeError(f"{game.name}需要 {nodes} 队共 {nodes * 4} 人。{solver.diagnostic}")
-    config = challenge_config(results[0], kind, catalog)
+    if retry:
+        log.info(f"重新按弱点配队，替换第{retry}间阵容")
+    config = challenge_config(result, kind, catalog)
     if not config or len(config) != nodes:
         raise RuntimeError("智能配队结果校验失败，已停止本次挑战。")
     teams = [config[f"{PREFIX[kind]}_team{i + 1}"] for i in range(nodes)]
     game.check_team_owner()
+    if retry == 2 and result.teams[0].groups == game.last_groups[0]:
+        teams[0] = game.team1  # 锁定成员还可能重排序，保留已通过的站位与秘技。
     game.character_list.auto_trailblazer = True
     game.team1, game.team2 = teams[:2]
     if nodes == 3:
         game.stellar.team3 = teams[2]
     if auto is None:
         return
-    game.last_groups = [team.groups for team in results[0].teams]
-    for i, team in enumerate(results[0].teams, 1):
+    game.last_groups = [team.groups for team in result.teams]
+    for i, team in enumerate(result.teams, 1):
         log.info(f"第{i}队评分 {team.score:.2f}，" + "、".join(f"{k}={v:.1f}" for k, v in team.components.items()))
         log.info("配队依据：" + "、".join(team.reasons))
-        log.info(f"{game.name}自动配队 {i}：{'、'.join(entry.spec.name_zh for entry in team.members)}")
+        names = [catalog.resolve(key).name_zh for key, _ in teams[i - 1]]
+        log.info(f"{game.name}自动配队 {i}：{'、'.join(names)}")

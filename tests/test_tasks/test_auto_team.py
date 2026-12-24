@@ -338,7 +338,7 @@ def test_weakness_requires_complete_stable_rows(monkeypatch):
     assert not weakness.detect(image, Mode.AS, 2)
     assert not weakness.detect(_panel([rows[0], ["Fire"]]), Mode.MOC, 2)
     camera = Mock()
-    camera.take_screenshot.side_effect = [(image,), (_panel(rows[::-1]),)]
+    camera.take_screenshot.side_effect = [(image,), (_panel(rows[::-1]),)] * 3
     assert weakness.read(camera, Mode.AS, 3) == (frozenset(),) * 3
 
 
@@ -503,6 +503,7 @@ def test_partial_verified_roster_reaches_battle(world, monkeypatch, walked):
     assert challenge.start("memoryofchaos")
     game = world.games[-1]
     monkeypatch.setattr(memoryofchaos, "auto", Mock())
+    memoryofchaos.auto.find_element.side_effect = lambda key, *a, **kw: key != "详情"
     monkeypatch.setattr(basechallenge, "auto", Mock())
     monkeypatch.setattr(memoryofchaos.time, "sleep", Mock())
     monkeypatch.setattr(auto_team.weakness, "read", lambda *_: (frozenset(),) * 2)
@@ -523,6 +524,7 @@ def test_smart_stops_before_start_if_selection_not_safe(world, monkeypatch, faul
     assert challenge.start("memoryofchaos")
     game = world.games[-1]
     monkeypatch.setattr(memoryofchaos, "auto", Mock())
+    memoryofchaos.auto.find_element.side_effect = lambda key, *a, **kw: key != "详情"
     monkeypatch.setattr(basechallenge, "auto", Mock())
     monkeypatch.setattr(memoryofchaos.time, "sleep", Mock())
     monkeypatch.setattr(auto_team.weakness, "read", lambda *_: (frozenset(),) * 2)
@@ -659,15 +661,18 @@ def test_smart_battle_captures_before_exit_and_replans_failed_room(world, monkey
     game.return_to_stage_list = lambda **kw: events.append("return")
     attempts = game.attempts(12)
     assert next(attempts)
+    monkeypatch.setattr(auto_team.weakness, "inspect_enemies", lambda a, check, rows: rows)
     game.refresh_teams(game, camera, 2)
     before = game.last_groups
     game.begin_room(1)
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith("battle_pause.png")
     for _ in range(5):
         game.observe_auto(camera, challenge.cfg, True)
     assert camera.press_key.call_count == 2
     camera.find_element.side_effect = lambda key, *a, **kw: key.endswith(("back.png", "again.png"))
     assert not game.check_fight(5, first_room=True)
-    assert len(events) == 2 and "第1间" in events[0] and events[1] == "return"
+    assert len(events) == 3 and "建议属性未确认" in events[0]
+    assert "第1间" in events[1] and events[2] == "return"
     assert next(attempts)
     game.refresh_teams(game, camera, 2)
     assert game.last_groups[0] not in before
@@ -724,3 +729,173 @@ def test_shared_candidates_leave_full_library_intact(world):
     world.defaults["forgottenhall_stellar_enable"] = True
     assert challenge.start("memoryofchaos")
     assert world.scans == 2
+
+
+def test_weakness_recovers_after_animation(monkeypatch):
+    from tasks.challenge import weakness
+    from module.team_builder import Mode
+    monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=Mock()))
+    rows = (("Ice", "Lightning", "Wind"), ("Fire", "Physical"))
+    image = _panel(rows)
+    camera = Mock()
+    camera.take_screenshot.side_effect = [(_panel([]),), (image,), (image,)]
+    assert weakness.read(camera, Mode.MOC, 2) == tuple(map(frozenset, rows))
+
+
+def test_already_auto_observed_without_toggle(world):
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    game.begin_room(2)
+    camera = Mock()
+    for _ in range(2):
+        game.observe_auto(camera, challenge.cfg, False)
+    assert game.auto_clear == 2
+    camera.press_key.assert_not_called()
+    game.observe_auto(camera, challenge.cfg, True)
+    camera.press_key.assert_not_called()
+
+
+def test_retry_preserves_first_room_and_feedback_is_scoped(world, monkeypatch):
+    from tasks.challenge import auto_team
+    from tasks.base import task_steps
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(auto_team.weakness, "read", lambda *_: (frozenset(),) * 2)
+    monkeypatch.setattr(auto_team.weakness, "inspect_enemies", lambda a, check, rows: rows)
+    challenge.start("memoryofchaos")
+    game = world.games[-1]
+    attempts = game.attempts(10)
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    first, second = game.last_groups
+    game.begin_room(2)
+    game.battle_failure("出现再来一次", settled=True)
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    assert game.last_groups[0] == first and game.last_groups[1] != second
+    path = game.history_target.with_suffix(".MOC.10.feedback.json")
+    assert auto_team._recent_failures(path, [[], []])[2][1] == second
+    assert not auto_team._recent_failures(path, [["Ice"], []])
+    for uid, server in ((world.uid + 1, "cn"), (world.uid, "global")):
+        other = RosterStore(uid, server).target.with_suffix(".MOC.10.feedback.json")
+        assert not auto_team._recent_failures(other, [[], []])
+    monkeypatch.setattr(auto_team, "time", lambda: 0)
+    assert not auto_team._recent_failures(path, [[], []])
+
+
+def test_battle_frame_is_scoped_and_released(world, monkeypatch):
+    from tasks.base import task_steps
+    save = Mock()
+    monkeypatch.setattr(task_steps, "save_error_screenshot", save)
+    challenge.start("memoryofchaos")
+    game = world.games[-1]
+    assert next(game.attempts(8))
+    camera = Mock()
+    camera.take_screenshot.return_value = (_panel([]),)
+    game.begin_room(1)
+    game.observe_auto(camera, challenge.cfg, False)
+    assert game.before_failure is not None
+    game.battle_failure("timeout")
+    assert save.call_count == 2 and "frame" in save.call_args_list[0].kwargs
+    assert game.before_failure is None
+    game.begin_room(2)
+    game.observe_auto(camera, challenge.cfg, False)
+    world.uid += 1
+    with pytest.raises(RuntimeError):
+        game.battle_failure("timeout")
+    assert save.call_count == 2
+
+
+def test_close_alternative_when_carry_cone_unverified():
+    from module.team_builder import DisjointTeamSolver, EncounterConfig, Mode, load_catalog
+    from module.team_builder.adapter import parse_roster
+    from tasks.challenge.auto_team import _choose
+
+    rows = [dict(name=k, level=80, light_cone={"equipped": True}) for k in
+            "Firefly Fugue RuanMei Lingsha DrRatio SilverWolf Sparkle Aventurine Kafka Jiaoqiu".split()]
+    rows[4]["light_cone"] = None
+    rows[4]["cone_empty"] = True
+    solver = DisjointTeamSolver()
+    nodes = [EncounterConfig(Mode.MOC)] * 2
+    for pool, expected in ((rows, False), (rows[:8], True)):
+        entries = parse_roster(dict(schema_version=1, characters=pool), load_catalog()).entries
+        assert entries[4].cone_empty and entries[4].cone_unconfirmed
+        result = _choose(entries, nodes, solver, None, (), {})
+        assert any("DrRatio" in t.groups for t in result.teams) is expected
+
+
+def test_auto_conflict_and_lost_hud_never_toggle(world):
+    challenge.start("memoryofchaos")
+    game = world.games[-1]
+    game.begin_room(1)
+    camera = Mock()
+    for visible in (True, False):
+        camera.find_element.return_value = visible
+        for _ in range(3):
+            game.observe_auto(camera, challenge.cfg, True)
+    camera.press_key.assert_not_called()
+    assert game.auto_clear == game.auto_highlight == 0
+
+
+def test_enemy_waves_and_safe_return(monkeypatch):
+    from PIL import Image
+    from tasks.challenge import weakness
+    monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=Mock()))
+    frame = _panel([])
+    rows = ((("Physical", "Fire", "Wind"), ("Physical", "Fire", "Ice")), (("Physical", "Fire"),))
+    for row, wave in enumerate(rows):
+        for col, card in enumerate(wave):
+            for j, key in enumerate(card):
+                with Image.open(f"assets/images/share/character_panel/element_{key.lower()}.png") as icon:
+                    frame.paste(icon.convert("RGB").resize((20, 20)), (80+162*col+23*j, 330+122*row))
+    assert weakness.enemy_waves(frame) == tuple(tuple(map(frozenset, wave)) for wave in rows)
+    assert not weakness.enemy_waves(_panel([]))
+    camera = Mock()
+    camera.find_element.side_effect = [True, True, True, True, True, False] * 2
+    camera.take_screenshot.return_value = (frame,)
+    known = frozenset(("Ice", "Lightning"))
+    assert weakness.inspect_enemies(camera, Mock(), (known, frozenset())) == (known, {"Physical", "Fire"})
+    assert camera.click_element_with_pos.call_count == camera.press_key.call_count == 2
+
+
+def test_enemy_detail_missing_or_unsafe(monkeypatch):
+    from tasks.challenge import weakness
+    monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=Mock()))
+    rows = (frozenset(),) * 2
+    camera = Mock()
+    camera.find_element.side_effect = [True, False] * 2
+    assert weakness.inspect_enemies(camera, Mock(), rows) == rows
+    camera.find_element.side_effect = [True, True]
+    with pytest.raises(RuntimeError, match="账号"):
+        weakness.inspect_enemies(camera, Mock(side_effect=[None, RuntimeError("账号")]), rows)
+    camera.click_element_with_pos.assert_not_called()
+    camera.find_element.side_effect = [True, True, False, False]
+    with pytest.raises(RuntimeError, match="无法确认"):
+        weakness.inspect_enemies(camera, Mock(), rows)
+    camera.press_key.assert_not_called()
+    camera.take_screenshot.return_value = None
+    camera.find_element.side_effect = [True] * 6
+    with pytest.raises(RuntimeError, match="返回"):
+        weakness.inspect_enemies(camera, Mock(), rows)
+    camera.press_key.assert_called_once_with("esc")
+
+
+def test_enemy_details_once_per_confirmed_floor(world, monkeypatch):
+    from tasks.challenge import weakness
+    from tasks.base import task_steps
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(),) * 2)
+    inspect = Mock(return_value=(frozenset(["Fire", "Physical"]), frozenset(["Ice", "Lightning"])))
+    monkeypatch.setattr(weakness, "inspect_enemies", inspect)
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    attempts = game.attempts(8)
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    game.begin_room(1)
+    game.battle_failure("出现再来一次", settled=True)
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    assert inspect.call_count == 1
+    assert next(game.attempts(10))
+    game.refresh_teams(game, Mock(), 2)
+    assert inspect.call_count == 2

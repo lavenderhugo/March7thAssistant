@@ -200,7 +200,8 @@ def _synergy(indices, ctx, reasons):
                 cost = 6 if ctx.carry[i] or ctx.sustain[i] else 3
                 score -= cost
                 if reasons is not None:
-                    reasons.append(f"{ctx.members[i].spec.name_zh}光锥未确认，阵容风险 -{cost}")
+                    state = "未装备光锥" if ctx.members[i].cone_empty else "光锥未确认"
+                    reasons.append(f"{ctx.members[i].spec.name_zh}{state}，阵容风险 -{cost}")
     if reasons is not None and score < 0:
         reasons.append(f"协同下限 +{-score:g}")
     return max(0, score)

@@ -531,11 +531,16 @@ class CharacterReader:
 
     def read_cone_presence(self):
         self.open_tab("light_cone")
-        for _ in range(2):
+        empty = 0
+        for attempt in range(3):
+            if attempt:
+                time.sleep(.18)
             lines = self._submit(self.grab(), CONE_BOX).result()
             if any("未装备" in line.text for line in lines):
-                return None
-            if any(parser.match_path(line.text) and 165 <= line.y < 215 for line in lines) and any(
+                empty += 1
+                if empty == 2:
+                    return None
+            elif any(parser.match_path(line.text) and 165 <= line.y < 215 for line in lines) and any(
                     parser._parse_level(line.text) for line in lines):
                 return {"equipped": True}
         raise parser.ParseError("光锥装备状态未确认")

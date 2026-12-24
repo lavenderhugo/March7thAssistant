@@ -257,7 +257,8 @@ def _scan_details(row, sets):
     cone = row.get("light_cone")
     totals = row.get("totals") or {}
     panel = {k: clean(totals[k]) for k in ("生命值", "防御力") if isinstance(totals, dict) and k in totals}
-    return dict(**({"totals": panel} if panel else {}), stats=clean(row.get("stats")), relics=clean(row.get("relics")),
+    return dict(**({"cone_empty": True} if row.get("cone_empty") is True else {}),
+                **({"totals": panel} if panel else {}), stats=clean(row.get("stats")), relics=clean(row.get("relics")),
                 skills=clean(row.get("skills") or []),
                 **({"light_cone": (clean(cone) or {"equipped": True}) if cone else None}
                    if "light_cone" in row else {}))

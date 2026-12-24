@@ -44,6 +44,7 @@ class BaseChallenge:
             yield False
             return
         self.floor = level
+        self.floor_elements = None
         self.retry_room = None
         for self.attempt in (1, 2):
             self.room = None
@@ -59,34 +60,89 @@ class BaseChallenge:
             self.room = room
             self.room_started = monotonic()
             self.auto_presses = 0
+            self.manual_frames = 0
+            self.before_failure = None
+            self.next_capture = 0
+            self.auto_highlight = 0
             self.auto_clear = 0
 
     def observe_auto(self, camera, cfg, disabled):
         smart = getattr(self, "room", None)
-        if disabled:
-            if smart:
+        if not smart:
+            if disabled:
+                log.info("尝试开启自动战斗")
+                camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+            return
+        active = camera.find_element("./assets/images/purefiction/battle_pause.png", "image", 0.9,
+                                     crop=(.95, 0, .05, .08), scale_range=(.65, 1.05)) or camera.find_element(
+            "./assets/images/purefiction/battle_speed.png", "image", .9,
+            crop=(.83, 0, .07, .08), scale_range=(.65, 1.05))
+        if not active:
+            self.manual_frames = 0
+            if self.auto_highlight < 2:
+                self.auto_highlight = 0
+            if self.auto_clear < 2:
                 self.auto_clear = 0
-                if self.auto_presses >= 2:
-                    return
+            return
+        if monotonic() >= self.next_capture:
+            self._remember_battle(camera)
+        lit = camera.find_element("./assets/images/screen/currency_wars/s2_auto_button.png",
+                                  "image", .9, crop=(.89, 0, .06, .09), scale_range=(.8, 1.1))
+        if disabled and lit:
+            # 两次截图之间可能刚好发生切换，矛盾时不能再按切换键。
+            self.manual_frames = self.auto_clear = self.auto_highlight = 0
+            return
+        if disabled:
+            self.auto_clear = self.auto_highlight = 0
+            self.manual_frames += 1
+            if self.manual_frames >= 2 and self.auto_presses < 2:
                 self.check_team_owner()
+                self.manual_frames = 0
                 self.auto_presses += 1
-            log.info("尝试开启自动战斗")
-            camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
-        elif smart and self.auto_presses and self.auto_clear < 2:
-            active = camera.find_element("./assets/images/purefiction/battle_pause.png", "image", 0.9,
-                                         crop=(0.95, 0, 0.05, 0.08), scale_range=(0.65, 1.05))
-            self.auto_clear = self.auto_clear + 1 if active else 0
+                log.info("连续两次确认手动标志，尝试开启自动战斗")
+                camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+            return
+        self.manual_frames = 0
+        if self.auto_clear < 2:
+            self.auto_clear += 1
             if self.auto_clear == 2:
                 log.info("连续两次看到战斗界面且未见手动标志，推测已自动战斗")
+        if not lit:
+            self.auto_highlight = 0
+        elif self.auto_highlight < 2:
+            self.auto_highlight += 1
+            if self.auto_highlight == 2:
+                log.info("连续两次识别到自动按钮高亮")
+
+    def _remember_battle(self, camera):
+        # 每间只留最近一张战斗全帧在内存中。正常结束直接释放。
+        from PIL import Image
+        from module.automation.automation import screenshot_retry_timeout
+        self.next_capture = monotonic() + 6
+        self.check_team_owner()
+        try:
+            with screenshot_retry_timeout(0):
+                result = camera.take_screenshot()
+            frame = result[0] if isinstance(result, tuple) and result else None
+            if isinstance(frame, Image.Image) and frame.width * frame.height <= 8_294_400:
+                self.before_failure = frame.copy()
+        except (OSError, RuntimeError) as exc:
+            if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
+                raise
+            log.debug(f"战斗诊断帧不可用：{exc}")
 
     def _room_summary(self):
+        state = "按钮高亮" if self.auto_highlight >= 2 else "疑似开启" if self.auto_clear >= 2 else "未确认"
         return (f"{self.name} 第{self.floor}层 第{self.attempt}次 第{self.room}间，"
                 f"含秘技耗时 {monotonic() - self.room_started:.1f} 秒，自动键 {self.auto_presses} 次，"
-                f"自动状态{'疑似开启' if self.auto_clear >= 2 else '未确认'}")
+                f"自动状态{state}")
 
     def room_completed(self):
         if getattr(self, "room", None):
             self.check_team_owner()
+            self.before_failure = None
+            if getattr(self, "remember_result", None):
+                self.remember_result(self.room, True)
             log.info(self._room_summary() + "，分间流程完成")
 
     def battle_failure(self, signal, *, settled=False):
@@ -97,7 +153,14 @@ class BaseChallenge:
         from tasks.base.task_steps import save_error_screenshot
         reason = self._room_summary() + f"，{signal}，具体原因待核对"
         log.warning(reason)
+        if self.before_failure is not None:
+            save_error_screenshot(log, error=self._room_summary() + "，结算前战斗画面", kind="step",
+                                  frame=self.before_failure)
+            self.before_failure = None
+        self.check_team_owner()
         save_error_screenshot(log, error=reason, kind="step")
+        if settled and signal not in ("暂停退出", "第一间提前结算") and getattr(self, "remember_result", None):
+            self.remember_result(self.room, False)
 
     def prepare(self):
         '''切换场景并判断是否刷新'''

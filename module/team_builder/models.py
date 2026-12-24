@@ -88,6 +88,7 @@ class RosterEntry:
     avatar_id: str = ""
     durability: float = 0.0
     cone_unconfirmed: bool = False
+    cone_empty: bool = False
 
     @property
     def id(self):

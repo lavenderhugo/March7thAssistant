@@ -393,6 +393,8 @@ class CharacterExport:
 
     def _reusable(self, summary):
         previous = self.previous.get(_character_key(summary))
+        if previous and "light_cone" in previous and not previous["light_cone"]:
+            return False  # 不让旧空值阻止下一轮扫描复核
         if previous and previous.get("skipped_traces"):
             if not self.detail_ids:
                 return False
@@ -418,6 +420,9 @@ class CharacterExport:
                        checked_at=datetime.now().astimezone().isoformat(timespec="seconds"), warnings=warnings)
             try:
                 row["light_cone"] = reader.read_cone_presence()
+                if row["light_cone"] is None:
+                    row["cone_empty"] = True
+                    log.info(f"{row['name']}：两次确认未装备光锥")
             except parser.ParseError:
                 row["light_cone"] = None
                 warnings.append("光锥状态未确认，按缺失折算")

@@ -8,7 +8,7 @@ from utils import paths
 _notified_runs = set()
 
 
-def save_error_screenshot(logger, *, propagate_errors=(), error=None, kind="task", since=None):
+def save_error_screenshot(logger, *, propagate_errors=(), error=None, kind="task", since=None, frame=None):
     """
     保存错误截图到日志目录。
     尝试捕获当前游戏窗口的截图并保存为错误截图。
@@ -57,7 +57,9 @@ def save_error_screenshot(logger, *, propagate_errors=(), error=None, kind="task
         filepath = os.path.join(screenshot_dir, filename)
 
         # 尝试捕获截图
-        if is_touch_device(backend):
+        if frame is not None:
+            image = frame
+        elif is_touch_device(backend):
             from module.game import get_game_controller
             result = get_game_controller(backend).capture_error_frame(timeout=2.0)
             image = result[0] if result else None

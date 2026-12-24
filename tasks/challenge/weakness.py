@@ -1,4 +1,4 @@
-"""只读编队页的建议属性。复用角色面板七种属性图标，按纵向节点顺序返回。"""
+"""采集编队建议属性与常规混沌回忆两波敌方弱点。复用角色面板七种属性图标，按纵向节点顺序返回。"""
 from functools import lru_cache
 import time
 
@@ -22,7 +22,7 @@ def templates():
         icon = cv2.imdecode(raw, cv2.IMREAD_COLOR)
         if icon is None:
             raise ValueError("属性图标损坏")
-        for size in (15, 17):
+        for size in (14, 15, 16, 17, 18):
             result.append((element, cv2.resize(icon, (size, size), interpolation=cv2.INTER_AREA)))
     return result
 
@@ -36,7 +36,7 @@ def detect(frame, mode, count):
         return ()
     if image.size != (1920, 1080):
         image = image.resize((1920, 1080))
-    area = (860, 550, 1490, 964) if count == 2 and mode != Mode.AS else (660, 170, 1810, 960)
+    area = (860, 510, 1490, 964) if count == 2 and mode != Mode.AS else (660, 170, 1810, 960)
     crop = cv2.cvtColor(np.asarray(image.crop(area)), cv2.COLOR_RGB2BGR)
     small = cv2.resize(crop, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     hits = []
@@ -57,7 +57,7 @@ def detect(frame, mode, count):
             peaks.append((score, x, y, element))
     rows = []
     for _, x, y, element in sorted(peaks, key=lambda p: (p[2], p[1])):
-        if not rows or y - rows[-1][0] > 3:
+        if not rows or y - rows[-1][0] > 4:
             rows.append((y, []))
         rows[-1][1].append((x, element))
     if len(rows) != count:
@@ -80,12 +80,136 @@ def detect(frame, mode, count):
 
 def read(auto, mode, count):
     try:
-        first = detect(auto.take_screenshot()[0], mode, count)
-        if first:
-            time.sleep(.12)
-            if first == detect(auto.take_screenshot()[0], mode, count):
-                return first
+        previous = ()
+        # 允许页面入场动画和单帧缺图标，始终要求连续两帧完整一致。
+        for attempt in range(5):
+            if attempt:
+                time.sleep(.24)
+            shot = auto.take_screenshot()
+            current = detect(shot[0], mode, count) if shot else ()
+            if current and current == previous:
+                return current
+            previous = current
     except (OSError, ValueError, cv2.error) as exc:
         log.warning(f"读取建议属性失败：{exc}")
-    log.warning("未能稳定确认各节点建议属性，本关按不限弱点配队。")
+    log.warning("编队页建议属性未确认，缺失节点无法补齐时按不限弱点配队。")
     return (frozenset(),) * count
+
+
+def enemy_waves(frame):
+    """敌方信息左栏。以重复的卡片间距与元素颜色排除等级文字、头像和右侧故事栏。"""
+    if not isinstance(frame, Image.Image) or abs(frame.width / frame.height - 16/9) > .025:
+        return ()
+    image = frame.convert("RGB").resize((1920, 1080)).crop((48, 180, 875, 880))
+    crop = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    hits = []
+    for element, icon in templates():
+        if len(icon) not in (15, 17):
+            continue
+        size = 18 if len(icon) == 15 else 21
+        icon = cv2.resize(icon, (size, size))
+        colors = cv2.cvtColor(icon, cv2.COLOR_BGR2HSV)
+        hue = np.median(colors[colors[:, :, 2] > 150, 0])
+        scores = cv2.matchTemplate(crop, icon, cv2.TM_CCOEFF_NORMED)
+        mask = (scores >= .42) & (scores == cv2.dilate(scores, np.ones((13, 13), np.uint8)))
+        if mask.sum() > 500:
+            return ()
+        for y, x in zip(*np.nonzero(mask)):
+            cx, cy = int(x) + size//2, int(y) + size//2
+            block = hsv[cy-7:cy+7, cx-7:cx+7]
+            pixels = block[block[:, :, 2] > 130]
+            if len(pixels) < 35:
+                continue
+            h, s, _ = np.median(pixels, axis=0)
+            if element == Element.Physical:
+                if s > 50 or scores[y, x] < .59:
+                    continue
+            elif s < 85 or min(abs(h-hue), 180-abs(h-hue)) > 11:
+                continue
+            hits.append((float(scores[y, x]), cx, cy, element))
+    peaks = []
+    for entry in sorted(hits, reverse=True):
+        _, x, y, _ = entry
+        if not any(abs(x-a) < 12 and abs(y-b) < 12 for _, a, b, _ in peaks):
+            peaks.append(entry)
+    waves = []
+    for _, left, y, element in sorted(peaks, key=lambda h: h[2]):
+        if not 23 <= left <= 62 or any(abs(y-row) < 12 for row, _ in waves):
+            continue
+        cards = []
+        for col in range(5):
+            x = left + col * 162
+            card = sorted((a, e) for _, a, b, e in peaks if abs(b-y) <= 7 and x-9 <= a <= x+58)
+            if not card:
+                break
+            group = frozenset(e for a, e in card)
+            if (abs(card[0][0]-x) > 9 or not 2 <= len(group) == len(card) <= 3
+                    or any(not 18 <= b-a <= 29 for (a, _), (b, _) in zip(card, card[1:]))):
+                return ()
+            cards.append(group)
+        if cards:
+            waves.append((y, tuple(cards)))
+    if len(waves) != 2 or not 105 <= waves[1][0] - waves[0][0] <= 145:
+        return ()
+    return tuple(cards for _, cards in waves)
+
+
+def _coverage(waves):
+    # 两波均出现且覆盖至少半数卡片，避免将小怪独有弱点推广到整间。
+    common = set.intersection(*(set().union(*wave) for wave in waves))
+    cards = [card for wave in waves for card in wave]
+    return frozenset(e for e in common if sum(e in card for card in cards) * 2 >= len(cards))
+
+
+def inspect_enemies(auto, check_owner, suggested):
+    """只从常规混沌回忆编队页进入。识别不到入口不点击，返回失败禁止继续选人。"""
+    title = (0, 0, .23, .15)
+    team = (592/1920, 556/1080, 256/1920, 424/1080)
+    marker = "./assets/images/forgottenhall/team1.png"
+    result = list(suggested)
+    for i, y in enumerate((722, 833)):
+        check_owner()
+        if not auto.find_element(marker, "image", .8, crop=team):
+            raise RuntimeError("未确认混沌回忆编队页，停止读取敌方信息")
+        button = auto.find_element("详情", "text", crop=(.485, y/1080, .08, .079), include=True)
+        if not button:
+            log.info(f"第{i+1}间未找到敌方详情入口，沿用编队页识别结果")
+            continue
+        check_owner()
+        auto.click_element_with_pos(button)
+        if not auto.find_element("敌方信息", "text", crop=title, max_retries=4, retry_delay=.35, include=True):
+            if auto.find_element(marker, "image", .8, crop=team):
+                continue
+            raise RuntimeError("无法确认敌方信息页，请返回编队页后重试")
+        waves = ()
+        try:
+            for _ in range(3):
+                time.sleep(.18)
+                shot = auto.take_screenshot()
+                current = enemy_waves(shot[0]) if shot else ()
+                if current and current == waves:
+                    break
+                waves = current
+            else:
+                waves = ()
+        except (ValueError, cv2.error, OSError):
+            waves = ()
+            log.warning("敌方卡片图标识别失败，保留原建议属性")
+        check_owner()
+        if auto.find_element("敌方信息", "text", crop=title, include=True):
+            auto.press_key("esc")
+        if (not auto.find_element(marker, "image", .8, crop=team, max_retries=5, retry_delay=.35)
+                or auto.find_element("敌方信息", "text", crop=title, include=True)):
+            raise RuntimeError("未能从敌方详情返回编队页，已停止选人")
+        if not waves:
+            log.info(f"第{i+1}间两波敌人未能稳定识别，保留原建议属性")
+            continue
+        for j, wave in enumerate(waves, 1):
+            groups = ["、".join(LABELS[e] for e in sorted(card)) for card in wave]
+            log.info(f"第{i+1}间第{j}波敌方弱点：" + " / ".join(groups))
+        coverage = _coverage(waves)
+        if not result[i] and 2 <= len(coverage) <= 3:
+            result[i] = coverage
+            log.info(f"第{i+1}间使用两波共同弱点补足编队信息")
+    return tuple(result)

@@ -70,7 +70,8 @@ def _entry(row, catalog, gender):
         raise ValueError("未知角色或命途不匹配")
     return RosterEntry(spec, level, sum(ratios) / len(ratios) if ratios else .8,
                        eidolon, 1 if cone else .8, avatar, _durability(row) if "SUSTAIN" in spec.roles else 0.,
-                       "light_cone" in row and not cone)
+                       "light_cone" in row and not cone,
+                       "light_cone" in row and not cone and row.get("cone_empty") is True)
 
 
 @dataclass

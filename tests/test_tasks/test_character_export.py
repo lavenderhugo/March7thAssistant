@@ -1894,10 +1894,10 @@ def test_smart_cone_presence_only(lines, expected):
     if expected == "unknown":
         with pytest.raises(parser.ParseError):
             reader.read_cone_presence()
-        assert reader._submit.call_count == 2
+        assert reader._submit.call_count == 3
     else:
         assert reader.read_cone_presence() == expected
-        reader._submit.assert_called_once()
+        assert reader._submit.call_count == (2 if expected is None else 1)
 
 
 def test_smart_page_skips_conflict_and_rechecks_low_confidence(tmp_path):
@@ -2001,3 +2001,11 @@ def test_candidate_short_trace_cache_never_replaces_full_scan():
     assert job._reusable(row)
     job.detail_ids = None
     assert not job._reusable(row)
+
+
+def test_transient_empty_cone_needs_recheck(monkeypatch):
+    reader = SectionReader()
+    monkeypatch.setattr(reader_module.time, "sleep", lambda _: None)
+    reader._submit = Mock(side_effect=[Done([L("未装备", 1550, 198)]),
+                                     Done([L("同谐", 1550, 190), L("等级80/80", 1550, 250)])])
+    assert reader.read_cone_presence() == {"equipped": True}
