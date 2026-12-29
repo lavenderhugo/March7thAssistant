@@ -1093,3 +1093,38 @@ def test_completed_retry_reason_uses_shared_translation(monkeypatch):
     monkeypatch.setattr(reasons, "tr", translate)
     assert reasons.reason_text("retry_already_completed") == "Already completed in this cycle"
     translate.assert_called_once_with("本周期已完成")
+
+
+def test_install_fingerprint_concurrent_first_use(isolated_layout, monkeypatch, tmp_path):
+    salt = paths.account_salt_path()
+    assert layers.account_fingerprint(None, "cn") is None
+    assert not salt.exists()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        keys = list(pool.map(lambda _: layers.account_fingerprint(A, "cn"), range(32)))
+    key = keys[0]
+    assert key and len(key) == 24 and set(keys) == {key}
+    original = salt.read_bytes()
+    assert len(original) == 64 and len(bytes.fromhex(original.decode())) == 32
+    if os.name != "nt":
+        assert not salt.stat().st_mode & 0o077
+    assert key == layers.account_fingerprint(int(A), "cn")
+    assert key != layers.account_fingerprint(B, "cn")
+    assert key != layers.account_fingerprint(A, "global")
+    assert salt.read_bytes() == original
+
+    monkeypatch.setattr(paths, "_layout", paths.select(tmp_path / "other"))
+    other = layers.account_fingerprint(A, "cn")
+    assert other and other != key
+    assert paths.account_salt_path().read_bytes() != original
+
+
+def test_install_fingerprint_fails_closed(isolated_layout, monkeypatch):
+    salt = paths.account_salt_path()
+    salt.parent.mkdir(parents=True, exist_ok=True)
+    salt.write_bytes(b"invalid")
+    assert layers.account_fingerprint(A, "cn") is None
+    assert salt.read_bytes() == b"invalid"
+    salt.unlink()
+    monkeypatch.setattr(layers.secrets, "token_hex", Mock(side_effect=OSError))
+    assert layers.account_fingerprint(A, "cn") is None
+    assert not salt.exists()

@@ -9,9 +9,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from module.accounts import runtime
 from module.accounts.errors import AccountError
-from module.accounts.layers import claim_matches, parse_shared_state_claim
+from module.accounts.layers import claim_matches, parse_shared_state_claim, roster_scope_key
 from module.config import platform
-from utils import paths
+from utils import paths, runs
 from utils.data_files import atomic_json, data_lock
 from .adapter import RosterReport, parse_roster
 from .catalog import INPUT_ERRORS, load_catalog, read_json
@@ -24,6 +24,7 @@ def verified_login(cfg):
     uid = runtime.current_login(cfg.game_path, strict=True)
     if cfg.bound_account and str(uid) != str(cfg.bound_account):
         raise AccountError("account_mismatch", "游戏登录账号与助手绑定账号不一致，请确认账号后重试。")
+    runs.note_verified_account(uid, runtime.server_for_path(cfg.game_path))
     return uid
 
 
@@ -64,8 +65,7 @@ class RosterStore:
         self.partial = Path(paths.characters_path(partial=True))
         self.auto = self.manual.with_name("characters.auto.json")
         self.target = None
-        if uid and server in ("cn", "global"):
-            key = sha256(f"{server}:{uid}".encode()).hexdigest()[:32]
+        if key := roster_scope_key(uid, server):
             self.target = self.manual.with_name(f"characters.{key}.json")
 
     @property

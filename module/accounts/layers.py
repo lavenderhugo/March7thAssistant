@@ -4,12 +4,15 @@ import copy
 import hashlib
 import hmac
 import math
+import os
 import secrets
 import sys
+import tempfile
 
 from module.connection_values import configured_backend, resolve_effective_backend
 from module.instance_limits import normalize_renamed_instance_value
 from module.settings_registry import SETTINGS, Scope
+from utils import paths
 from utils.registry.gameaccount import server_for_path
 from .files import read_yaml, write_yaml
 
@@ -106,6 +109,47 @@ def _apply_account_state(destination, source, *, defaults=None):
             count = key.removesuffix("_timestamp") + "_count"
             if count in STATE_KEYS and count not in source:
                 destination[count] = 0
+
+
+def roster_scope_key(uid, server):
+    if uid and server in ("cn", "global"):
+        return hashlib.sha256(f"{server}:{uid}".encode()).hexdigest()[:32]
+
+
+def _install_salt():
+    path = paths.account_salt_path()
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as stream:
+            stream.write(secrets.token_hex(32).encode("ascii"))
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            # 只发布完整文件。若其他进程抢先创建，读取它发布的盐。
+            try:
+                os.link(stream.name, path)
+            except FileExistsError:
+                pass
+    if path.is_symlink() or not path.is_file():
+        return None
+    with path.open("rb") as stream:
+        raw = stream.read(65)
+    if len(raw) == 64:
+        salt = bytes.fromhex(raw.decode("ascii"))
+        if len(salt) == 32:
+            return salt
+
+
+def account_fingerprint(uid, server):
+    key = roster_scope_key(uid, server)
+    if not key:
+        return None
+    try:
+        salt = _install_salt()
+    except (OSError, ValueError):
+        return None
+    if salt:
+        return hmac.new(salt, key.encode("ascii"), hashlib.sha256).hexdigest()[:24]
 
 
 def _claim_digest(nonce, uid):

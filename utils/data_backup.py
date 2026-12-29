@@ -596,10 +596,20 @@ def _stage_log(source, stage, scrub, reports):
     return safe_log
 
 
-def _stage_failure(rid, record, current, stage, items, scrub, layout=None):
+def _run_identity(record):
+    fields = {}
+    for key, pattern in (("build", "[a-fA-F0-9]{8}"), ("account_fingerprint", "[a-f0-9]{24}")):
+        value = record.get(key)
+        if isinstance(value, str) and re.fullmatch(pattern, value):
+            fields[key] = value
+    return fields
+
+
+def _stage_failure(rid, record, current, stage, items, scrub, layout=None, *, single_run=False):
     failure = _failure_report(record, scrub)
-    if isinstance(record.get("build"), str) and re.fullmatch("[a-fA-F0-9]{8}", record["build"]):
-        failure["build"] = record["build"]
+    failure.update(_run_identity(record))
+    if not single_run:
+        failure.pop("account_fingerprint", None)
     failure["run_id"] = rid
     failure["log_file"] = f"{rid}.log" if f"{rid}.log" in items else None
     exported = {}
@@ -779,7 +789,8 @@ def run_diagnostics(run_id):
         if isinstance(selected.get("challenge_frames"), list):
             normal = selected.get("frames")
             selected = dict(selected, frames=(normal if isinstance(normal, list) else []) + selected["challenge_frames"][-12:])
-        skipped = _stage_failure(run_id, selected, current, stage, items, context.scrub, context.layout)
+        skipped = _stage_failure(run_id, selected, current, stage, items, context.scrub, context.layout,
+                                 single_run=True)
 
         def add(name, data):
             path = stage / name
@@ -799,8 +810,12 @@ def run_diagnostics(run_id):
                 data = json.loads(raw)
                 if data["run_id"] == run_id:
                     add("scan.json", data["scan"])
-                    add("characters.json", data["replay"])
-        add("manifest.json", dict(run_id=run_id, scan="scan.json" in items, log=bool(log),
+                    add(paths.CHARACTERS_FILENAME, data["replay"])
+        version = selected.get("version")
+        if not isinstance(version, str) or not re.fullmatch(r"v?[0-9]{1,4}(?:[.][0-9]{1,4}){1,3}", version):
+            version = None
+        add("manifest.json", dict(run_id=run_id, version=version, **_run_identity(selected),
+                                  scan="scan.json" in items, log=bool(log),
                                   screenshots=sum(n.endswith(".png") for n in items), skipped=skipped,
                                   note="仅含本次记录。角色数据为脱敏配队输入，不能用于账号导入。"
                                        if "scan.json" in items else "本次没有可核对的角色扫描快照。"))

@@ -21,6 +21,9 @@ OLD_GACHA = "gacha/warp.json"
 LEGACY_GACHA = "logs/gacha"
 UID_FILE = re.compile(r"[0-9]+\.json")
 UID_BACKUP = re.compile(r"[0-9]+\.json\.[\w.-]+\.bak", re.ASCII)
+CHARACTERS_FILENAME = "characters.json"
+ACCOUNT_SALT = ".account-fingerprint.salt"
+CHARACTERS_PARTIAL_FILENAME = "characters.partial.json"
 # Archive member names use the new layout, including when backing up an old installation.
 CRITICAL = {
     CONFIG + ".bak": CONFIG + ".bak",
@@ -28,8 +31,8 @@ CRITICAL = {
     "accounts": "settings/accounts",
     "workflows": "config/workflows",
     OLD_GACHA: "warp.json",
-    "exports/characters.json": "characters.json",
-    "exports/characters.partial.json": "characters.partial.json",
+    f"exports/{CHARACTERS_FILENAME}": CHARACTERS_FILENAME,
+    f"exports/{CHARACTERS_PARTIAL_FILENAME}": CHARACTERS_PARTIAL_FILENAME,
     COOKIES: "settings/cookies.enc",
     CONFIG: CONFIG,
 }
@@ -315,6 +318,11 @@ def data_dir():
     return str(layout().root)
 
 
+def account_salt_path() -> Path:
+    # 仅限本机，放在 CRITICAL 和日志收集目录之外，旧布局也使用 userdata。
+    return layout().storage / ACCOUNT_SALT
+
+
 def config_path():
     return str(layout().path(CONFIG))
 
@@ -354,7 +362,8 @@ def gacha_path(uid=None, *, current=None):
 
 
 def characters_path(*, partial=False):
-    return str(layout().path("exports/characters.partial.json" if partial else "exports/characters.json"))
+    filename = CHARACTERS_PARTIAL_FILENAME if partial else CHARACTERS_FILENAME
+    return str(layout().path(f"exports/{filename}"))
 
 
 def logs_dir():

@@ -14906,3 +14906,161 @@ msgstr "固定使用下方隊伍"
 #: app/challenge_config_dialog.py:76
 msgid "配队来源"
 msgstr "配隊來源"
+
+#: app/run/history.py:232
+msgid "导出本次诊断包"
+msgstr "匯出本次診斷包"
+
+#: app/run/history.py:233
+msgid "仅保存到本机，含本次脱敏扫描摘要、配队输入、日志及可用报错截图。分享前请检查内容。"
+msgstr "僅儲存至本機，包含本次去識別化的掃描摘要、配隊輸入資料、日誌及可用的錯誤截圖。分享前請檢查內容。"
+
+#: app/team_builder_dialog.py:117
+msgid "智能扫描"
+msgstr "智慧掃描"
+
+#: app/team_builder_dialog.py:120
+msgid "完整扫描"
+msgstr "完整掃描"
+
+#: app/team_builder_dialog.py:126
+msgid "导入角色"
+msgstr "匯入角色"
+
+#: app/team_builder_dialog.py:128
+msgid "补扫异常角色"
+msgstr "補掃有異常的角色"
+
+#: app/team_builder_dialog.py:129
+msgid "导出诊断包"
+msgstr "匯出診斷包"
+
+#: app/team_builder_dialog.py:137
+msgid "智能扫描复用近期未变化的角色。星魂、行迹变化或需要遗器详情时，请用完整扫描。"
+msgstr "智慧掃描會重複使用近期未變動的角色資料。若星魂或行跡有變動，或需要查看遺器詳情，請使用完整掃描。"
+
+#: app/team_builder_dialog.py:158
+msgid "第 {n} 层"
+msgstr "第 {n} 層"
+
+#: app/team_builder_dialog.py:160
+msgid "单层实战验证"
+msgstr "單層實戰驗證"
+
+#: app/team_builder_dialog.py:244
+msgid "无法打开文件夹，悬停可查看完整路径。"
+msgstr "無法開啟資料夾，將滑鼠游標移到此處即可查看完整路徑。"
+
+#: app/team_builder_dialog.py:363
+msgid "账号已核对"
+msgstr "帳號已核對"
+
+#: app/team_builder_dialog.py:371
+msgid ""
+"\n"
+"当前为精读候选。需要全员数据可点击增量更新。"
+msgstr ""
+"\n"
+"目前只有候選角色的詳細掃描資料。需要全員資料時，請點選「增量更新」。"
+
+#: app/team_builder_dialog.py:373
+msgid ""
+"\n"
+"部分可用，仅使用已确认的角色。"
+msgstr ""
+"\n"
+"部分資料可用，僅使用已確認的角色。"
+
+#: app/team_builder_dialog.py:375
+msgid ""
+"\n"
+"其中 {n} 名角色暂未收录，保留原始数据，不参与推荐。"
+msgstr ""
+"\n"
+"其中 {n} 名角色尚未收錄，將保留原始資料，但不納入推薦。"
+
+#: app/team_builder_dialog.py:378
+msgid "增量更新"
+msgstr "增量更新"
+
+#: app/team_builder_dialog.py:471
+msgid "将使用所选文件更新当前账号的角色库，智能配队和自动挑战都会使用它。"
+msgstr "將使用選取的檔案更新目前帳號的角色庫，智慧配隊和自動挑戰都會使用這份資料。"
+
+#: app/team_builder_dialog.py:471
+msgid "导入"
+msgstr "匯入"
+
+#: app/team_builder_dialog.py:499
+msgid "已保存 {file}"
+msgstr "已儲存 {file}"
+
+#: app/team_builder_dialog.py:503
+msgid "文件已存在，请换一个文件名。"
+msgstr "檔案已存在，請使用其他檔名。"
+
+#: app/team_builder_dialog.py:505
+msgid "文件操作失败，请检查文件格式与目录权限。"
+msgstr "檔案操作失敗，請檢查檔案格式與目錄權限。"
+
+#: app/team_builder_dialog.py:516
+msgid "请先登录本地游戏并确认当前账号。"
+msgstr "請先登入本機遊戲用戶端並確認目前的帳號。"
+
+#: app/team_builder_dialog.py:519
+msgid "将实战一次混沌回忆常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。"
+msgstr ""
+"將執行一次一般混沌回憶第 {n} "
+"層，即使該層已取得滿星也會進入。系統會依目前帳號與實際弱點自動配隊，不會使用預覽或手動隊伍、變更挑戰設定或領取獎勵。期間請勿操作遊戲。"
+
+#: app/team_builder_dialog.py:521
+msgid "开始验证"
+msgstr "開始驗證"
+
+#: app/team_builder_dialog.py:525
+msgid "账号或角色文件已变化，已取消验证。"
+msgstr "帳號或角色檔案已變更，已取消驗證。"
+
+#: app/team_builder_dialog.py:540
+msgid "无法核对角色文件，请刷新重试。"
+msgstr "無法核對角色檔案，請重新整理後再試。"
+
+#: app/team_builder_dialog.py:543
+msgid "无法确认当前账号，请先登录游戏再扫描。"
+msgstr "無法確認目前帳號，請先登入遊戲再掃描。"
+
+#: app/team_builder_dialog.py:548
+msgid "请刷新文件并确认本账号有警告或失败的角色。"
+msgstr "請重新整理檔案，並確認此帳號有出現警告或掃描失敗的角色。"
+
+#: app/team_builder_dialog.py:551
+msgid "扫描会自动操作游戏窗口。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"
+msgstr "掃描會自動操作遊戲視窗。請先登入簡體中文用戶端，掃描期間請勿操作遊戲或執行主線助手任務。"
+
+#: app/team_builder_dialog.py:551
+msgid "开始扫描"
+msgstr "開始掃描"
+
+#: utils/data_backup.py:753
+msgid "运行编号无效。"
+msgstr "執行編號無效。"
+
+#: utils/data_backup.py:757
+msgid "运行记录不存在或任务尚未结束。"
+msgstr "執行記錄不存在，或任務尚未結束。"
+
+#: utils/data_backup.py:759
+msgid "请选择具体账号的子任务导出，避免混入其他账号。"
+msgstr "請選取個別帳號的子任務匯出，以免混入其他帳號的資料。"
+
+#: utils/data_backup.py:763
+msgid "诊断目录不能是链接。"
+msgstr "診斷目錄不可為連結。"
+
+#: utils/data_backup.py:773
+msgid "本次日志超过 32 MiB，无法导出。"
+msgstr "本次日誌超過 32 MiB，無法匯出。"
+
+#: assets/config/character_names.json
+msgid "耀嘉音"
+msgstr "耀嘉音"

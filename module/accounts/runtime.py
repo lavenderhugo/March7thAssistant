@@ -7,7 +7,7 @@ from module.connection_values import configured_backend
 from utils.registry.gameaccount import gamereg_uid, server_for_path
 from utils.tasks import HOST_TASKS
 from .errors import AccountError
-from .layers import supported
+from .layers import account_fingerprint, supported
 from .store import AccountStore, masked_uid, switch_method
 
 _DEFAULT_GAMEREG_UID = gamereg_uid
@@ -206,7 +206,8 @@ def prepare(config, selector, task, session, *, store=None):
         if row is None:
             return
     config.bind_account(row["uid"], runtime=True, store=store)
-    session.update_record(account={k: row[k] for k in ("uid", "name")})
+    session.update_record(account={k: row[k] for k in ("uid", "name")},
+                          account_fingerprint=account_fingerprint(row["uid"], row["server"]))
     if server_for_path(config.game_path) != row["server"]:
         raise AccountError("account_server_mismatch", "请为这个账号设置同一服务器的游戏路径")
     layer = config._account_layer

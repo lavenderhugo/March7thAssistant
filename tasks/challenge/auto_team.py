@@ -15,6 +15,7 @@ from module.team_builder.adapter import PREFIX, parse_roster
 from module.team_builder.rosters import RosterStore, record_scan, valid_time, verified_login
 from module.team_builder.catalog import read_json
 from module.team_builder.models import Role
+from utils import paths
 from utils.data_files import atomic_json, data_lock
 from tasks.character_export import CharacterExport
 from . import weakness
@@ -62,8 +63,8 @@ def _roster(cfg, store, catalog, nodes, kind):
     cache.parent.mkdir(parents=True, exist_ok=True)
     # 只有核对账号后的部分结果才能单独保存，不覆盖完整库。
     with TemporaryDirectory(dir=cache.parent) as temp:
-        output = Path(temp) / 'characters.json'
-        job = CharacterExport(output=str(output), partial=str(output.with_suffix('.partial.json')))
+        output = Path(temp) / paths.CHARACTERS_FILENAME
+        job = CharacterExport(output=str(output), partial=str(output.with_name(paths.CHARACTERS_PARTIAL_FILENAME)))
         job.configure_smart(previous)
         if store.target:
             job.candidate_request = kind, nodes, partial(_check_owner, cfg, store, revision)
@@ -260,7 +261,10 @@ def _assign(catalog, report, kind, game, auto, nodes):
             if not all(elements):
                 from tasks.base.task_steps import save_error_screenshot
                 game.check_team_owner()
-                save_error_screenshot(log, error=f"{game.name}第{floor}层建议属性未确认", kind="challenge")
+                saved = save_error_screenshot(log, error=f"{game.name}第{floor}层建议属性未确认", kind="challenge")
+                # 建议属性来自图标匹配，此时尚未读取敌情文字。
+                log.warning(f"code=weakness_unconfirmed mode={kind.value} floor={floor} "
+                            f"ocr_min=na frame_saved={bool(saved)}")
             if nodes == 2 and kind == Mode.MOC:
                 encounters = weakness.inspect_enemies(auto, game.check_team_owner, encounters)
             elif nodes == 2:
@@ -284,6 +288,7 @@ def _assign(catalog, report, kind, game, auto, nodes):
     result = _choose(report.entries, encounters, solver, retry, game.last_groups if retry else (), failures)
     if result is None:
         if retry:
+            log.warning(f"code=retry_no_team mode={kind.value} floor={floor} retry={retry}")
             raise RuntimeError("失败分间没有合适的替代阵容，已停止重试。")
         raise RuntimeError(f"{game.name}需要 {nodes} 队共 {nodes * 4} 人。{solver.diagnostic}")
     if isinstance(retry, tuple):
@@ -304,6 +309,8 @@ def _assign(catalog, report, kind, game, auto, nodes):
     if auto is None:
         return
     game.last_groups = [team.groups for team in result.teams]
+    if retry:
+        log.info(f"code=retry_assigned mode={kind.value} floor={floor} retry={retry}")
     for i, team in enumerate(result.teams, 1):
         log.info(f"第{i}队评分 {team.score:.2f}，" + "、".join(f"{k}={v:.1f}" for k, v in team.components.items()))
         log.info("配队依据：" + "、".join(team.reasons))

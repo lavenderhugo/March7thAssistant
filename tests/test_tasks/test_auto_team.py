@@ -678,6 +678,7 @@ def test_smart_battle_captures_before_exit_and_replans_failed_room(world, monkey
     assert "第1间" in events[1] and events[2] == "return"
     assert next(attempts)
     game.refresh_teams(game, camera, 2)
+    assert game.retry_room == 1 and game.attempt == 2
     assert game.last_groups[0] not in before
     assert list(attempts) == []
 
@@ -1023,7 +1024,8 @@ def test_apocalyptic_nodes_effects_and_noise(monkeypatch):
 
 
 def test_joint_retry_and_no_unverified_win(world, monkeypatch):
-    from tasks.challenge import purefiction, settlement, weakness
+    from tasks.challenge import purefiction, weakness
+    from module.ocr import ocr
     from tasks.base import task_steps
     monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
     monkeypatch.setattr(purefiction, "time", SimpleNamespace(sleep=Mock(), monotonic=lambda: 1))
@@ -1040,7 +1042,9 @@ def test_joint_retry_and_no_unverified_win(world, monkeypatch):
     game.refresh_teams(game, camera, 2)
     previous = game.last_groups
     game.begin_room(2)
-    monkeypatch.setattr(settlement, "capture", lambda *_: (False, (5600, 2800)))
+    camera.take_screenshot.return_value = (_panel([]),)
+    rows = ["积分8400", "节点一5600", "节点二2800", "通关目标", "获得30000分"]
+    monkeypatch.setattr(ocr, "recognize_multi_lines", lambda _: [([], (t, .95)) for t in rows])
     assert not game.check_fight(5, final=True)
     from tasks.challenge.auto_team import _recent_failures, _feedback_key, _pair
     saved = _recent_failures(game.history_target.with_suffix(".PF.4.feedback.json"), _feedback_key(game.floor_encounters))
@@ -1050,7 +1054,7 @@ def test_joint_retry_and_no_unverified_win(world, monkeypatch):
     assert len(set.union(*map(set, game.last_groups))) == 8
     assert game.last_groups != previous
     game.begin_room(2)
-    monkeypatch.setattr(settlement, "capture", lambda *_: (None, None))
+    rows.clear()
     assert not game.check_fight(5, final=True) and not game.settled
     assert not list(attempts)
 
@@ -1131,3 +1135,82 @@ def test_manual_examples_blocked_and_auto_stellar_preserves_third(world):
     assert challenge.start("memoryofchaos")
     assert len(world.games[-1].stellar.team3) == 4
     assert world.defaults["forgottenhall_team3"] == [["Firefly", -1]]
+
+
+def test_weakness_stop_during_wait(monkeypatch):
+    from tasks.challenge import weakness
+    from utils.pause import pause_ctl, RunStopRequested
+    from module.team_builder import Mode
+    camera = Mock()
+    camera.take_screenshot.return_value = None
+    checkpoint = Mock()
+    monkeypatch.setattr(pause_ctl, "checkpoint", checkpoint)
+
+    def stop(_):
+        checkpoint.side_effect = RunStopRequested
+
+    monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=stop))
+    with pytest.raises(RunStopRequested):
+        weakness.read(camera, Mode.MOC, 2)
+    camera.take_screenshot.assert_called_once()
+
+
+@pytest.mark.parametrize("rows,code,outcome", [
+    (None, "settlement_no_frame", None),
+    (["挑战结束"], "settlement_unconfirmed", None),
+    (["挑战胜利"], "settlement_success", True),
+    (["挑战胜利", "挑战失败"], "settlement_conflict", None),
+    (["积分8400", "节点一5600", "节点二2800", "通关目标", "获得30000分"], "settlement_low_score", False),
+])
+def test_settlement_evidence(monkeypatch, rows, code, outcome):
+    from tasks.challenge import settlement
+    from module.ocr import ocr
+    camera = Mock()
+    camera.take_screenshot.return_value = (_panel([]),) if rows else None
+    logger = Mock()
+    monkeypatch.setattr(settlement, "log", logger)
+    saved = bool(rows) and outcome is not False
+    save = Mock(return_value="saved" if saved else None)
+    monkeypatch.setattr(settlement.task_steps, "save_error_screenshot", save)
+    lines = [([], (t, .88)) for t in rows or []] + [([], ("挑战成功", .879))]
+    monkeypatch.setattr(ocr, "recognize_multi_lines", lambda _: lines)
+    game = Mock()
+    game._room_summary.return_value = "第2间"
+    assert settlement.capture(game, camera)[0] is outcome
+    message = (logger.info if outcome else logger.warning).call_args_list[0].args[0]
+    assert code in message and f"frame_saved={saved}" in message
+    assert f"frame_available={bool(rows)}" in message
+    assert save.call_count == int(bool(rows))
+    if rows:
+        assert "ocr_min=0.879" in message and f"accepted={len(rows)}" in message
+
+
+@pytest.mark.parametrize("floor", [8, 10])
+def test_chaos_unconfirmed_never_records_win(world, monkeypatch, floor):
+    from tasks.challenge import memoryofchaos, weakness, auto_team
+    from tasks.base import task_steps
+    from module.ocr import ocr
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith("back.png")
+    camera.take_screenshot.return_value = (_panel([]),)
+    monkeypatch.setattr(memoryofchaos, "auto", camera)
+    monkeypatch.setattr(memoryofchaos, "time", SimpleNamespace(sleep=Mock(), monotonic=lambda: 1))
+    monkeypatch.setattr(weakness, "time", SimpleNamespace(sleep=Mock()))
+    monkeypatch.setattr(weakness, "detect", lambda *_: ())
+    monkeypatch.setattr(weakness, "inspect_enemies", lambda a, check, rows: rows)
+    monkeypatch.setattr(ocr, "recognize_multi_lines", lambda _: [([], ("星数未确认", .99))])
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock(return_value="saved"))
+    monkeypatch.setattr(auto_team, "log", Mock())
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    game.return_to_stage_list = Mock()
+    attempts = game.attempts(floor)
+    assert next(attempts)
+    game.refresh_teams(game, camera, 2)
+    assert camera.take_screenshot.call_count == 5
+    message = auto_team.log.warning.call_args.args[0]
+    assert "weakness_unconfirmed" in message and "frame_saved=True" in message
+    game.remember_result = Mock()
+    game.begin_room(2)
+    assert not game.check_fight(5) and not game.settled and not list(attempts)
+    game.remember_result.assert_not_called()

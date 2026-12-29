@@ -476,3 +476,80 @@ def test_unreadable_or_failed_replacement_scan_keeps_only_run_log(root, monkeypa
     monkeypatch.setattr(rosters, "atomic_json", blocked)
     rosters.record_scan(data, "repair")
     check()
+
+
+def test_bound_run_scope_and_manifest(root, monkeypatch):
+    from module.accounts import runtime
+    from module.accounts.layers import account_fingerprint
+    uid = "123456789"
+    key = account_fingerprint(uid, "cn")
+    assert key and key == account_fingerprint(int(uid), "cn")
+    assert key != account_fingerprint(uid, "global")
+    assert key != account_fingerprint("987654321", "cn")
+    assert not account_fingerprint(None, "cn") and not account_fingerprint(uid, None)
+    monkeypatch.setattr(sys, "_m7a_build", "abcde123", raising=False)
+    session = runs.RunSession.begin(run_id=RID, version="v2026.12.20", capture=False)
+    assert runs.load_run(RID)["account_fingerprint"] is None
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(runtime, "configured_backend", lambda _: "local")
+    monkeypatch.setattr(runtime, "supported", lambda *a, **kw: True)
+    monkeypatch.setattr(runtime, "current_login", lambda *a, **kw: uid)
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
+    monkeypatch.setattr(runtime, "gamereg_uid", lambda _: uid)
+    monkeypatch.setattr(runtime, "check_client", Mock())
+    monkeypatch.setattr(runtime, "switch_method", Mock())
+    store = Mock()
+    store.index.return_value = {"accounts": [dict(uid=uid, name="private-user", server="cn")]}
+    runtime.prepare(Mock(), None, "daily", session, store=store)
+    session.finish(0)
+    assert runs.load_run(RID)["account_fingerprint"] == key
+    with zipfile.ZipFile(data_backup.run_diagnostics(RID)[0]) as z:
+        for name in ("manifest.json", RID + ".json"):
+            raw = z.read(name).decode()
+            report = json.loads(raw)
+            assert report["build"] == "abcde123" and report["version"] == "v2026.12.20"
+            assert report["account_fingerprint"] == key
+            assert all(value not in raw for value in (uid, "private-user", str(root), '"cn"'))
+
+
+def test_invalid_run_identity_not_exported(root):
+    run(root, account_fingerprint="private-user", build="/private/path")
+    with zipfile.ZipFile(data_backup.run_diagnostics(RID)[0]) as z:
+        for name in ("manifest.json", RID + ".json"):
+            report = json.loads(z.read(name))
+            assert not report.get("account_fingerprint") and not report.get("build")
+
+
+def test_verified_single_login_and_private_salt(root, monkeypatch):
+    from module.accounts.layers import account_fingerprint
+    from module.team_builder import rosters
+
+    cfg = SimpleNamespace(game_path="game", bound_account=None)
+    monkeypatch.setattr(rosters.platform, "get_control_backend", lambda _: "local")
+    monkeypatch.setattr(rosters.runtime, "check_client", Mock())
+    monkeypatch.setattr(rosters.runtime, "current_login", Mock(side_effect=["123456789", "987654321"]))
+    monkeypatch.setattr(rosters.runtime, "server_for_path", lambda _: "cn")
+    session = runs.RunSession.begin(run_id=RID, capture=False)
+    uid = rosters.verified_login(cfg)
+    key = account_fingerprint(uid, "cn")
+    assert key and runs.load_run(RID)["account_fingerprint"] == key
+    rosters.verified_login(cfg)
+    session.finish(0)
+    assert runs.load_run(RID)["account_fingerprint"] == key
+
+    salt = paths.account_salt_path()
+    assert salt.parent == root
+    secret = salt.read_bytes()
+    backup = root.parent / "backup.zip"
+    (root / paths.CONFIG).write_text("{}", encoding="utf-8")
+    data_backup.backup(backup)
+    diagnostic = root.parent / "full.zip"
+    data_backup.diagnostics(diagnostic)
+    single, _ = data_backup.run_diagnostics(RID)
+    for path in (backup, diagnostic, single):
+        with zipfile.ZipFile(path) as archive:
+            assert archive.namelist()
+            for name in archive.namelist():
+                assert salt.name not in name and secret not in archive.read(name)
+            if path == single:
+                assert json.loads(archive.read("manifest.json"))["account_fingerprint"] == key

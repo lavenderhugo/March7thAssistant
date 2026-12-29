@@ -15089,3 +15089,167 @@ msgstr "아래 파티 고정 사용"
 #: app/challenge_config_dialog.py:76
 msgid "配队来源"
 msgstr "파티 구성 방식"
+
+#: app/run/history.py:232
+msgid "导出本次诊断包"
+msgstr "이번 실행의 진단 패키지 내보내기"
+
+#: app/run/history.py:233
+msgid "仅保存到本机，含本次脱敏扫描摘要、配队输入、日志及可用报错截图。分享前请检查内容。"
+msgstr ""
+"이 기기에만 저장합니다. 이번 실행에서 개인정보를 제거한 스캔 요약, 팀 편성 입력 데이터, 로그, 확보된 오류 스크린샷이 포함됩니다. "
+"공유하기 전에 내용을 확인하세요."
+
+#: app/team_builder_dialog.py:117
+msgid "智能扫描"
+msgstr "스마트 스캔"
+
+#: app/team_builder_dialog.py:120
+msgid "完整扫描"
+msgstr "전체 스캔"
+
+#: app/team_builder_dialog.py:126
+msgid "导入角色"
+msgstr "캐릭터 가져오기"
+
+#: app/team_builder_dialog.py:128
+msgid "补扫异常角色"
+msgstr "문제가 있는 캐릭터 다시 스캔"
+
+#: app/team_builder_dialog.py:129
+msgid "导出诊断包"
+msgstr "진단 패키지 내보내기"
+
+#: app/team_builder_dialog.py:137
+msgid "智能扫描复用近期未变化的角色。星魂、行迹变化或需要遗器详情时，请用完整扫描。"
+msgstr ""
+"스마트 스캔은 최근 스캔 이후 변경되지 않은 캐릭터 데이터를 재사용합니다. 성혼이나 행적이 변경되었거나 유물 상세 정보가 필요하면 전체 "
+"스캔을 실행하세요."
+
+#: app/team_builder_dialog.py:158
+msgid "第 {n} 层"
+msgstr "{n}층"
+
+#: app/team_builder_dialog.py:160
+msgid "单层实战验证"
+msgstr "한 층 실전 검증"
+
+#: app/team_builder_dialog.py:244
+msgid "无法打开文件夹，悬停可查看完整路径。"
+msgstr "폴더를 열 수 없습니다. 마우스를 올리면 전체 경로를 확인할 수 있습니다."
+
+#: app/team_builder_dialog.py:363
+msgid "账号已核对"
+msgstr "계정 확인 완료"
+
+#: app/team_builder_dialog.py:371
+msgid ""
+"\n"
+"当前为精读候选。需要全员数据可点击增量更新。"
+msgstr ""
+"\n"
+"현재 후보 캐릭터만 상세 스캔했습니다. 전체 캐릭터 데이터가 필요하면 '증분 업데이트'를 클릭하세요."
+
+#: app/team_builder_dialog.py:373
+msgid ""
+"\n"
+"部分可用，仅使用已确认的角色。"
+msgstr ""
+"\n"
+"일부 데이터를 사용할 수 있습니다. 확인된 캐릭터만 사용합니다."
+
+#: app/team_builder_dialog.py:375
+msgid ""
+"\n"
+"其中 {n} 名角色暂未收录，保留原始数据，不参与推荐。"
+msgstr ""
+"\n"
+"이 중 {n}명의 캐릭터는 아직 자료에 등록되지 않았습니다. 원본 데이터는 보존되며 추천 대상에서 제외됩니다."
+
+#: app/team_builder_dialog.py:378
+msgid "增量更新"
+msgstr "증분 업데이트"
+
+#: app/team_builder_dialog.py:471
+msgid "将使用所选文件更新当前账号的角色库，智能配队和自动挑战都会使用它。"
+msgstr "선택한 파일로 현재 계정의 캐릭터 목록을 업데이트합니다. 스마트 팀 편성과 자동 도전에서 이 데이터를 사용합니다."
+
+#: app/team_builder_dialog.py:471
+msgid "导入"
+msgstr "가져오기"
+
+#: app/team_builder_dialog.py:499
+msgid "已保存 {file}"
+msgstr "{file} 저장 완료"
+
+#: app/team_builder_dialog.py:503
+msgid "文件已存在，请换一个文件名。"
+msgstr "파일이 이미 존재합니다. 다른 파일 이름을 사용하세요."
+
+#: app/team_builder_dialog.py:505
+msgid "文件操作失败，请检查文件格式与目录权限。"
+msgstr "파일 작업에 실패했습니다. 파일 형식과 폴더 권한을 확인하세요."
+
+#: app/team_builder_dialog.py:516
+msgid "请先登录本地游戏并确认当前账号。"
+msgstr "먼저 로컬 게임 클라이언트에 로그인하고 현재 계정을 확인하세요."
+
+#: app/team_builder_dialog.py:519
+msgid "将实战一次混沌回忆常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。"
+msgstr ""
+"일반 혼돈의 기억 {n}층에 한 번 도전합니다. 별을 모두 획득한 층에도 입장합니다. 현재 계정과 실제 약점에 맞춰 팀을 자동 편성하며,"
+" 미리 보기나 수동 편성 팀은 사용하지 않습니다. 도전 설정을 변경하거나 보상을 수령하지 않습니다. 실행 중에는 게임을 조작하지 마세요."
+
+#: app/team_builder_dialog.py:521
+msgid "开始验证"
+msgstr "검증 시작"
+
+#: app/team_builder_dialog.py:525
+msgid "账号或角色文件已变化，已取消验证。"
+msgstr "계정 또는 캐릭터 파일이 변경되어 검증을 취소했습니다."
+
+#: app/team_builder_dialog.py:540
+msgid "无法核对角色文件，请刷新重试。"
+msgstr "캐릭터 파일을 확인할 수 없습니다. 새로 고친 후 다시 시도하세요."
+
+#: app/team_builder_dialog.py:543
+msgid "无法确认当前账号，请先登录游戏再扫描。"
+msgstr "현재 계정을 확인할 수 없습니다. 게임에 로그인한 후 스캔하세요."
+
+#: app/team_builder_dialog.py:548
+msgid "请刷新文件并确认本账号有警告或失败的角色。"
+msgstr "파일을 새로 고친 후 이 계정에 경고가 표시되거나 스캔에 실패한 캐릭터가 있는지 확인하세요."
+
+#: app/team_builder_dialog.py:551
+msgid "扫描会自动操作游戏窗口。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"
+msgstr ""
+"스캔 중에는 게임 창이 자동으로 조작됩니다. 먼저 중국어 간체 클라이언트에 로그인하세요. 스캔하는 동안 게임을 조작하거나 메인 "
+"어시스턴트의 작업을 실행하지 마세요."
+
+#: app/team_builder_dialog.py:551
+msgid "开始扫描"
+msgstr "스캔 시작"
+
+#: utils/data_backup.py:753
+msgid "运行编号无效。"
+msgstr "실행 ID가 유효하지 않습니다."
+
+#: utils/data_backup.py:757
+msgid "运行记录不存在或任务尚未结束。"
+msgstr "실행 기록이 없거나 작업이 아직 끝나지 않았습니다."
+
+#: utils/data_backup.py:759
+msgid "请选择具体账号的子任务导出，避免混入其他账号。"
+msgstr "다른 계정의 데이터가 섞이지 않도록 내보낼 계정의 하위 작업을 선택하세요."
+
+#: utils/data_backup.py:763
+msgid "诊断目录不能是链接。"
+msgstr "진단 폴더는 링크일 수 없습니다."
+
+#: utils/data_backup.py:773
+msgid "本次日志超过 32 MiB，无法导出。"
+msgstr "이번 실행의 로그가 32 MiB를 초과하여 내보낼 수 없습니다."
+
+#: assets/config/character_names.json
+msgid "耀嘉音"
+msgstr "아스트라 야오"

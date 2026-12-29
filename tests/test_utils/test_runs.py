@@ -488,3 +488,29 @@ class TestHistory:
         text = runs.describe_run({"workflow": "清体力", "run_id": "20261030-000001-aaaa", "pid": 1})
         assert "流程「清体力」" in text and "20261030-000001-aaaa" in text
         assert runs.describe_run(None) == "未知运行"
+
+
+def test_build_source_and_packaged(workdir, monkeypatch):
+    from unittest.mock import Mock
+    git = Mock(return_value=b"abcdef12\n")
+    monkeypatch.setattr(subprocess, "check_output", git)
+    monkeypatch.setattr(sys, "_m7a_build", "CAB01234", raising=False)
+    assert runs.build_sha() == "cab01234"
+    git.assert_not_called()
+    monkeypatch.setattr(sys, "_m7a_build", "/private/invalid")
+    runs._source_build.cache_clear()
+    try:
+        assert runs.build_sha() == runs.build_sha() == "abcdef12"
+        assert git.call_count == 1 and git.call_args.kwargs["timeout"] <= 2
+        for failure in (FileNotFoundError(), subprocess.TimeoutExpired("git", 1), None):
+            runs._source_build.cache_clear()
+            git.side_effect = failure
+            git.return_value = b"/private/invalid"
+            assert runs.build_sha() is None
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        runs._source_build.cache_clear()
+        git.reset_mock()
+        assert runs.build_sha() is None
+        git.assert_not_called()
+    finally:
+        runs._source_build.cache_clear()

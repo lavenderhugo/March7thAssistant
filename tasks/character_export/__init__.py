@@ -622,8 +622,8 @@ def smart_scan(token):
 
     store.target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=store.target.parent) as directory:
-        output = Path(directory) / "characters.json"
-        job = CharacterExport(output=str(output), partial=str(output.with_suffix(".partial.json")))
+        output = Path(directory) / paths.CHARACTERS_FILENAME
+        job = CharacterExport(output=str(output), partial=str(output.with_name(paths.CHARACTERS_PARTIAL_FILENAME)))
         job.targets = targets
         if not full and (not repair or old.get("scan_mode") in ("smart", "candidates")):
             reuse = (old and not repair and valid_time(report)

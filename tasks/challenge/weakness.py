@@ -11,6 +11,7 @@ from module.logger import log
 from module.team_builder import Element, Mode
 from module.team_builder.models import EnemyIntel
 from utils import paths
+from utils.pause import pause_ctl
 
 LABELS = dict(zip(Element, ("物理", "火", "冰", "雷", "风", "量子", "虚数"), strict=True))
 
@@ -107,16 +108,20 @@ def read(auto, mode, count):
         previous = ()
         # 允许页面入场动画和单帧缺图标，始终要求连续两帧完整一致。
         for attempt in range(5):
+            pause_ctl.checkpoint()
             if attempt:
-                time.sleep(.24)
+                for _ in range(4):
+                    time.sleep(.06)
+                    pause_ctl.checkpoint()
             shot = auto.take_screenshot()
             current = detect(shot[0], mode, count) if shot else ()
+            pause_ctl.checkpoint()
             if current and current == previous:
                 log.info(f"{mode.value}建议属性来自连续两帧一致的节点图标")
                 return current
             previous = current
     except (OSError, ValueError, cv2.error) as exc:
-        log.warning(f"读取建议属性失败：{exc}")
+        log.warning(f"读取建议属性失败 code=weakness_read_error reason={type(exc).__name__} ocr_min=na frame_saved=False")
     log.warning("编队页建议属性未确认，缺失节点无法补齐时按不限弱点配队。")
     return (frozenset(),) * count
 
@@ -190,19 +195,31 @@ def _coverage(waves):
     return frozenset(e for e in common if sum(e in card for card in cards) * 2 >= len(cards))
 
 
-def _text(frame, box, *, separator=""):
+def _ocr(frame, box, *, separator=""):
+    """仅传递本次观测的数值摘要，不把识别原文写入日志。"""
     from module.ocr import ocr
     if not isinstance(frame, Image.Image) or not frame.height or abs(frame.width / frame.height - 16/9) > .025:
-        return ""
+        return "", "ocr_min=na accepted=0 reason=invalid_frame"
     image = frame.resize((1920, 1080)).crop(box).convert("RGB")
     try:
         lines = ocr.recognize_multi_lines(np.asarray(image)) or []
-        return separator.join("".join(t.split()) for _, (t, confidence) in lines if confidence >= .88)
+        accepted = ["".join(t.split()) for _, (t, confidence) in lines if confidence >= .88]
+        minimum = min((float(c) for _, (_, c) in lines), default=None)
+        score = f"{minimum:.4f}" if minimum is not None else "na"
+        return separator.join(accepted), f"ocr_min={score} accepted={len(accepted)} lines={len(lines)}"
     except (OSError, ValueError, cv2.error, RuntimeError) as exc:
         if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
             raise
-        log.warning("敌情文字未确认，保留可用的弱点信息")
-        return ""
+        return "", f"ocr_min=na accepted=0 reason={type(exc).__name__}"
+
+
+def _text(frame, box, *, separator=""):
+    text, summary = _ocr(frame, box, separator=separator)
+    if text:
+        log.info(f"code=enemy_ocr {summary}")
+    else:
+        log.warning(f"敌情文字未确认，保留可用的弱点信息 code=enemy_ocr_unconfirmed {summary} frame_saved=False")
+    return text
 
 
 def boss_name(title, waves):

@@ -24,6 +24,22 @@ def pytest_configure(config):
     config.add_cleanup(patch.undo)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_account_salt(tmp_path_factory, monkeypatch):
+    """即使外部指定了真实数据目录，也只允许在 pytest 临时目录创建盐。"""
+    from utils import paths
+    original = paths.account_salt_path
+
+    def isolated_path():
+        path = original()
+        base = tmp_path_factory.getbasetemp().resolve()
+        if path.resolve().is_relative_to(base):
+            return path
+        return base / paths.ACCOUNT_SALT
+
+    monkeypatch.setattr(paths, "account_salt_path", isolated_path)
+
+
 @pytest.fixture
 def isolated_layout(tmp_path, monkeypatch):
     """Give one test its own desktop installation and userdata, independent of cwd."""

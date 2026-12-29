@@ -15835,3 +15835,179 @@ msgstr "Use the teams below"
 #: app/challenge_config_dialog.py:76
 msgid "配队来源"
 msgstr "Team source"
+
+#: app/run/history.py:232
+msgid "导出本次诊断包"
+msgstr "Export diagnostics for this run"
+
+#: app/run/history.py:233
+msgid "仅保存到本机，含本次脱敏扫描摘要、配队输入、日志及可用报错截图。分享前请检查内容。"
+msgstr ""
+"Saved locally only. Includes the anonymized scan summary, team-building "
+"inputs, logs, and any available error screenshots for this run. Review the "
+"contents before sharing."
+
+#: app/team_builder_dialog.py:117
+msgid "智能扫描"
+msgstr "Smart Scan"
+
+#: app/team_builder_dialog.py:120
+msgid "完整扫描"
+msgstr "Full Scan"
+
+#: app/team_builder_dialog.py:126
+msgid "导入角色"
+msgstr "Import Characters"
+
+#: app/team_builder_dialog.py:128
+msgid "补扫异常角色"
+msgstr "Rescan Characters with Issues"
+
+#: app/team_builder_dialog.py:129
+msgid "导出诊断包"
+msgstr "Export Diagnostics"
+
+#: app/team_builder_dialog.py:137
+msgid "智能扫描复用近期未变化的角色。星魂、行迹变化或需要遗器详情时，请用完整扫描。"
+msgstr ""
+"Smart Scan reuses recent data for characters that have not changed. Run a "
+"Full Scan if Eidolons or Traces have changed, or if you need Relic details."
+
+#: app/team_builder_dialog.py:158
+msgid "第 {n} 层"
+msgstr "Stage {n}"
+
+#: app/team_builder_dialog.py:160
+msgid "单层实战验证"
+msgstr "Single-Stage Combat Test"
+
+#: app/team_builder_dialog.py:244
+msgid "无法打开文件夹，悬停可查看完整路径。"
+msgstr "Could not open the folder. Hover to see the full path."
+
+#: app/team_builder_dialog.py:363
+msgid "账号已核对"
+msgstr "Account verified"
+
+#: app/team_builder_dialog.py:371
+msgid ""
+"\n"
+"当前为精读候选。需要全员数据可点击增量更新。"
+msgstr ""
+"\n"
+"Only shortlisted characters have been scanned in detail. Click Incremental Update to get data for all characters."
+
+#: app/team_builder_dialog.py:373
+msgid ""
+"\n"
+"部分可用，仅使用已确认的角色。"
+msgstr ""
+"\n"
+"Some data is available. Only verified characters will be used."
+
+#: app/team_builder_dialog.py:375
+msgid ""
+"\n"
+"其中 {n} 名角色暂未收录，保留原始数据，不参与推荐。"
+msgstr ""
+"\n"
+"The catalog does not yet include {n} of these characters. Their original data is retained and they are excluded from recommendations."
+
+#: app/team_builder_dialog.py:378
+msgid "增量更新"
+msgstr "Incremental Update"
+
+#: app/team_builder_dialog.py:471
+msgid "将使用所选文件更新当前账号的角色库，智能配队和自动挑战都会使用它。"
+msgstr ""
+"The selected file will update the character roster for this account. Smart "
+"team building and automated challenges will use the updated roster."
+
+#: app/team_builder_dialog.py:471
+msgid "导入"
+msgstr "Import"
+
+#: app/team_builder_dialog.py:499
+msgid "已保存 {file}"
+msgstr "Saved {file}"
+
+#: app/team_builder_dialog.py:503
+msgid "文件已存在，请换一个文件名。"
+msgstr "The file already exists. Choose a different name."
+
+#: app/team_builder_dialog.py:505
+msgid "文件操作失败，请检查文件格式与目录权限。"
+msgstr "File operation failed. Check the file format and folder permissions."
+
+#: app/team_builder_dialog.py:516
+msgid "请先登录本地游戏并确认当前账号。"
+msgstr "Log in to the local game client and verify the current account first."
+
+#: app/team_builder_dialog.py:519
+msgid "将实战一次混沌回忆常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。"
+msgstr ""
+"Runs standard Memory of Chaos stage {n} once, even if you have already "
+"earned all stars. Teams are built automatically for the current account and "
+"actual weaknesses. Preview and manually configured teams are skipped, "
+"challenge settings are left intact, and rewards are not claimed. Leave the "
+"game controls untouched during the test."
+
+#: app/team_builder_dialog.py:521
+msgid "开始验证"
+msgstr "Start Test"
+
+#: app/team_builder_dialog.py:525
+msgid "账号或角色文件已变化，已取消验证。"
+msgstr "The account or character file changed. The test was canceled."
+
+#: app/team_builder_dialog.py:540
+msgid "无法核对角色文件，请刷新重试。"
+msgstr "Could not verify the character file. Refresh and try again."
+
+#: app/team_builder_dialog.py:543
+msgid "无法确认当前账号，请先登录游戏再扫描。"
+msgstr ""
+"Could not verify the current account. Log in to the game before scanning."
+
+#: app/team_builder_dialog.py:548
+msgid "请刷新文件并确认本账号有警告或失败的角色。"
+msgstr ""
+"Refresh the file and check that this account has characters with warnings or"
+" failed scans."
+
+#: app/team_builder_dialog.py:551
+msgid "扫描会自动操作游戏窗口。请先登录简体中文客户端，期间请勿操作游戏或运行主线助手任务。"
+msgstr ""
+"Scanning controls the game window automatically. Log in to the Simplified "
+"Chinese client first. During the scan, do not interact with the game or run "
+"tasks in the main assistant."
+
+#: app/team_builder_dialog.py:551
+msgid "开始扫描"
+msgstr "Start Scan"
+
+#: utils/data_backup.py:753
+msgid "运行编号无效。"
+msgstr "The run ID is invalid."
+
+#: utils/data_backup.py:757
+msgid "运行记录不存在或任务尚未结束。"
+msgstr "The run record does not exist or the task is still running."
+
+#: utils/data_backup.py:759
+msgid "请选择具体账号的子任务导出，避免混入其他账号。"
+msgstr ""
+"Select a subtask for a specific account to keep other accounts’ data out of "
+"the export."
+
+#: utils/data_backup.py:763
+msgid "诊断目录不能是链接。"
+msgstr "The diagnostics folder cannot be a link."
+
+#: utils/data_backup.py:773
+msgid "本次日志超过 32 MiB，无法导出。"
+msgstr "The log for this run exceeds 32 MiB and cannot be exported."
+
+#: assets/config/character_names.json
+msgid "耀嘉音"
+msgstr "Astra Yao"

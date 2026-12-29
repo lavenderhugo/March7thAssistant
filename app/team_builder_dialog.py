@@ -482,7 +482,8 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
                     folder.mkdir(parents=True, exist_ok=True)
                     name = str(folder / f"SmartTeam-{stamp()}.zip")
                 else:
-                    name, _ = QFileDialog.getSaveFileName(self, tr("导出角色"), "characters.json", "JSON (*.json)")
+                    name, _ = QFileDialog.getSaveFileName(
+                        self, tr("导出角色"), paths.CHARACTERS_FILENAME, "JSON (*.json)")
                     if not name:
                         return
             if (self.closed or self._switched or self._scanning or self.editor.write_problem()

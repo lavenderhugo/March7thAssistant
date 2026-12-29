@@ -17,11 +17,13 @@ import logging
 import os
 import re
 import secrets
+import subprocess
 import sys
 import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime
+from functools import lru_cache
 from typing import NamedTuple, Optional
 
 from utils import paths
@@ -72,6 +74,30 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 def runs_dir() -> str:
     """运行记录目录（相对程序目录；入口脚本启动时已切换到程序所在目录）。"""
     return os.path.abspath(paths.runs_dir())
+
+
+@lru_cache(maxsize=1)
+def _source_build():
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if not os.path.exists(os.path.join(root, ".git")):
+            return None
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "--short=8", "HEAD"], cwd=root, timeout=1,
+            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).strip()
+        if re.fullmatch(rb"[a-fA-F0-9]{8,40}", sha):
+            return sha[:8].decode().lower()
+    except Exception:
+        # 无 Git、超时或不可读时不影响任务，也不记录本机路径。
+        return None
+
+
+def build_sha():
+    sha = getattr(sys, "_m7a_build", None)
+    if isinstance(sha, str) and re.fullmatch("[a-fA-F0-9]{8}(?:[a-fA-F0-9]{32})?", sha):
+        return sha[:8].lower()
+    return None if getattr(sys, "frozen", False) else _source_build()
 
 
 def new_run_id() -> str:
@@ -452,6 +478,17 @@ def publish_progress(**fields):
             logging.getLogger("March7thAssistant").warning("本次运行进度未能保存", exc_info=True)
 
 
+def note_verified_account(uid, server):
+    """单账号首次核验时补记指纹，保留轮换任务或先前核验的身份。"""
+    session = _current_session
+    if session is None or session._finished or session.record.get("account_fingerprint"):
+        return
+    from module.accounts.layers import account_fingerprint
+    if fingerprint := account_fingerprint(uid, server):
+        if session is _current_session and not session.record.get("account_fingerprint"):
+            publish_progress(account_fingerprint=fingerprint)
+
+
 def failure_screenshot_marker():
     """步骤开始前记下截图，避免重复取帧；成功重试撤回图片后标记也随之恢复。"""
     if _current_session:
@@ -654,7 +691,8 @@ class RunSession:
             "args": list(argv or []),
             "invoker": invoker,
             "version": version,
-            "build": getattr(sys, "_m7a_build", None),
+            "build": build_sha(),
+            "account_fingerprint": None,
             "pid": pid,
             "pid_create_time": process_create_time(pid),
             "started_at": _now_iso(),
