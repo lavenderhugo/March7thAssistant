@@ -79,7 +79,7 @@ def test_tc06_synergy(catalog):
 
 
 def test_tc07_sp():
-    assert sp_economy(.5) == (97.5, "SP-Positive")
+    assert sp_economy(.5) == (100, "SP-Positive")
     assert sp_economy(.49)[1] == sp_economy(0)[1] == "SP-Neutral"
     assert sp_economy(-1) == (65, "SP-Negative")
 
@@ -414,7 +414,7 @@ def test_static_preview_cache(tmp_path, monkeypatch):
 
 # 固定 60 候选最优分，另用笛卡尔积核对完整 Top-5。
 @pytest.mark.parametrize("legacy", [True, False])
-@pytest.mark.parametrize("size, expected", [(10, 138.60702381), (18, 205.53047619)])
+@pytest.mark.parametrize("size, expected", [(10, 138.98202381), (18, 205.53047619)])
 def test_full_candidate_search(catalog, roster, size, expected, legacy):
     from itertools import product
 
@@ -427,7 +427,7 @@ def test_full_candidate_search(catalog, roster, size, expected, legacy):
         pool = [replace(x, spec=replace(x.spec, synergy_partners=(), tags=())) if x.id in changed else x
                 for x in pool]
     else:
-        expected = 141.03605607 if size == 10 else 209.13047619
+        expected = 141.41105607 if size == 10 else 209.13047619
     nodes = [EncounterConfig(weaknesses={w}) for w in ("Fire", "Wind", "Ice")[:2 if size == 10 else 3]]
     options = [recommend(pool, e, 60, diverse=True) for e in nodes]
     groups = {id(team): team.groups for teams in options for team in teams}
@@ -601,8 +601,9 @@ def test_moc_serval_activates_erudition_even_when_pela_competes(catalog):
     by_id = {m.id: t for t in options for m in t.members if m.id in {"Serval", "Pela"}}
     serval, pela = by_id["Serval"], by_id["Pela"]
     assert serval.components["synergy"] == pela.components["synergy"] + 30
-    # P2-A 希露瓦总分落后 0.12，允许缩小差距或反超。留出集仍按实际胜负计分。
-    assert round(pela.score - serval.score, 8) <= .12
+    # 佩拉净产 0.33 点，取消盈余扣分后比旧基线多 0.33 × 5 × 15%。
+    assert pela.components["sp"] == 100
+    assert round(pela.score - serval.score, 8) == .3675
 
 
 def test_free_nodes_share_jiaoqiu_with_acheron_instead_of_firefly(catalog):
@@ -973,3 +974,79 @@ def test_a14_disjoint_against_all_legal_partitions(catalog):
         if all(any("SUSTAIN" in x.spec.roles for x in team) for team in (a, b)):
             totals.append(score_team(a, nodes[0]).score + score_team(b, nodes[1]).score)
     assert DisjointTeamSolver().solve_nodes(pool, nodes)[0].total_score == pytest.approx(max(totals))
+
+
+def test_scan_replays_features_and_three_modes(catalog):
+    from module.team_builder.adapter import parse_roster
+    from module.team_builder.rosters import _scan_details
+    names = "Firefly Fugue RuanMei Lingsha Acheron Jiaoqiu SilverWolf Aventurine Kafka BlackSwan".split()
+    panel = dict(生命值=3800, 攻击力=3100, 防御力=980, 速度=141, 暴击率=67.5, 暴击伤害=130)
+    rows = [dict(name=k, level=80, totals={**panel, "nickname": "private"}, light_cone={
+        "name": "宇宙市场趋势" if k == "Aventurine" else "private", "path": "存护",
+        "level": 80, "superimposition": 5, "ocr": "private"}) for k in names]
+    replay = [dict(name=r["name"], level=80, **_scan_details(r, set())) for r in rows]
+    assert replay[0]["totals"] == panel and "private" not in json.dumps(replay)
+    assert "path" not in _scan_details({"light_cone": {"path": "private"}}, set())["light_cone"]
+    direct, scanned = [parse_roster(dict(schema_version=1, characters=items), catalog).entries
+                       for items in (rows, replay)]
+    assert direct == scanned and len(direct) == len(names)
+    assert direct[7].passive == "受击灼烧" and not direct[0].passive
+    for mode in Mode:
+        nodes = [EncounterConfig(mode, {w}) for w in ("Fire", "Lightning")]
+        solver = DisjointTeamSolver()
+        result = solver.solve_nodes(direct, nodes)
+        assert result and result == solver.solve_nodes(scanned, nodes)
+
+
+def test_elation_implant_and_empty_intel(catalog, roster):
+    from module.team_builder.engine import shortlist
+    from module.team_builder.models import EnemyIntel
+    node = EncounterConfig(Mode.AS, {"Ice"})
+    team = pick(catalog, "SilverWolfLV999 StelleElation Sparxie Pearl")
+    from module.team_builder.candidates import shortlist as detail_shortlist
+    assert {x.id for x in team} <= detail_shortlist(roster, Mode.AS, 2)
+    selected = shortlist(roster, node, set())
+    assert all(x in selected for x in team)
+    result = score_team(team, node)
+    assert any("额外回合" in r for r in result.reasons)
+    assert not any("主输出冲突 -" in r for r in result.reasons)
+    team = pick(catalog, "Archer SilverWolf Sparkle Aventurine")
+    assert score_team(team, node).components["weakness"] >= 60
+    assert score_team(team, node) == score_team(team, replace(node, intel=EnemyIntel()))
+    assert DisjointTeamSolver().solve_nodes(roster, [node] * 2) == DisjointTeamSolver().solve_nodes(
+        roster, [replace(node, intel=EnemyIntel())] * 2)
+
+
+def test_cone_passives_and_support_risk(catalog):
+    node = EncounterConfig()
+    core = pick(catalog, "Acheron Jiaoqiu SilverWolf")
+    trend = dict(name="宇宙市场趋势", path="存护", level=80)
+    wearer = _built(catalog, "Aventurine", light_cone=trend)
+    assert score_team(core + [wearer], node).score > score_team(core + [replace(wearer, passive="")], node).score
+    assert not _built(catalog, "Aventurine", light_cone=dict(trend, path="同谐")).passive
+    for name in ("Pela", "Bailu"):
+        x = _built(catalog, name, totals={"生命值": 2041, "防御力": 704}, light_cone=None, cone_empty=True)
+        assert x.fragile and x.cone_empty
+        assert not _built(catalog, name, light_cone=None).cone_empty
+        assert not _built(catalog, name).fragile
+        assert any("生存风险" in r for r in score_team([x], node).reasons)
+
+
+def test_local_swap_constraints(catalog):
+    from module.team_builder.solver import _improve
+    first = "BlackSwan Kafka Sparkle DanHengPermansorTerrae"
+    second = "Firefly Fugue RuanMei Lingsha"
+    pool = pick(catalog, first + " " + second)
+    nodes = [EncounterConfig(Mode.PF, {"Lightning", "Physical"}, locked_ids=frozenset(first.split())),
+             EncounterConfig(Mode.PF, {"Fire", "Quantum"}, locked_ids=frozenset(second.split()))]
+    initial = DisjointTeamSolver().solve_nodes(pool, nodes)[0]
+    bench = pick(catalog, "Jiaoqiu")[0]
+    assert _improve(initial, pool + [bench], nodes) == initial
+    nodes[0] = replace(nodes[0], locked_ids=nodes[0].locked_ids - {"Sparkle"})
+    improved = _improve(initial, pool + [bench], nodes)
+    assert improved.teams[0].groups == initial.teams[0].groups - {"Sparkle"} | {"Jiaoqiu"}
+    assert improved.teams[1] == initial.teams[1]
+    for risk in (replace(bench, cone_empty=True), replace(bench, durability=-5)):
+        assert _improve(initial, pool + [risk], nodes) == initial
+    nodes[0] = replace(nodes[0], excluded_ids={"Jiaoqiu"})
+    assert _improve(initial, pool + [bench], nodes) == initial

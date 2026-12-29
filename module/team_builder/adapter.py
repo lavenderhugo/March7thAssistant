@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 import re
 
-from .catalog import INPUT_ERRORS, SKINS, load_catalog, read_json
+from .catalog import CONE_PASSIVES, INPUT_ERRORS, SKINS, load_catalog, read_json
 from .models import PATHS_ZH, Path as GamePath, Role, RosterEntry, Tag
 
 PREFIX = {"MOC": "forgottenhall", "PF": "purefiction", "AS": "apocalyptic"}
@@ -25,37 +25,73 @@ def _durability(row):
         if isinstance(totals, dict):
             value = totals.get(label, value)
         if type(value) not in (int, float) or not 100 <= value <= 20000:
-            return 0.
+            return None
         values.append(value)
     hp, defense = values
     return max(-5., min(5., (hp * (1 + defense / 1200) - 8000) / 1000))
 
 
-def _panel(row, spec):
-    """只对有效实测值做有界修正。详情页与完整导出的双暴均以百分点计。"""
-    totals, stats = row.get("totals"), row.get("stats")
+_ELEMENT_LABELS = {
+    "physical": "物理", "fire": "火", "ice": "冰", "lightning": "雷",
+    "wind": "风", "quantum": "量子", "imaginary": "虚数",
+}
 
-    def adjust(label, key, center, span, weight, upper, group="base"):
+
+def _panel(row, spec):
+    """百分点制。只记当前定位需要补读的字段，缺测不参与加减分。"""
+    totals, stats = row.get("totals"), row.get("stats")
+    missing = []
+
+    def read(label, key, upper, group="base"):
         section = stats.get(group) if isinstance(stats, dict) else None
         value = section.get(key) if isinstance(section, dict) else None
         if isinstance(value, dict):
             value = value.get("total")
         if isinstance(totals, dict):
             value = totals.get(label, value)
-        if type(value) not in (int, float) or not 0 < value <= upper:
-            return 0.
-        return weight * max(-1., min(1., (value - center) / span))
+        if type(value) in (int, float) and 0 <= value <= upper and (value or group != "base"):
+            return value
+        if group != "base" and key not in ("crit_rate", "crit_dmg"):
+            missing.append(key)
+        return None
 
-    score = adjust("速度", "spd", 125, 30, 3, 300)
+    def adjust(label, key, center, span, weight, upper, group="base"):
+        value = read(label, key, upper, group)
+        return 0. if value is None else weight * max(-1., min(1., (value - center) / span))
+
+    speed = read("速度", "spd", 300)
+    score = max(-3., min(3., (speed - 125) / 10)) if speed else 0.
     dot = Tag.DOT_DPS in spec.tags or Tag.DOT_DETONATOR in spec.tags
-    if dot or Role.HYPERCARRY_DPS in spec.roles or Role.SUB_DPS in spec.roles:
+    output = Role.HYPERCARRY_DPS in spec.roles or Role.SUB_DPS in spec.roles
+    sustain = Role.SUSTAIN in spec.roles
+    if Role.DEBUFFER in spec.roles or dot:
+        score += adjust("效果命中", "effect_hit_rate", 100 if spec.id in ("Jiaoqiu", "BlackSwan") else 60,
+                        75, 9, 300, "advanced")
+    if spec.primary_break or Tag.BREAK_SUPPORT in spec.tags or Tag.SUPER_BREAK_ENABLER in spec.tags:
+        score += adjust("击破特攻", "break_effect", 170 if spec.primary_break else 120, 100, 10, 600, "advanced")
+    if spec.id in ("Blade", "Mydei", "Castorice", "Evernight"):
+        score += adjust("生命值", "hp", 5500, 3000, 10, 20000)
+    elif dot or (output and (not spec.primary_break or spec.id in ("Firefly", "Rappa"))):
         score += adjust("攻击力", "atk", 2600, 1000, 6 if dot else 3, 10000)
-        if spec.primary_break:
-            score += adjust("击破特攻", "break_effect", 150, 100, 6, 600, "advanced")
-        elif not dot:
-            score += adjust("暴击率", "crit_rate", 60, 35, 8, 150, "advanced")
-            score += adjust("暴击伤害", "crit_dmg", 120, 70, 8, 500, "advanced")
-    return score
+    if output and not dot and not spec.primary_break:
+        score += adjust("暴击率", "crit_rate", 60, 35, 8, 150, "advanced")
+        score += adjust("暴击伤害", "crit_dmg", 120, 70, 8, 500, "advanced")
+    if (output or dot) and not spec.primary_break:
+        element = spec.element.lower()
+        score += adjust(_ELEMENT_LABELS[element] + "属性伤害提高", element + "_dmg", 0, 50, 3, 400, "damage")
+    if not output:
+        score += adjust("能量恢复效率", "energy_regen", 110, 15, 3, 200, "advanced")
+        if spec.id in ("Robin", "Tingyun", "Luocha", "Lingsha", "Cerydra", "DanHengPermansorTerrae"):
+            score += adjust("攻击力", "atk", 2600, 1000, 4, 10000)
+        elif spec.id in ("Bronya", "Sparkle", "Sunday"):
+            score += adjust("暴击伤害", "crit_dmg", 150, 70, 4, 500, "advanced")
+        elif (sustain and spec.path == GamePath.Preservation and spec.id != "FuXuan") or spec.id == "Pearl":
+            score += adjust("防御力", "def", 2600, 1400, 4, 8000)
+        elif sustain or Role.BUFFER in spec.roles:
+            score += adjust("生命值", "hp", 4000, 2500, 3, 20000)
+        if spec.path == GamePath.Abundance or spec.id == "Hyacine":
+            score += adjust("治疗量加成", "outgoing_healing", 20, 25, 4, 200, "advanced")
+    return score, speed or 0., tuple(missing)
 
 
 def _cone_quality(cone, spec):
@@ -113,10 +149,20 @@ def _entry(row, catalog, gender):
         raise UnsupportedCharacter
     if not spec or (path and PATHS_ZH.get(path) != spec.path):
         raise ValueError("未知角色或命途不匹配")
+    passive = ""
+    if cone:
+        name, cone_path = cone.get("name"), cone.get("path")
+        known = CONE_PASSIVES.get(name) if isinstance(name, str) else None
+        if (known and known[0] == spec.path and (cone_path is None or
+                isinstance(cone_path, str) and PATHS_ZH.get(cone_path, cone_path) == spec.path)):
+            passive = known[1]
+    durability = _durability(row)
+    panel, speed, missing = _panel(row, spec)
     return RosterEntry(spec, level, sum(ratios) / len(ratios) if ratios else .8,
-                       eidolon, _cone_quality(cone, spec), avatar, _durability(row) if "SUSTAIN" in spec.roles else 0.,
+                       eidolon, _cone_quality(cone, spec), avatar, durability or 0.,
                        "light_cone" in row and not cone,
-                       "light_cone" in row and not cone and row.get("cone_empty") is True, _panel(row, spec))
+                       "light_cone" in row and not cone and row.get("cone_empty") is True, panel,
+                       passive, durability is not None, speed, missing)
 
 
 @dataclass

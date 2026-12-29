@@ -27,6 +27,45 @@ SKINS = {
 }
 
 
+# 仅保存已核对的光锥名。机制用于配队启发式评分，不将触发条件视为常驻效果。
+CONE_PASSIVES = {
+    "宇宙市场趋势": (Path.Preservation, "受击灼烧"),
+    "制胜的瞬间": (Path.Preservation, "防御与受击概率"),
+    "舞！舞！舞！": (Path.Harmony, "全队行动提前"),
+    "记忆中的模样": (Path.Harmony, "击破与回能"),
+    "为了明日的旅途": (Path.Harmony, "终结技后增伤"),
+    "过往未来": (Path.Harmony, "战技后增伤"),
+    "镂月裁云之意": (Path.Harmony, "全队随机增益"),
+    "与行星相会": (Path.Harmony, "同属性增伤"),
+    "等价交换": (Path.Abundance, "队友回能"),
+    "一场术后对话": (Path.Abundance, "回能与治疗"),
+    "此时恰好": (Path.Abundance, "抵抗与治疗"),
+    "嘿，我在这儿": (Path.Abundance, "生命与治疗"),
+    "猎物的视线": (Path.Nihility, "命中与持续伤害"),
+    "以世界之名": (Path.Nihility, "战技效果命中"),
+    "决心如汗珠般闪耀": (Path.Nihility, "攻击减防"),
+    "孤独的疗愈": (Path.Nihility, "击破与持续伤害"),
+    "晚安与睡颜": (Path.Nihility, "负面增伤"),
+    "梦应归于何处": (Path.Destruction, "击破特攻"),
+    "没有回报的加冕": (Path.Destruction, "高能量上限回能"),
+    "无可取代的东西": (Path.Destruction, "受击回复"),
+    "记一位星神的陨落": (Path.Destruction, "攻击叠层"),
+    "秘密誓心": (Path.Destruction, "低生命增伤"),
+    "天才们的休憩": (Path.Erudition, "消灭后暴伤"),
+    "谐乐静默之后": (Path.Erudition, "击破与加速"),
+    "不息的演算": (Path.Erudition, "群攻叠层"),
+    "「我」的诞生": (Path.Erudition, "追加攻击"),
+    "论剑": (Path.Hunt, "单体叠层"),
+    "理想燃烧的地狱": (Path.Hunt, "战技点上限增益"),
+    "记忆永不落幕": (Path.Remembrance, "战技全队增伤"),
+    "胜利只在朝夕间": (Path.Remembrance, "忆灵全队增伤"),
+    "菇菇嘎嘎历险记": (Path.Elation, "欢愉易伤"),
+    "欢愉满溢祝福": (Path.Elation, "单体欢愉度"),
+    "未来，有我们一起": (Path.Elation, "全队欢愉度"),
+}
+CONE_PASSIVES["我」的诞生"] = CONE_PASSIVES["「我」的诞生"]  # 精读可能漏掉左引号
+
+
 def read_json(path):
     path = FilePath(path)
     if not path.is_file():

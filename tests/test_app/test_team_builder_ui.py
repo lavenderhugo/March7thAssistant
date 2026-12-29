@@ -651,3 +651,16 @@ def test_auto_source_saved_without_replacing_manual_teams(setup, monkeypatch, pr
     assert values[prefix + "_team_source"] == "auto" and values[prefix + "_timestamp"] == 0
     assert not any(prefix + "_team" + str(i) in values for i in (1, 2, 3))
     assert setup.state[prefix + "_team1"] == [["Firefly", -1]]
+
+
+def test_two_digit_levels_fit_with_builder(setup, qtbot):
+    setup.host.show()
+    editor = setup.make("forgottenhall")
+    editor.show()
+    qtbot.waitUntil(editor.isVisible)
+    for box in (editor.first_level, editor.last_level):
+        box.setValue(12)
+        field = box.lineEdit()
+        assert field.text() == "12"
+        assert field.width() >= field.fontMetrics().horizontalAdvance("12") + 8
+        assert box.geometry().bottom() < editor.builderButton.geometry().top()

@@ -14,6 +14,7 @@ from module.localization import tr
 from module.search.setting_text import technique_labels
 from module.team_builder import (DisjointTeamSolver, Element, EncounterConfig, Mode, MultiNodeRecommendation,
                                  RosterEntry, RosterReport, challenge_config, load_catalog)
+from module.team_builder.solver import prefer_ready
 from module.team_builder.adapter import PREFIX
 from module.team_builder.rosters import RosterStore, export_file, scan_token
 from module.team_builder.catalog import INPUT_ERRORS
@@ -50,7 +51,8 @@ def _compute(mode, weaknesses, gender, demo, store=None):
         return preview
     entries = [RosterEntry(spec) for spec in catalog.specs.values()] if demo else report.entries
     solver = DisjointTeamSolver()
-    results = solver.solve_nodes(entries, [EncounterConfig(mode, row) for row in weaknesses])
+    encounters = [EncounterConfig(mode, row) for row in weaknesses]
+    results = prefer_ready(entries, encounters, lambda pool: solver.solve_nodes(pool, encounters))
     if not results:
         preview.message = tr(solver.diagnostic)
     else:

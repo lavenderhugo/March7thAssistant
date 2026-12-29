@@ -15264,3 +15264,31 @@ msgid ""
 msgstr ""
 "일반 {mode} {n}층에 한 번 도전합니다. 별을 모두 획득한 층에도 입장합니다. 현재 계정과 실제 약점에 맞춰 팀을 자동 편성하며,"
 " 미리 보기나 수동 편성 팀은 사용하지 않습니다. 도전 설정을 변경하거나 보상을 수령하지 않습니다. 실행 중에는 게임을 조작하지 마세요."
+
+#: module/team_builder/scoring.py:489
+msgid "生命与防御资料 {known}/{size}"
+msgstr "HP 및 방어력 정보 {known}/{size}"
+
+#: module/team_builder/scoring.py:393
+msgid "{name}生命防御偏低，生存风险 -8"
+msgstr "{name}의 내구도가 낮아 생존 위험 -8"
+
+#: module/team_builder/scoring.py:365
+msgid "四欢愉共享笑点，免主输出冲突扣分"
+msgstr "환락 4인이 웃음 포인트를 공유하므로 메인 딜러 중복 감점 없음"
+
+#: module/team_builder/scoring.py:443
+msgid "辅助植弱，主输出按部分覆盖计算"
+msgstr "서포터의 약점 부여로 메인 딜러의 약점 대응 점수 일부 반영"
+
+#: module/team_builder/scoring.py:328
+msgid "真珠·四欢愉额外回合 +30"
+msgstr "펄·환락 4인 추가 턴 +30"
+
+#: module/team_builder/scoring.py:330
+msgid "真珠·{count}欢愉行动提前 +{bonus}"
+msgstr "펄·환락 {count}인 행동 게이지 증가 +{bonus}"
+
+#: module/team_builder/scoring.py:356
+msgid "{name}光锥·{effect} +{bonus}"
+msgstr "{name} 광추·{effect} +{bonus}"

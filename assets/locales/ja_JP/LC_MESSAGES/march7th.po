@@ -15233,3 +15233,31 @@ msgid ""
 msgstr ""
 "通常の{mode}の第 {n} "
 "層に一度挑戦します。星をすべて獲得済みの場合も挑戦します。現在のアカウントと実際の弱点に合わせて自動で編成し、プレビューや手動編成のチームは使用しません。挑戦設定の変更や報酬の受け取りは行いません。実行中はゲームを操作しないでください。"
+
+#: module/team_builder/scoring.py:489
+msgid "生命与防御资料 {known}/{size}"
+msgstr "HP・防御力データ {known}/{size}"
+
+#: module/team_builder/scoring.py:393
+msgid "{name}生命防御偏低，生存风险 -8"
+msgstr "{name}の耐久力が低いため生存リスク -8"
+
+#: module/team_builder/scoring.py:365
+msgid "四欢愉共享笑点，免主输出冲突扣分"
+msgstr "愉悦4人で笑いのツボを共有し、メインアタッカーの重複減点なし"
+
+#: module/team_builder/scoring.py:443
+msgid "辅助植弱，主输出按部分覆盖计算"
+msgstr "サポートの弱点付与によりメインアタッカーの弱点対応を一部加算"
+
+#: module/team_builder/scoring.py:328
+msgid "真珠·四欢愉额外回合 +30"
+msgstr "真珠・愉悦4人で追加ターン +30"
+
+#: module/team_builder/scoring.py:330
+msgid "真珠·{count}欢愉行动提前 +{bonus}"
+msgstr "真珠・愉悦{count}人で行動順短縮 +{bonus}"
+
+#: module/team_builder/scoring.py:356
+msgid "{name}光锥·{effect} +{bonus}"
+msgstr "{name}の光円錐・{effect} +{bonus}"

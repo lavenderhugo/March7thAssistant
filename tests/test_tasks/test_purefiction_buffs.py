@@ -64,6 +64,7 @@ def test_stuck_dialog_reports_failure_after_finite_retries(buff):
 
 
 def test_second_team_equip_failure_is_not_reported_as_success(buff):
+    buff.auto.find_element.side_effect = [True, False]
     buff.owner.select_buff_effect = Mock(side_effect=[True, False])
     assert buff.owner.select_buff() is False
     assert buff.owner.select_buff_effect.call_count == 2
@@ -73,3 +74,9 @@ def test_first_team_failure_does_not_open_second_team_buff(buff):
     buff.owner.select_buff_effect = Mock(return_value=False)
     assert buff.owner.select_buff() is False
     buff.auto.click_element.assert_called_once()
+
+
+def test_slot_still_empty_after_dialog_closes(buff):
+    buff.auto.find_element.side_effect = [True, False, True, True]
+    assert not buff.owner.select_buff()
+    assert buff.auto.find_element.call_args.args[0].endswith("/plus.png")

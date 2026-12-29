@@ -8,6 +8,14 @@ def sustain(c):
     return "SUSTAIN" in c.spec.roles
 
 
+def elation_group(pool):
+    """保留真珠四欢愉的完整候选，不把开拓者的不同头像算作两人。"""
+    members = [c for c in pool if c.spec.path == "Elation"]
+    if any(c.id == "Pearl" for c in members) and len({c.spec.exclusivity_group for c in members}) >= 4:
+        return {c.id for c in members}
+    return set()
+
+
 def shortlist(pool, encounter, locked):
     def prior(c):
         s = c.spec
@@ -16,13 +24,22 @@ def shortlist(pool, encounter, locked):
             waves = encounter.intel.waves
             coverage = sum(sum(s.element in card for card in w) / len(w) for w in waves) / len(waves)
             match = .75 * match + .25 * coverage if encounter.weaknesses else coverage
-        return investment(c) + s.mode_scores.get(encounter.mode, 70) + 30 * match
+        if "HYPERCARRY_DPS" in s.roles:
+            bonus = 28
+        elif "SUB_DPS" in s.roles:
+            bonus = 18
+        elif sustain(c) and "BREAK_SUPPORT" in s.tags:
+            bonus = 10
+        else:
+            bonus = 4
+        return investment(c) + s.mode_scores.get(encounter.mode, 70) + bonus * match - (20 if c.cone_empty else 0)
 
     buckets = [[], [], []]
     for c in sorted(pool, key=prior, reverse=True):
         damage = "HYPERCARRY_DPS" in c.spec.roles or "SUB_DPS" in c.spec.roles
         buckets[2 if sustain(c) else 0 if damage else 1].append(c)
     ids = {c.id for bucket, limit in zip(buckets, (10, 10, 6)) for c in bucket[:limit]} | locked
+    ids.update(elation_group(pool))
     if encounter.intel:
         # 最多为三种机制各补一个人。其余角色保留原有名额。
         for flag in (1, 2, 4):
@@ -65,7 +82,7 @@ def beam(ctx, size, width, fixed, min_sustain):
                     if count >= min_sustain:
                         yield (*prefix, i)
                 else:
-                    expanded.append((_eval_score((*prefix, i), ctx), (*state, i)))
+                    expanded.append((_eval_score((*prefix, i), ctx, coarse=True), (*state, i)))
         expanded.sort(key=lambda item: -item[0])
         expanded = spread(expanded, lambda item: item[1])
         states = [indices for _, indices in expanded[:width]]
@@ -110,6 +127,11 @@ def _diverse(ranked, ctx, size, top_k):
 
         def priority(rank):
             score, ids = ranked[rank]
+            if len(ids) == 4:
+                a, b, c, d = ids
+                groups = ctx.groups
+                return score - .6 * (frequency[groups[a]] + frequency[groups[b]]
+                                     + frequency[groups[c]] + frequency[groups[d]])
             return score - .6 * sum(frequency[ctx.groups[i]] for i in ids)
 
         for rank in chosen:
@@ -166,7 +188,11 @@ def recommend(roster, encounter, top_k=5, *, beam_width=64, diverse=False):
             if len({ctx.groups[i] for i in subset}) == slots
             and minimum <= sum(map(ctx.sustain.__getitem__, prefix + subset)) <= 2
         )
-    ranked = [(_eval_score(indices, ctx), indices) for indices in candidates]
+    ranked = [(_eval_score(indices, ctx, coarse=True), indices) for indices in candidates
+              if size < 4 or any(map(ctx.output.__getitem__, indices))]
     ranked.sort(key=lambda item: -item[0])
+    if ctx.simulate and size == 4:
+        finalists = _diverse(ranked, ctx, size, max(24, top_k + 12))
+        ranked = sorted(((_eval_score(ids, ctx), ids) for _, ids in finalists), key=lambda item: -item[0])
     selected = _diverse(ranked, ctx, size, top_k) if diverse and top_k > 20 else ranked[:top_k]
     return [explain_team(indices, ctx) for _, indices in selected]

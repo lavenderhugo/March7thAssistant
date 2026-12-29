@@ -4,6 +4,7 @@ import json
 import sys
 
 from utils.paths import characters_path
+from .solver import prefer_ready
 from . import (DisjointTeamSolver, Element, EncounterConfig, Mode, RosterEntry,
                challenge_config, load_catalog, load_roster)
 
@@ -41,7 +42,8 @@ def main(argv=None):
     else:
         roster = load_roster(args.roster or characters_path(), catalog, gender=args.gender)
     solver = DisjointTeamSolver()
-    results = solver.solve_nodes(roster, [EncounterConfig(Mode(args.mode), w) for w in weaknesses])
+    encounters = [EncounterConfig(Mode(args.mode), w) for w in weaknesses]
+    results = prefer_ready(roster, encounters, lambda pool: solver.solve_nodes(pool, encounters))
     if not results:
         print(solver.diagnostic, file=sys.stderr)
         return 1

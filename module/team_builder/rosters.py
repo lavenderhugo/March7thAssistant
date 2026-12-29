@@ -14,7 +14,8 @@ from module.config import platform
 from utils import paths, runs
 from utils.data_files import atomic_json, data_lock
 from .adapter import RosterReport, parse_roster
-from .catalog import INPUT_ERRORS, load_catalog, read_json
+from .models import PATHS_ZH
+from .catalog import CONE_PASSIVES, INPUT_ERRORS, load_catalog, read_json
 
 
 def verified_login(cfg):
@@ -274,6 +275,22 @@ def scan_token(store, revision, repair, *, full=False):
     return ("repair-" if repair else "full-" if full else "scan-") + sha256(key).hexdigest()
 
 
+def secondary_refresh_candidates(teams, limit=4):
+    """仅从首选及相差三分内的替补中选取，优先补读有竞争的输出和专辅。"""
+    ranked = sorted(teams, key=lambda t: -t.rank_score)
+    if not ranked:
+        return {}
+    close = [t for t in ranked if t.rank_score >= ranked[0].rank_score - 3]
+    common = set.intersection(*({c.id for c in t.members} for t in close))
+    entries = {c.id: c for t in close for c in t.members if c.missing_stats}
+
+    def priority(c):
+        key = any(k in c.missing_stats for k in ("effect_hit_rate", "break_effect"))
+        return c.id in common, not key, "HYPERCARRY_DPS" not in c.spec.roles, c.id
+
+    return {c.id: c.missing_stats for c in sorted(entries.values(), key=priority)[:max(0, min(limit, 4))]}
+
+
 def _scan_details(row, sets):
     """仅收录固定字段及有界数值。未知装备名、昵称和任意 OCR 字符串不随包导出。"""
     from tasks.character_export.parser import ALL_STATS, RELIC_SLOTS, SKILL_TYPES
@@ -299,11 +316,22 @@ def _scan_details(row, sets):
 
     cone = row.get("light_cone")
     totals = row.get("totals") or {}
-    panel = {k: clean(totals[k]) for k in ("生命值", "防御力") if isinstance(totals, dict) and k in totals}
+    panel = {k: totals[k] for k, key in ALL_STATS.items()
+             if key in ("hp", "atk", "def", "spd", "crit_rate", "crit_dmg", "effect_hit_rate",
+                        "energy_regen", "break_effect", "outgoing_healing") or key.endswith("_dmg")
+             if isinstance(totals, dict) and type(totals.get(k)) in (int, float) and 0 <= totals[k] <= 100000}
+    equipment = None
+    if isinstance(cone, dict) and cone and cone.get("equipped") is not False:
+        equipment = clean(cone) or {"equipped": True}
+        path, name = cone.get("path"), cone.get("name")
+        if isinstance(path, str) and (path in PATHS_ZH or path in PATHS_ZH.values()):
+            equipment["path"] = path
+        if isinstance(name, str) and name in CONE_PASSIVES and ("path" not in cone or "path" in equipment):
+            equipment["name"] = name
     return dict(**({"cone_empty": True} if row.get("cone_empty") is True else {}),
                 **({"totals": panel} if panel else {}), stats=clean(row.get("stats")), relics=clean(row.get("relics")),
                 skills=clean(row.get("skills") or []),
-                **({"light_cone": (clean(cone) or {"equipped": True}) if cone else None}
+                **({"light_cone": equipment}
                    if "light_cone" in row else {}))
 
 
@@ -328,6 +356,8 @@ def record_scan(data, source):
             if type(level) is int and 1 <= level <= 80 and type(eidolon) is int and 0 <= eidolon <= 6:
                 rows.append(dict(name=summary["id"], level=level, eidolon=eidolon, **_scan_details(row, sets)))
         replay = dict(schema_version=1, characters=rows, complete=scan["complete"], failed=scan["failed"])
+        if data.get("scan_mode") == "candidates":
+            replay["scan_mode"] = "candidates"
         payload = dict(run_id=session.run_id, scan=scan, replay=replay)
         path = Path(runs.run_file(session.run_id, ".scan"))
         if len(json.dumps(payload, ensure_ascii=False, indent=2).encode()) > 8_388_608:

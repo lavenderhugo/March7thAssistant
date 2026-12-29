@@ -69,6 +69,12 @@ class BaseChallenge:
         self.character_list = CharacterList(auto)
 
     def run(self):
+        try:
+            return self._run_challenge()
+        finally:
+            self.finish_battle()
+
+    def _run_challenge(self):
         """三个逐光捡金模式共用。满星跳过返回 None，明确失败必须传到任务入口。"""
         self.stellar.validate_teams()
         log.hr(f"准备{self.name}", 0)
@@ -89,6 +95,25 @@ class BaseChallenge:
             log.hr("完成", 2)
         return result
 
+    def reset_battle(self):
+        self.room = self.outcome = self.failure_reason = None
+        self.node_scores = self.joint_retry = self.settlement_reason = None
+        self.failure_signal = self.cycles = self.stars = None
+        self.downed = self.exhausted = self.settled = False
+        self.battle_complete = False
+        self.save_battle = None
+
+    def finish_battle(self):
+        save = getattr(self, "save_battle", None)
+        if not save:
+            return
+        from .settlement import classify
+        self.save_battle = None
+        if not self.outcome or (self.outcome == "confirmed_win" and not self.battle_complete):
+            self.outcome = "execution_error"
+        self.failure_reason = classify(self)
+        save()
+
     def attempts(self, level):
         """手动队沿用交换，自动队只在已返回关卡时尝试一次不同的阵容。"""
         if not getattr(self, "refresh_teams", None):
@@ -97,23 +122,26 @@ class BaseChallenge:
             return
         self.floor = level
         self.floor_encounters = None
-        self.retry_room = None
+        self.retry_room = self.retry_cause = self.settlement_target = None
         for self.attempt in (1, 2):
-            self.room = None
-            self.settled = False
-            self.joint_retry = None
-            self.node_scores = None
-            self.settlement_reason = None
-            self.failure_signal = None
+            self.reset_battle()
             yield True
-            if getattr(self, "practice", False) or not self.settled or not self.room:
+            self.finish_battle()
+            self.retry_cause = self.failure_reason
+            if (getattr(self, "practice", False) or not self.settled or not self.room
+                    or self.outcome in ("execution_error", "settlement_unconfirmed")):
                 return
             self.retry_room = self.joint_retry or self.room
+            if self.retry_cause in ("character_death", "cycle_timeout") and self.joint_retry and None in self.joint_retry:
+                self.retry_room = self.room
 
     def begin_room(self, room):
+        self.attack_roster = None
+        self.overworld_frames = self.reengagements = 0
         if getattr(self, "refresh_teams", None):
             self.check_team_owner()
             self.room = room
+            self.outcome = None
             self.room_started = monotonic()
             self.auto_presses = 0
             self.manual_frames = 0
@@ -131,14 +159,75 @@ class BaseChallenge:
             "./assets/images/purefiction/battle_speed.png", "image", .9,
             crop=(.83, 0, .07, .08), scale_range=(.65, 1.05))
 
-    def observe_auto(self, camera, cfg, disabled):
+    @staticmethod
+    def _prepare_hud(camera, *, deadline=None):
+        match = _probe(camera, "./assets/images/purefiction/prepare_fight.png", "image", 200000,
+                       crop=(0, 0, 300 / 1920, 300 / 1080), deadline=deadline)
+        return match is True or isinstance(match, tuple)
+
+    def _overworld(self, camera, *, deadline=None):
+        if self._prepare_hud(camera, deadline=deadline):
+            return True
+        # 挑战地图的详情入口在小地图下方。轮次文字在战斗中也可能出现。
+        if self.attack_roster and self._same_roster(camera):
+            return True
+        match = _probe(camera, "查看详情", "text", include=True, crop=(0, .16, .19, .15), deadline=deadline)
+        return match is True or isinstance(match, tuple)
+
+    def _same_roster(self, camera):
+        return self._matches_roster(camera, self.attack_roster)
+
+    @staticmethod
+    def _matches_roster(camera, roster):
+        current = _roster_strip(camera)
+        return current is not None and all(
+            max(ImageStat.Stat(ImageChops.difference(before, after)).mean) <= 8
+            for before, after in zip(roster, current)
+        )
+
+    def guard_engagement(self, camera, *, transition=False):
+        """返回 None 继续原轮询，True 等待下一帧，False 停止本间。"""
+        if not getattr(self, "room", None):
+            return None
+        try:
+            if not self._overworld(camera):
+                self.overworld_frames = 0
+                return None
+            self.manual_frames = self.auto_clear = self.auto_highlight = 0
+            # 两间共用地图图标，只有开怪前的头像仍吻合才能在第一间补攻。
+            if transition and (not self.attack_roster or not self._same_roster(camera)):
+                return None
+            self.overworld_frames += 1
+            if self.overworld_frames >= 2:
+                if self.reengagements >= 2:
+                    self.battle_failure("补攻后仍在挑战地图，未能进入战斗")
+                    return False
+                pause_ctl.checkpoint()
+                self.check_team_owner()
+                self.reengagements += 1
+                self.overworld_frames = 0
+                log.warning(f"仍在挑战地图，第 {self.reengagements}/2 次前进补攻")
+                camera.press_key("w", .8)
+                pause_ctl.checkpoint()
+                self.check_team_owner()
+                if self._overworld(camera) and (not transition or self._same_roster(camera)):
+                    camera.press_mouse()
+        except _FrameUnavailable:
+            self.overworld_frames = 0
+        time.sleep(1)
+        return True
+
+    def observe_auto(self, camera, cfg, disabled, *, hud_checked=False):
         smart = getattr(self, "room", None)
         if not smart:
             if disabled:
                 log.info("尝试开启自动战斗")
                 camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
             return
-        active = self._battle_controls(camera)
+        try:
+            active = (hud_checked or not self._overworld(camera)) and self._battle_controls(camera)
+        except _FrameUnavailable:
+            active = False
         if not active:
             self.manual_frames = 0
             self.auto_highlight = 0
@@ -203,12 +292,16 @@ class BaseChallenge:
         if getattr(self, "room", None):
             self.check_team_owner()
             self.before_failure = None
+            self.outcome = "confirmed_win"
             if getattr(self, "remember_result", None):
                 if not getattr(self, "joint_score", False):
                     self.remember_result(self.room, True)
                 elif self.room == 2:
                     self.remember_result(0, True)
                     self.remember_result(1, True)
+            if self.room == len(getattr(self, "last_groups", ())):
+                self.battle_complete = True
+                self.finish_battle()
             log.info(self._room_summary() + "，分间流程完成")
 
     def battle_failure(self, signal, *, settled=False):
@@ -217,8 +310,12 @@ class BaseChallenge:
         self.check_team_owner()
         self.settled = settled
         self.failure_signal = signal
+        confirmed = signal in ("识别到失败结算", "出现再来一次", "积分不足", "星启节点失败")
+        self.outcome = "confirmed_loss" if confirmed else "execution_error"
+        from .settlement import classify
+        self.failure_reason = classify(self)
         from tasks.base.task_steps import save_error_screenshot
-        reason = self._room_summary() + f"，{signal}，具体原因待核对"
+        reason = self._room_summary() + f"，{signal}，原因={self.failure_reason}"
         log.warning(reason)
         if self.before_failure is not None:
             save_error_screenshot(log, error=self._room_summary() + "，结算前战斗画面", kind="challenge",
@@ -226,12 +323,13 @@ class BaseChallenge:
             self.before_failure = None
         self.check_team_owner()
         save_error_screenshot(log, error=reason, kind="step")
-        if settled and signal not in ("暂停退出", "第一间提前结算") and getattr(self, "remember_result", None):
+        if settled and self.outcome == "confirmed_loss" and getattr(self, "remember_result", None):
             if getattr(self, "joint_retry", None):
                 # 总分不足只能确认该组合失败，不能据此判定任一队单独失败。
                 self.remember_result(0, False)
             else:
                 self.remember_result(self.room, False)
+        self.finish_battle()
 
     def prepare(self):
         '''切换场景并判断是否刷新'''
@@ -313,7 +411,14 @@ class BaseChallenge:
             return True
         return False
 
-    def select_buff_effect(self):
+    def choose_buff(self, camera, index, *, crop=(0, 0, 1, 1)):
+        titles = getattr(self, "selected_buffs", ())
+        if index < len(titles) and titles[index]:
+            return camera.click_element(titles[index], "text", include=False, max_retries=5, crop=crop)
+        return camera.click_element("./assets/images/purefiction/choose.png", "image", 0.8,
+                                    max_retries=10, crop=crop)
+
+    def select_buff_effect(self, index=0):
         '''等待增益弹窗，选择效果并确认已装配'''
         confirm = "./assets/images/purefiction/confirm.png"
         button_crop = (1546 / 1920, 900 / 1080, 343 / 1920, 170 / 1080)
@@ -322,8 +427,7 @@ class BaseChallenge:
             log.error("未等到增益效果选择弹窗")
             return False
         for _ in range(3):
-            if not auto.click_element("./assets/images/purefiction/choose.png", "image", 0.8,
-                                      max_retries=10, crop=(0.25, 0.1, 0.25, 0.6)):
+            if not self.choose_buff(auto, index, crop=(0.25, 0.1, 0.25, 0.6)):
                 log.error("未找到增益选项")
                 return False
             time.sleep(0.5)
@@ -336,6 +440,13 @@ class BaseChallenge:
             log.warning("装配效果后弹窗未关闭，重新选择增益")
         log.error("增益效果装配失败")
         return False
+
+    def buff_equipped(self, crop):
+        """弹窗关闭后复查原节点，空槽加号仍在说明装配未生效。"""
+        if auto.find_element("./assets/images/purefiction/plus.png", "image", 0.8, crop=crop):
+            log.warning("增益槽仍为空，停止本次挑战")
+            return False
+        return True
 
     def click_message_box(self):
         '''等待游戏加载并点击弹窗'''
@@ -373,6 +484,7 @@ class BaseChallenge:
         except _FrameUnavailable:
             roster = None
 
+        self.attack_roster = roster
         # 开怪
         auto.press_key(self.hotkey_technique)
         for _ in range(3):
@@ -386,11 +498,17 @@ class BaseChallenge:
             return
 
     def _recover_attack(self, roster):
+        # 智能队预检和长轮询共享补攻预算。
+        smart = getattr(self, "room", None)
         for attempt in range(4):
             if attempt:
+                if smart and self.reengagements >= 2:
+                    return
                 if roster is None or not self._ready_to_attack(roster):
                     return
-                log.warning(f"{self.name}未检测到战斗界面，第 {attempt}/3 次前进补攻")
+                if smart:
+                    self.reengagements += 1
+                log.warning(f"{self.name}未检测到战斗界面，第 {attempt}/{2 if smart else 3} 次前进补攻")
                 auto.press_key("w", 1.5)
                 if not self._ready_to_attack(roster):
                     return
@@ -411,22 +529,17 @@ class BaseChallenge:
         pause_ctl.checkpoint()
         if check := getattr(self, "check_team_owner", None):
             check()
-        if not _probe(auto, "./assets/images/purefiction/prepare_fight.png", "image", 200000,
-                      crop=(0, 0, 300 / 1920, 300 / 1080)):
-            return False
-        current = _roster_strip(auto)
-        return current is not None and all(
-            max(ImageStat.Stat(ImageChops.difference(before, after)).mean) <= 8
-            for before, after in zip(roster, current)
-        )
+        return self._prepare_hud(auto) and self._matches_roster(auto, roster)
 
     def _wait_for_combat(self):
         deadline = monotonic() + 4
         while True:
             pause_ctl.checkpoint()
-            if self._battle_controls(auto, deadline=deadline) or _probe(
-                    auto, "./assets/images/share/base/not_auto.png", "image", .9,
-                    crop=(0, 903/1080, 144/1920, 120/1080), deadline=deadline):
+            controls = self._battle_controls(auto, deadline=deadline) or _probe(
+                auto, "./assets/images/share/base/not_auto.png", "image", .9,
+                crop=(0, 903/1080, 144/1920, 120/1080), deadline=deadline)
+            if controls and (not getattr(self, "room", None) or
+                             (not self._overworld(auto, deadline=deadline) and monotonic() < deadline)):
                 return True
             remaining = deadline - monotonic()
             if remaining <= 0:

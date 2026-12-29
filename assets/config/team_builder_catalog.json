@@ -2190,7 +2190,9 @@
     "roles": [
       "BUFFER"
     ],
-    "tags": [],
+    "tags": [
+      "DUAL_DPS_SUPPORT"
+    ],
     "sp_delta": 0.3,
     "mode_scores": {
       "MOC": 70,
@@ -2199,7 +2201,9 @@
     },
     "synergy_partners": [
       "Castorice",
-      "Evernight"
+      "Evernight",
+      "DanHengPermansorTerrae",
+      "Saber"
     ],
     "default_technique_count": 0,
     "name_zh": "昔涟",

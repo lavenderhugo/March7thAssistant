@@ -15075,3 +15075,31 @@ msgid ""
 msgstr ""
 "將執行一次一般{mode}第 {n} "
 "層，即使該層已取得滿星也會進入。系統會依目前帳號與實際弱點自動配隊，不會使用預覽或手動隊伍、變更挑戰設定或領取獎勵。期間請勿操作遊戲。"
+
+#: module/team_builder/scoring.py:489
+msgid "生命与防御资料 {known}/{size}"
+msgstr "生命與防禦資料 {known}/{size}"
+
+#: module/team_builder/scoring.py:393
+msgid "{name}生命防御偏低，生存风险 -8"
+msgstr "{name}生命防禦偏低，生存風險 -8"
+
+#: module/team_builder/scoring.py:365
+msgid "四欢愉共享笑点，免主输出冲突扣分"
+msgstr "四歡愉共享笑點，免主輸出衝突扣分"
+
+#: module/team_builder/scoring.py:443
+msgid "辅助植弱，主输出按部分覆盖计算"
+msgstr "輔助植弱，主輸出按部分覆蓋計算"
+
+#: module/team_builder/scoring.py:328
+msgid "真珠·四欢愉额外回合 +30"
+msgstr "真珠·四歡愉額外回合 +30"
+
+#: module/team_builder/scoring.py:330
+msgid "真珠·{count}欢愉行动提前 +{bonus}"
+msgstr "真珠·{count}歡愉行動提前 +{bonus}"
+
+#: module/team_builder/scoring.py:356
+msgid "{name}光锥·{effect} +{bonus}"
+msgstr "{name}光錐·{effect} +{bonus}"

@@ -1789,6 +1789,7 @@ def test_feedback_history_cap_and_success(world, monkeypatch):
         game.floor_encounters = nodes
         game.refresh_teams(game, Mock(), 2)
         game.failure_signal = str(i)
+        game.outcome = "confirmed_loss"
         game.remember_result(2, False)
     game.begin_room(1)
     game.room_completed()
@@ -1929,3 +1930,92 @@ def test_a13_recent_failure_changes_core_when_close():
     previous = solver.solve_nodes(pool, nodes)[0].teams[1].groups
     new = _choose(pool, nodes, solver, None, (), {2: previous}).teams[1].groups
     assert (new - previous) & {"Arlan", "Saber"}
+
+
+def test_scrolled_as_requires_complete_consistent_detail():
+    from tasks.challenge.settlement import parse
+    rows = ["挑战结束", "积分7286", "对首领造成总伤害量：100%", "2000", "剩余行动值", "1665", "击败2个首领"]
+    assert parse(rows) == (True, 7286, (3621, 3665), None)
+    for i, value in enumerate(["", "积分5500", "对首领造成总伤害量：90%", "1800", "", "2100", ""]):
+        assert parse(rows[:i] + [value] + rows[i+1:])[0] is None
+    assert parse(rows + ["节点一3333"])[0] is None
+
+
+def test_as_global_environment_applies_to_both_nodes(monkeypatch):
+    from tasks.challenge import weakness
+    from module.team_builder import Mode
+    text = "敌方全体目标受到的普攻伤害提高25%，欢愉伤害提高15%"
+    monkeypatch.setattr(weakness, "_text", lambda frame, box: text if box[0] < 100 else "")
+    camera = Mock()
+    camera.take_screenshot.return_value = (object(),)
+    nodes = weakness.inspect_nodes(camera, [EncounterConfig(Mode.AS)] * 2, {})
+    assert all(n.intel.basic_boost and n.intel.effects == ("欢愉",) for n in nodes)
+    assert not weakness.basic_boost("敌方造成的普攻伤害提高")
+    assert not weakness.effects("我方受到的欢愉伤害提高")
+
+
+def test_unconfirmed_and_execution_errors_never_record_losses(world, monkeypatch):
+    from PIL import Image
+    from tasks.base import task_steps
+    from tasks.challenge import settlement
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    assert challenge.start("apocalyptic")
+    game = world.games[-1]
+    assert next(game.attempts(2))
+    game.begin_room(2)
+    game.remember_result = Mock()
+    camera = Mock()
+    camera.take_screenshot.return_value = (Image.new("RGB", (160, 90)),)
+    monkeypatch.setattr(settlement, "_ocr", lambda *args, **kwargs: ("挑战结束", ""))
+    assert settlement.capture(game, camera)[0] is None
+    assert game.outcome == "settlement_unconfirmed"
+    game.battle_failure("等待战斗结算超时", settled=True)
+    assert game.outcome == "execution_error"
+    game.remember_result.assert_not_called()
+    from tasks.challenge.auto_team import _remember
+    path = game.history_target.with_suffix(".AS.2.feedback.json")
+    for game.outcome in ("execution_error", "settlement_unconfirmed"):
+        _remember(game, path, [], 2, False)
+        assert not path.exists()
+
+
+def test_wave3_real_assignment_persists_once_and_calibrates(world, monkeypatch):
+    from tasks.challenge import auto_team
+    from tasks.base import task_steps
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    path = game.history_target.with_suffix(".MOC.battles.json")
+    nodes = tuple(EncounterConfig(weaknesses=frozenset([e])) for e in ("Fire", "Lightning"))
+    log = Mock()
+    monkeypatch.setattr(auto_team, "log", log)
+    for status in ("execution_error", "settlement_unconfirmed", "confirmed_win", "confirmed_loss"):
+        attempts = game.attempts(12)
+        assert next(attempts)
+        game.floor_encounters = nodes
+        game.refresh_teams(game, Mock(), 2)
+        game.begin_room(2)
+        if status == "confirmed_win":
+            game.stars = 3
+            game.room_completed()
+        elif status == "confirmed_loss":
+            game.downed = True
+            game.battle_failure("识别到失败结算", settled=True)
+            assert next(attempts) and game.retry_cause == "character_death"
+        elif status == "execution_error":
+            game.battle_failure("补攻失败")
+        else:
+            game.outcome = status
+            assert not list(attempts)
+        game.finish_battle()
+        if status in ("execution_error", "settlement_unconfirmed"):
+            assert not game.history_target.with_suffix(".MOC.12.feedback.json").exists()
+    raw = path.read_text(encoding="utf-8")
+    assert str(world.uid) not in raw
+    records = json.loads(raw)["records"]
+    assert [row["outcome_status"] for row in records] == [
+        "execution_error", "settlement_unconfirmed", "confirmed_win", "confirmed_loss"]
+    assert [row["failure_reason"] for row in records] == [
+        "execution_error", "settlement_unconfirmed", None, "character_death"]
+    assert all(row["run_id"] and len(row["chosen_teams"]) == 2 for row in records)
+    assert any("本地实战校准 +2.0" in str(call) for call in log.info.call_args_list)

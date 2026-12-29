@@ -546,3 +546,14 @@ def test_missing_regular_team_node_does_not_click_or_scroll(apocalyptic):
     assert apocalyptic.select_characters([['CastoriceGossamerFlutter', 0]], 'team1') is False
     auto.click_element.assert_not_called()
     auto.drag_mouse.assert_not_called()
+
+
+def test_as_second_buff_confirm_must_succeed(apocalyptic):
+    auto = apocalyptic.test_module.auto
+    apocalyptic.find_node = Mock(return_value=(800, 240))
+    auto.find_element.side_effect = None
+    auto.find_element.return_value = False
+    auto.click_element.side_effect = [True] * 5 + [False]
+    assert not apocalyptic.select_buff()
+    assert auto.click_element.call_count == 6
+    assert auto.click_element.call_args.args[0].endswith("confirm.png")

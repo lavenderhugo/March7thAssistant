@@ -151,6 +151,7 @@ class PureFiction(BaseChallenge):
                 if not self.select_characters(self.team2, "./assets/images/forgottenhall/team2.png"):
                     return False
                 if not self.select_buff():
+                    self.outcome = "execution_error"
                     return False
                 return True
             else:
@@ -161,12 +162,17 @@ class PureFiction(BaseChallenge):
 
     def select_buff(self):
         '''选择增益效果'''
-        for crop in ((1661 / 1920, 522 / 1080, 218 / 1920, 274 / 1080),
-                     (1659 / 1920, 808 / 1080, 238 / 1920, 140 / 1080)):
+        for index, crop in enumerate(((1661 / 1920, 522 / 1080, 218 / 1920, 274 / 1080),
+                     (1659 / 1920, 808 / 1080, 238 / 1920, 140 / 1080))):
             if not auto.click_element("./assets/images/purefiction/plus.png", "image", 0.8,
                                       max_retries=10, crop=crop):
                 return False
-            if not self.select_buff_effect():
+            if not self.select_buff_effect(index):
+                return False
+            if not auto.find_element("./assets/images/forgottenhall/team1.png", "image", 0.8,
+                                     max_retries=5, crop=(592 / 1920, 556 / 1080, 256 / 1920, 424 / 1080)):
+                return False
+            if not self.buff_equipped(crop):
                 return False
         return True
 
@@ -198,12 +204,17 @@ class PureFiction(BaseChallenge):
 
     def check_fight(self, timeout, *, final=False):
         '''检查战斗是否结束'''
-        log.info("进入战斗")
+        log.info("等待战斗或结算界面")
         time.sleep(5)
 
         start_time = time.monotonic()
         ready_frames = 0
         while time.monotonic() - start_time < timeout:
+            guard = self.guard_engagement(auto, transition=not final)
+            if guard is False:
+                return False
+            if guard:
+                continue
             if self.is_battle_active():
                 ready_frames = 0
             else:
@@ -220,7 +231,11 @@ class PureFiction(BaseChallenge):
                             log.warning("无法确认虚构叙事结算，停止本层，不记录败队")
                             self.return_to_stage_list()
                             return False
-                        failed = failed or not outcome or not final
+                        if not final and not failed and outcome is True:
+                            self.outcome = "settlement_unconfirmed"
+                            self.return_to_stage_list()
+                            return False
+                        failed = failed or not outcome
                         if failed and final:
                             self.joint_retry = scores or (None, None)
                     if failed:
@@ -236,7 +251,7 @@ class PureFiction(BaseChallenge):
                 else:
                     ready_frames = 0
             if self.auto_battle_detect_enable:
-                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)))
+                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)), hud_checked=True)
 
             time.sleep(2)
 

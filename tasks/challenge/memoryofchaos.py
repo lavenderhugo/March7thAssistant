@@ -197,11 +197,16 @@ class MemoryOfChaos(BaseChallenge):
 
     def check_fight(self, timeout, *, final=False, first_room=False):
         '''常规第一间等待下一间准备画面，常规第二间和星启最终节点等待结算。'''
-        log.info("进入战斗")
+        log.info("等待战斗或结算界面")
         time.sleep(5)
 
         start_time = time.monotonic()
         while time.monotonic() - start_time < timeout:
+            guard = self.guard_engagement(auto, transition=first_room)
+            if guard is False:
+                return False
+            if guard:
+                continue
             if first_room and auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000,
                                                 crop=(0, 0, 300 / 1920, 300 / 1080)):
                 return True
@@ -226,6 +231,9 @@ class MemoryOfChaos(BaseChallenge):
                         self.battle_failure("识别到失败结算", settled=True)
                         self.return_to_stage_list()
                         return False
+                if failed and getattr(self, "room", None):
+                    from .settlement import defeat_diagnostics
+                    defeat_diagnostics(self, auto)
                 if first_room or failed or paused:
                     signal = "出现再来一次" if failed else "暂停退出" if paused else "第一间提前结算"
                     self.battle_failure(signal, settled=True)
@@ -233,7 +241,7 @@ class MemoryOfChaos(BaseChallenge):
                 # 第一间就退回列表时，不能在列表上执行第二队的开怪操作。
                 return not (first_room or failed or paused)
             if self.auto_battle_detect_enable:
-                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)))
+                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)), hud_checked=True)
 
             time.sleep(2)
 

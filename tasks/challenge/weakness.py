@@ -1,6 +1,7 @@
 """采集编队建议属性与常规混沌回忆两波敌方弱点。复用角色面板七种属性图标，按纵向节点顺序返回。"""
 from dataclasses import replace
 from functools import lru_cache
+import re
 import time
 
 import cv2
@@ -272,16 +273,20 @@ def boss_name(title, waves):
     return ""
 
 
+_BOOST = re.compile(
+    r"(?:我方(?:全体目标|目标|角色)?(?:造成的)?|敌方(?:全体目标|目标|全体)?受到的?)"
+    r"((?:(?:普攻|追加攻击|持续伤害|击破|终结技|欢愉)(?:伤害量?|特攻|效率)?提高(?:[0-9.]+[%％])?[，,、]?)+)"
+)
+
+
 def basic_boost(text):
-    return "我方全体目标造成的普攻伤害提高" in text
+    return any("普攻伤害" in match[1] for match in _BOOST.finditer(text))
 
 
 def effects(text):
-    """只匹配明确的我方收益，不因提及某类攻击就加分。"""
-    import re
-    return tuple(key for key in ("追加攻击", "持续伤害", "击破", "终结技")
-                 if re.search(r"我方(?:全体目标|目标|角色)?(?:造成的)?"+key+
-                              r"(?:伤害|特攻|效率|伤害量)?提高", text))
+    """只接受我方造成或敌方承受的增益，包括同一句并列的第二项。"""
+    boosts = "".join(match[1] for match in _BOOST.finditer(text))
+    return tuple(key for key in ("追加攻击", "持续伤害", "击破", "终结技", "欢愉") if key in boosts)
 
 
 def boss_brief(frame):
@@ -293,7 +298,7 @@ def boss_brief(frame):
 
 
 def inspect_nodes(auto, encounters, hints):
-    """虚构看全局增益，末日只在同节点使用首领说明。"""
+    """共享全局增益，末日首领说明只在同节点使用。"""
     try:
         shot = auto.take_screenshot()
     except OSError:
@@ -301,7 +306,7 @@ def inspect_nodes(auto, encounters, hints):
         shot = None
     frame = shot[0] if isinstance(shot, tuple) and shot else None
     pf = encounters[0].mode == Mode.PF
-    shared = _text(frame, (612, 130, 1890, 434)) if pf else ""
+    shared = _text(frame, (612, 130, 1890, 434) if pf else (30, 140, 700, 940))
     result = []
     for i, e in enumerate(encounters):
         text = shared
@@ -311,12 +316,13 @@ def inspect_nodes(auto, encounters, hints):
             other = ("节点二",) if not i else ("节点一", "节点—")
             same = any(k in card for k in label) and not any(k in card for k in other)
             text = hints.get(i, "") + "。" + (card if same else "")
-        boosts = effects(text)
+        buffs = text if pf else shared + "。" + text
+        boosts = effects(buffs)
         if not pf and ("弱点击破后受到的伤害提高" in text or "弱点击破后受到伤害提高" in text):
             boosts += ("破韧易伤",)
         if not pf and "击败召唤物" in text and "削减" in text:
             boosts += ("清召唤物",)
-        basic = basic_boost(text)
+        basic = basic_boost(buffs)
         log.info(f"{e.mode.value}第{i+1}间增益与机制：" + ("、".join(boosts + (("普攻",) if basic else ())) or "未确认，仅按玩法与可用弱点"))
         result.append(replace(e, intel=EnemyIntel(basic_boost=basic, effects=boosts)))
     return tuple(result)

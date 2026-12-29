@@ -16025,3 +16025,32 @@ msgstr ""
 "weaknesses. Preview and manually configured teams are skipped, challenge "
 "settings are left intact, and rewards are not claimed. Leave the game "
 "controls untouched during the test."
+
+#: module/team_builder/scoring.py:489
+msgid "生命与防御资料 {known}/{size}"
+msgstr "HP and DEF data {known}/{size}"
+
+#: module/team_builder/scoring.py:393
+msgid "{name}生命防御偏低，生存风险 -8"
+msgstr "{name} has low effective HP, survival risk -8"
+
+#: module/team_builder/scoring.py:365
+msgid "四欢愉共享笑点，免主输出冲突扣分"
+msgstr "Four Elation characters share Punchlines, no dual carry penalty"
+
+#: module/team_builder/scoring.py:443
+msgid "辅助植弱，主输出按部分覆盖计算"
+msgstr ""
+"Support implants Weakness, partial coverage for the main damage dealer"
+
+#: module/team_builder/scoring.py:328
+msgid "真珠·四欢愉额外回合 +30"
+msgstr "Pearl grants an extra turn with four Elation characters +30"
+
+#: module/team_builder/scoring.py:330
+msgid "真珠·{count}欢愉行动提前 +{bonus}"
+msgstr "Pearl advances action with {count} Elation characters +{bonus}"
+
+#: module/team_builder/scoring.py:356
+msgid "{name}光锥·{effect} +{bonus}"
+msgstr "{name} Light Cone · {effect} +{bonus}"

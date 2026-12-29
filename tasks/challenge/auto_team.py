@@ -7,10 +7,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from module.accounts import runtime
+from module.accounts.layers import roster_scope_key
+from module.team_builder import calibration, feedback
 from module.accounts.errors import AccountError
 from module.logger import log
 from module.team_builder import (DisjointTeamSolver, EncounterConfig, Mode, challenge_config,
                                  load_catalog, roster_ownership)
+from module.team_builder.calibration import encounter_key as _feedback_key
+from module.team_builder.solver import prefer_ready
 from module.team_builder.adapter import PREFIX, parse_roster
 from module.team_builder.rosters import RosterStore, covers_candidates, record_scan, valid_time, verified_login
 from module.team_builder.catalog import read_json
@@ -117,6 +121,8 @@ def prepare(game, mode, cfg, *, practice_token=None):
              f"有警告 {report.warning_count} 人，跳过 {report.skipped_count} 条记录。")
     game.check_team_owner = partial(_check_owner, cfg, store, store.revision())
     game.history_target = store.target
+    game.account_fingerprint = roster_scope_key(uid, store.server)
+    game.mode = kind
     refresh = partial(_assign, catalog, report, kind)
     refresh(game, None, nodes)
     game.refresh_teams = refresh
@@ -127,17 +133,6 @@ def _check_owner(cfg, store, revision):
         raise RuntimeError("角色库已变化，请重新运行挑战。")
     if verified_login(cfg) != store.uid or runtime.server_for_path(cfg.game_path) != store.server:
         raise AccountError("account_mismatch", "挑战前游戏账号或区服发生变化，已停止挑战。")
-
-
-def _feedback_key(encounters):
-    key = ["waves-v1"]
-    for node in encounters:
-        details = [sorted(node.weaknesses)]
-        if node.intel:
-            waves = [[sorted(card) for card in wave] for wave in node.intel.waves]
-            details.extend((node.intel.boss, node.intel.basic_boost, waves, list(node.intel.effects)))
-        key.append(details)
-    return key
 
 
 def _load_feedback(path, key):
@@ -165,6 +160,8 @@ def _pair(groups):
 
 
 def _remember(game, path, key, room, success):
+    if game.outcome != ("confirmed_win" if success else "confirmed_loss"):
+        return
     game.check_team_owner()
     try:
         with data_lock(path.parent, timeout=1, name=".challenge.lock"):
@@ -182,7 +179,8 @@ def _remember(game, path, key, room, success):
                 previous[room] = (stamp, groups)
             # 第一间通过只清除旧败队，整次挑战在失败或最终结算时记一条。
             if not success or room != 1:
-                history.append(dict(timestamp=stamp, attempt=game.attempt, room=room, success=success,
+                history.append(dict(timestamp=stamp, outcome=game.outcome,
+                                    attempt=game.attempt, room=room, success=success,
                                     teams=[game.team1, game.team2], node_scores=game.node_scores or game.joint_retry,
                                     reason=game.failure_signal, settlement=game.settlement_reason,
                                     nodes=[dict(boss=n[1], basic_boost=n[2], waves=n[3], effects=n[4])
@@ -209,7 +207,7 @@ def _weak_node(retry, mode=Mode.PF, target=None):
     return retry.index(low) if lock else None
 
 
-def _locked_retry(pool, encounters, solver, previous, weak, keep):
+def _locked_retry(pool, encounters, solver, previous, weak, keep, *, survival=False):
     other = 1 - weak
     if len(keep) != 4 or not keep.issubset(x.id for x in pool):
         return []
@@ -218,6 +216,8 @@ def _locked_retry(pool, encounters, solver, previous, weak, keep):
     fixed = solver.solve_nodes(pool, locked, top_k=60)
     fixed = [r for r in fixed if r.teams[other].groups == previous[other]
              and r.teams[weak].groups not in previous]
+    if survival:
+        return fixed
     # 加入新主输出才算换核，单换副输出、辅助或生存位不算。
     used = previous[0] | previous[1]
     fresh = {x.id for x in pool if Role.HYPERCARRY_DPS in x.spec.roles and x.spec.exclusivity_group not in used}
@@ -227,10 +227,10 @@ def _locked_retry(pool, encounters, solver, previous, weak, keep):
             # 接近的换核方案中优先让新主输出能削韧。未知弱点时沿用综合评分。
             weaknesses = encounters[weak].weaknesses
             if weaknesses:
-                floor = changed[0].total_score - 2
+                floor = changed[0].rank_score - 2
 
                 def can_break(result):
-                    return result.total_score >= floor and any(
+                    return result.rank_score >= floor and any(
                         x.id in fresh and (x.spec.element in weaknesses or "WEAKNESS_IMPLANT" in x.spec.tags
                                            or "COLORLESS_BREAK" in x.spec.tags)
                         for x in result.teams[weak].members)
@@ -242,25 +242,48 @@ def _locked_retry(pool, encounters, solver, previous, weak, keep):
         for candidate in sorted(fresh - node.excluded_ids):
             locked[weak] = replace(node, locked_ids=node.locked_ids | {candidate})
             changed.extend(solver.solve_nodes(pool, locked))
-    return sorted(changed, key=lambda r: -r.total_score) or fixed
+    return sorted(changed, key=lambda r: -r.rank_score) or fixed
 
 
-def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None, target=None):
+def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None, target=None, cause=None, deltas=None, ranks=None):
     weak_node = _weak_node(retry, encounters[0].mode, target)
-    if weak_node is not None and keep is None:
+    lock_other = weak_node is not None
+    if cause is None and isinstance(retry, tuple):
+        from .settlement import score_cause
+        cause = score_cause(encounters[0].mode, retry)
+    swap = cause in ("cycle_timeout", "pf_wave1_stall", "as_boss_unbroken")
+    survival = cause == "character_death"
+    if retry and (swap or survival):
+        if weak_node is None and isinstance(retry, tuple) and None not in retry:
+            weak_node = retry.index(min(retry))
+        if swap and weak_node is not None:
+            # 在生成候选之前排除旧主输出及其互斥形态，防止双输出队保留失败核心。
+            old = {x.spec.exclusivity_group for x in entries if Role.HYPERCARRY_DPS in x.spec.roles
+                   and x.spec.exclusivity_group in previous[weak_node]}
+            blocked = {x.id for x in entries if x.spec.exclusivity_group in old}
+            encounters = list(encounters)
+            node = encounters[weak_node]
+            encounters[weak_node] = replace(node, excluded_ids=node.excluded_ids | blocked)
+    if lock_other and keep is None:
         keep = frozenset(x.id for x in entries if x.spec.exclusivity_group in previous[1 - weak_node])
 
     def retry_priority(result):
         team = result.teams[weak_node]
-        return (result.teams[1 - weak_node].groups == previous[1 - weak_node],
+        if survival:
+            from module.team_builder.scoring import investment
+            sustain = [x for x in team.members if Role.SUSTAIN in x.spec.roles]
+            return (-sum(x.fragile or x.cone_empty for x in team.members),
+                    max((investment(x) for x in sustain), default=0), result.rank_score)
+        return (lock_other and result.teams[1 - weak_node].groups == previous[1 - weak_node],
                 any(Role.HYPERCARRY_DPS in x.spec.roles and x.spec.exclusivity_group not in previous[weak_node]
                     for x in team.members))
 
     def search(pool):
         if weak_node is not None:
-            fixed = _locked_retry(pool, encounters, solver, previous, weak_node, keep)
-            if fixed:
-                return fixed
+            if lock_other:
+                fixed = _locked_retry(pool, encounters, solver, previous, weak_node, keep, survival=survival)
+                if fixed:
+                    return fixed
             # 八人卡池等无法保留另一队时，仍优先让失败间换核。
             options = solver.solve_nodes(pool, encounters, top_k=64)
             options = [r for r in options if r.teams[weak_node].groups not in previous]
@@ -274,44 +297,46 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
             options = [r for r in options if any(t.groups not in previous for t in r.teams)]
             if not options:
                 return []
-            floor = options[0].total_score - 4
+            floor = options[0].rank_score - 4
 
             def priority(result):
                 changed = [t.groups not in previous for t in result.teams]
                 core = [changed[i] and bool((t.groups ^ previous[i]) & damage) for i, t in enumerate(result.teams)]
-                return (result.total_score >= floor, core[weak] if retry[0] != retry[1] else any(core),
-                        all(changed), sum(core), result.total_score)
+                return (result.rank_score >= floor, core[weak] if retry[0] != retry[1] else any(core),
+                        all(changed), sum(core), result.rank_score)
             return sorted(options, key=priority, reverse=True)
-        return solver.solve_nodes(pool, encounters, top_k=24 if failures else 1)
+        return solver.solve_nodes(pool, encounters, top_k=24 if failures or deltas else 1)
 
-    # 明确空锥优先换下。未知装备仅在有接近的可靠替代方案时让位。
-    risky = {x.id for x in entries if Role.HYPERCARRY_DPS in x.spec.roles and x.cone_unconfirmed}
-    if weak_node is not None:
-        risky.difference_update(keep)
-    empty = {x.id for x in entries if x.id in risky and x.cone_empty}
-    options = search([x for x in entries if x.id not in empty]) if empty else []
-    if options:
-        log.info("已有合法替代，跳过确认未装备光锥的主输出")
-    else:
-        options = search(entries)
+    options = prefer_ready(entries, encounters, search, keep=keep or (),
+                           priority=retry_priority if weak_node is not None else None)
+    if swap and weak_node is not None:
+        options = [r for r in options if any(Role.HYPERCARRY_DPS in x.spec.roles
+                                            and x.spec.exclusivity_group not in previous[weak_node]
+                                            for x in r.teams[weak_node].members)]
     if not options:
         return None
-    if any(x.id in risky for team in options[0].teams for x in team.members):
-        alt = search([x for x in entries if x.id not in risky])
-        if weak_node is not None and alt and retry_priority(alt[0]) < retry_priority(options[0]):
-            alt = []
-        if alt and alt[0].total_score >= options[0].total_score - 2:
-            log.info("优先使用光锥可靠的主输出，替换未确认角色")
-            options = alt
+    if deltas:
+        options = [calibration.calibrate(r, deltas) for r in options]
+        if not retry:
+            options.sort(key=lambda r: -r.rank_score)
+    if survival and weak_node is not None:
+        options.sort(key=retry_priority, reverse=True)
+    if ranks is not None:
+        # 各节点在本次可行组合中按校准后分数独立排名。
+        for n in range(len(encounters)):
+            unique = {r.teams[n].groups: r.teams[n] for r in options}
+            ordered = sorted(unique.values(), key=lambda t: -t.rank_score)
+            ranks.append({t.groups: i for i, t in enumerate(ordered, 1)})
+    risky = {x.id for x in entries if x.cone_unconfirmed or x.fragile}
     best = options[0]
-    if not failures:
+    if not failures or survival or swap:
         return best
     alternative = None
     for result in options:
         if any(x.id in risky for team in result.teams for x in team.members) and not any(
                 x.id in risky for team in best.teams for x in team.members):
             continue
-        if result.total_score < best.total_score - 2:
+        if result.rank_score < best.rank_score - 2:
             continue
         if 0 in failures and failures[0] == _pair([t.groups for t in result.teams]):
             continue
@@ -328,6 +353,26 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
     if alternative is not None and alternative is not best:
         log.info("避开当前账号此层最近失败的阵容")
     return alternative or best
+
+
+def _buff_menus(game, kind, floor, encounters):
+    # 上游有可选项时按楼层及节点隔离。标题用于弹窗精确匹配，机制用于打分。
+    titles = []
+    if kind in (Mode.PF, Mode.AS):
+        menus = getattr(game, "optional_buffs", {})
+        updated = []
+        for i, node in enumerate(encounters, 1):
+            menu = menus.get((floor, i), {}) if isinstance(menus, dict) else {}
+            choices = {}
+            if isinstance(menu, dict) and len(menu) <= 8:
+                for title, effect in menu.items():
+                    if (isinstance(title, str) and title.strip() and len(title) <= 40
+                            and isinstance(effect, str) and 0 < len(effect) <= 16):
+                        choices.setdefault(effect, title.strip())
+            titles.append(choices)
+            updated.append(replace(node, optional_buffs=tuple(choices)) if choices else node)
+        encounters = tuple(updated)
+    return encounters, titles
 
 
 def _assign(catalog, report, kind, game, auto, nodes):
@@ -355,6 +400,7 @@ def _assign(catalog, report, kind, game, auto, nodes):
                 encounters = weakness.inspect_nodes(auto, encounters, getattr(game, "boss_hints", {}))
             if nodes == 2:
                 game.floor_encounters = encounters
+    encounters, titles = _buff_menus(game, kind, floor, encounters)
     elements = [e.weaknesses for e in encounters]
     if any(elements):
         log.info("关卡建议属性：" + " / ".join("、".join(weakness.LABELS[e] for e in sorted(row))
@@ -368,6 +414,14 @@ def _assign(catalog, report, kind, game, auto, nodes):
         key = _feedback_key(encounters)
         failures = {i: g for i, (_, g) in _recent_failures(path, key).items()}
         game.remember_result = partial(_remember, game, path, key)
+    context = None
+    deltas = {}
+    ranks = []
+    if auto is not None and floor and game.history_target and getattr(game, "account_fingerprint", None):
+        replay_path = game.history_target.with_suffix(f".{kind.value}.battles.json")
+        context = feedback.context(game.account_fingerprint, report.entries, encounters)
+        deltas = calibration.adjustments(feedback.history(replay_path, game.account_fingerprint),
+                                        dict(context, floor=floor), encounters)
     target = getattr(game, "settlement_target", None)
     weak_node = _weak_node(retry, kind, target)
     keep = None
@@ -376,7 +430,8 @@ def _assign(catalog, report, kind, game, auto, nodes):
         avatars = {k for k, _ in (game.team1, game.team2)[1 - weak_node]}
         keep = frozenset(x.id for x in report.entries if (x.avatar_id or x.id) in avatars)
     result = _choose(report.entries, encounters, solver, retry, game.last_groups if retry else (), failures,
-                     keep=keep, target=target)
+                     keep=keep, target=target, cause=getattr(game, "retry_cause", None) if retry else None,
+                     deltas=deltas, ranks=ranks if context else None)
     if result is None:
         if retry:
             log.warning(f"code=retry_no_team mode={kind.value} floor={floor} retry={retry}")
@@ -397,11 +452,17 @@ def _assign(catalog, report, kind, game, auto, nodes):
             teams[other] = (game.team1, game.team2)[other]  # 保留站位与秘技。
     game.character_list.auto_trailblazer = True
     game.team1, game.team2 = teams[:2]
+    game.selected_buffs = tuple(menu.get(t.buff, t.buff) for menu, t in zip(titles, result.teams))
     if nodes == 3:
         game.stellar.team3 = teams[2]
     if auto is None:
         return
     game.last_groups = [team.groups for team in result.teams]
+    if context:
+        positions = [rank[t.groups] for rank, t in zip(ranks, result.teams)]
+        record = feedback.decision(context, game, encounters, result, positions)
+        record["intel_fingerprint"] = calibration.intel_fingerprint(encounters)
+        game.save_battle = partial(feedback.save, replay_path, record, game)
     if retry:
         log.info(f"code=retry_assigned mode={kind.value} floor={floor} retry={retry}")
     for i, team in enumerate(result.teams, 1):

@@ -269,6 +269,7 @@ class Apocalyptic(BaseChallenge):
                 if not self.select_characters(self.team2, "team2"):
                     return False
                 if not self.select_buff():
+                    self.outcome = "execution_error"
                     log.error("选择buff失败")
                     return False
                 return True
@@ -300,16 +301,28 @@ class Apocalyptic(BaseChallenge):
 
     def select_buff(self):
         '''选择增益效果'''
-        top_left = self.find_node("节点一")
-        if auto.click_element("./assets/images/purefiction/plus.png", "image", 0.8, max_retries=10, crop=(top_left[0] / 1920, top_left[1] / 1080, 792.0 / 1920, 254.0 / 1080)):
-            if auto.click_element("./assets/images/purefiction/choose.png", "image", 0.8, max_retries=10):
-                if auto.click_element("./assets/images/purefiction/confirm.png", "image", 0.8, max_retries=10):
-                    top_left = self.find_node("节点二")
-                    if auto.click_element("./assets/images/purefiction/plus.png", "image", 0.8, max_retries=10, crop=(top_left[0] / 1920, top_left[1] / 1080, 792.0 / 1920, 254.0 / 1080)):
-                        if auto.click_element("./assets/images/purefiction/choose.png", "image", 0.8, max_retries=10):
-                            auto.click_element("./assets/images/purefiction/confirm.png", "image", 0.8, max_retries=10)
-                            return True
-        return False
+        for index, label in enumerate(("节点一", "节点二")):
+            top_left = self.find_node(label)
+            if not top_left:
+                return False
+            crop = (top_left[0] / 1920, top_left[1] / 1080, 792 / 1920, 254 / 1080)
+            if not auto.click_element("./assets/images/purefiction/plus.png", "image", 0.8,
+                                      max_retries=10, crop=crop):
+                return False
+            if not self.choose_buff(auto, index):
+                return False
+            confirm = "./assets/images/purefiction/confirm.png"
+            if not auto.click_element(confirm, "image", 0.8, max_retries=10):
+                return False
+            for _ in range(5):
+                time.sleep(.5)
+                if not auto.find_element(confirm, "image", 0.8):
+                    break
+            else:
+                return False
+            if not self.find_node(label) or not self.buff_equipped(crop):
+                return False
+        return True
 
     def start_level(self):
         '''开始关卡'''
@@ -358,7 +371,7 @@ class Apocalyptic(BaseChallenge):
                     self.joint_retry = self.node_scores
                     weak = _weak_node(self.node_scores, Mode.AS)
                     failed_room = 0 if weak is None else weak + 1
-                if getattr(self, "remember_result", None):
+                if self.outcome == "confirmed_loss" and getattr(self, "remember_result", None):
                     self.remember_result(failed_room, False)
         return False
 
@@ -377,6 +390,7 @@ class Apocalyptic(BaseChallenge):
                 # 前往下一节点
                 else:
                     if getattr(self, "room", None) and self.room != 1:
+                        self.outcome = "settlement_unconfirmed"
                         log.warning("第二间仍显示下一节点，未确认最终结算")
                         return False
                     return bool(auto.click_element("./assets/images/apocalyptic/next_node.png", "image", 0.9))
@@ -397,13 +411,20 @@ class Apocalyptic(BaseChallenge):
                     if auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
                         if getattr(self, "room", None) and (self.room != 2 or outcome is None):
                             self.return_to_stage_list()
+                            if self.room != 2:
+                                self.outcome = "settlement_unconfirmed"
                             log.warning("末日幻影未确认最终胜利，不记为通关")
                             return False
                         return True
                     else:
                         return False
-            elif self.auto_battle_detect_enable:
-                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.8, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)))
+            guard = self.guard_engagement(auto)
+            if guard is False:
+                return False
+            if guard:
+                continue
+            if self.auto_battle_detect_enable:
+                self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.8, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)), hud_checked=True)
 
             time.sleep(2)
 

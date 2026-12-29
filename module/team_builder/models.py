@@ -94,6 +94,15 @@ class RosterEntry:
     cone_unconfirmed: bool = False
     cone_empty: bool = False
     panel: float = 0.
+    passive: str = ""
+    panel_known: bool = False
+    speed: float = 0.
+    missing_stats: tuple[str, ...] = ()
+
+    @property
+    def fragile(self):
+        # 与 _durability 共用有效生命近似值，缺失面板不判作低生存。
+        return self.durability <= -4
 
     @property
     def id(self):
@@ -117,6 +126,7 @@ class EncounterConfig:
     excluded_ids: frozenset[str] = frozenset()
     team_size: int = 4
     intel: EnemyIntel | None = None
+    optional_buffs: tuple[str, ...] = ()  # 按弹窗顺序，每项为一个已识别的机制名
 
 
 @dataclass(frozen=True)
@@ -126,6 +136,12 @@ class TeamRecommendation:
     components: dict[str, float]
     sp_rating: str
     reasons: tuple[str, ...]
+    rank_adjustment: float = 0.
+    buff: str = ""
+
+    @property
+    def rank_score(self):
+        return self.score + self.rank_adjustment
 
     @property
     def groups(self):
@@ -137,3 +153,7 @@ class MultiNodeRecommendation:
     teams: tuple[TeamRecommendation, ...]
     total_score: float
     min_node_score: float
+
+    @property
+    def rank_score(self):
+        return round(sum(t.rank_score for t in self.teams), 8)

@@ -1,6 +1,7 @@
 """进关前仅有角色摘要，按多种弱点预留候选，进关后再按实际弱点求解。"""
 from collections import Counter
 
+from .engine import elation_group
 from .models import Element, EncounterConfig, Mode, Role, Tag
 from .solver import DisjointTeamSolver
 
@@ -58,6 +59,7 @@ def shortlist(entries, mode, nodes):
         if other != mode:
             for result in solver.solve_nodes(entries, [EncounterConfig(other) for _ in range(nodes)]):
                 chosen.update(x.id for team in result.teams for x in team.members)
+    chosen.update(elation_group(entries))
     for entry in ordered:
         if len(chosen) >= limit:
             break

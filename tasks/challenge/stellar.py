@@ -271,7 +271,9 @@ class StellarChallenge:
             for number in (1, 2, 3):
                 log.info(f"配置星启节点{number}增益")
                 self._click_node_control(number, buff=True)
-                if not self.challenge.select_buff_effect():
+                select = self.challenge.select_buff_effect
+                planned = getattr(self.challenge, "selected_buffs", ())
+                if not (select(number - 1) if planned else select()):
                     raise RuntimeError(f"星启节点{number}装配增益失败")
 
     def _ready(self):
@@ -349,7 +351,8 @@ class StellarChallenge:
         raise RuntimeError(f"星启节点{number}战斗超时，已保留画面")
 
     def _finish_settlement(self, succeeded):
-        if not succeeded and getattr(self.challenge, "refresh_teams", None):
+        if (not succeeded and getattr(self.challenge, "refresh_teams", None)
+                and getattr(self.challenge, "outcome", None) != "confirmed_loss"):
             self.challenge.battle_failure("星启最终结算未成功")
         self.challenge.return_to_stage_list()
         if succeeded:
@@ -401,6 +404,9 @@ class StellarChallenge:
             log.info(f"{self.challenge.name}星启模式最高关已满星，跳过挑战")
             self.challenge.save_timestamp_into_config()
             return None
+        if getattr(self.challenge, "refresh_teams", None):
+            self.challenge.reset_battle()
+            self.challenge.floor, self.challenge.attempt = self.highest_level, 1
         self._prepare_teams()
         if self.challenge.name == "末日幻影":
             self._confirm_apocalyptic_teams()

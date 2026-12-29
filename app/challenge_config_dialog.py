@@ -50,7 +50,6 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         if edition.SMART_TEAM and prefix in ("purefiction", "forgottenhall", "apocalyptic"):
             self.builderButton = PushButton(tr("智能配队"), content)
             self.builderButton.clicked.connect(self._open_builder)
-            level_row.addWidget(self.builderButton)
         level_row.addStretch()
         self.first_level = AsciiSpinBox(content)
         self.last_level = AsciiSpinBox(content)
@@ -58,7 +57,7 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         for box, value in zip((self.first_level, self.last_level), levels):
             box.setRange(1, highest_level)
             box.setValue(value)
-            box.setMinimumWidth(100)
+            box.setMinimumWidth(max(132, box.sizeHint().width()))
         level_row.addWidget(self.first_level)
         level_row.addWidget(BodyLabel(tr("至"), content))
         level_row.addWidget(self.last_level)
@@ -68,7 +67,11 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         if hasattr(self, "builderButton"):
             self.source = CheckBox(tr("智能自动配队"), content)
             self.source.setChecked(cfg.get_value(f"{prefix}_team_source", "auto") != "manual")
-            layout.addWidget(self.source)
+            source_row = QHBoxLayout()
+            source_row.addWidget(self.source)
+            source_row.addStretch()
+            source_row.addWidget(self.builderButton)
+            layout.addLayout(source_row)
         self.stellar_enable = None
         if prefix in ("purefiction", "forgottenhall", "apocalyptic"):
             self.stellar_enable = CheckBox(tr("启用星启模式"), content)
