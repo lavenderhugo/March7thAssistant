@@ -110,8 +110,8 @@ def test_generate_prefill_save(qtbot, setup, monkeypatch, prefix, nodes):
     card = save(setup, monkeypatch, editor)
     card.refresh.assert_called_once()
     setup.cfg.set_values.assert_called_once()
-    assert prefix + "_timestamp" not in setup.cfg.set_values.call_args.args[0]
-    assert setup.state[prefix + "_timestamp"] == 123 and not setup.state[prefix + "_stellar_enable"]
+    assert setup.state[prefix + "_team_source"] == "manual"
+    assert setup.state[prefix + "_timestamp"] == 0 and not setup.state[prefix + "_stellar_enable"]
     assert setup.state[prefix + "_level"] == [1, editor.highest_level - 1]
     if nodes == 2:
         assert setup.state[prefix + "_team3"] == [["DanHeng", -1]]
@@ -246,7 +246,7 @@ def test_export_refresh_and_file_change(qtbot, setup, monkeypatch):
 
 def test_empty_third_and_legacy_level_preserved(setup, qtbot, monkeypatch):
     export_file(setup)
-    setup.state.update(purefiction_team3=[], purefiction_level=[3], purefiction_timestamp=123)
+    setup.state.update(purefiction_team_source="manual", purefiction_team3=[], purefiction_level=[3], purefiction_timestamp=123)
     editor = challenge.ChallengeConfigDialog("test", "purefiction", 4, setup.host)
     qtbot.addWidget(editor)
     dialog = open_builder(qtbot, editor)
@@ -615,15 +615,17 @@ def test_finished_partial_smart_scan_generates_preview(setup, qtbot, monkeypatch
 
 
 @pytest.mark.parametrize("confirm", [True, False])
-def test_single_floor_requires_confirmation_and_account(setup, qtbot, monkeypatch, confirm):
+@pytest.mark.parametrize("prefix", ["forgottenhall", "purefiction", "apocalyptic"])
+def test_single_floor_requires_confirmation_and_account(setup, qtbot, monkeypatch, confirm, prefix):
     from module.accounts import runtime
     from tasks.base import tasks
     setup.state["game_path"] = "StarRail.exe"
     monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
     export_file(setup)
-    dialog = open_builder(qtbot, setup.make('forgottenhall'))
-    assert dialog.floorBox.currentData() == 10
-    dialog.floorBox.setCurrentIndex(6)
+    dialog = open_builder(qtbot, setup.make(prefix))
+    assert dialog.floorBox.count() == (11 if prefix == "forgottenhall" else 4)
+    assert dialog.floorBox.currentData() == (10 if prefix == "forgottenhall" else 1)
+    dialog.floorBox.setCurrentIndex(2)
     monkeypatch.setattr(dialog, "_confirm", lambda *a: confirm)
     monkeypatch.setattr(tasks, "start_task", Mock())
     dialog.practiceButton.click()
@@ -631,16 +633,18 @@ def test_single_floor_requires_confirmation_and_account(setup, qtbot, monkeypatc
         tasks.start_task.assert_not_called()
         return
     command = tasks.start_task.call_args.args[0]
-    assert command["args"] == "forgottenhall"
+    assert command["args"] == prefix
     floor, token = command["smart_practice"]
-    assert floor == "7" and token.startswith("scan-")
+    assert floor == "3" and token.startswith("scan-")
 
 
 @pytest.mark.parametrize("prefix", ["forgottenhall", "purefiction", "apocalyptic"])
 def test_auto_source_saved_without_replacing_manual_teams(setup, monkeypatch, prefix):
+    setup.state[prefix + "_team_source"] = "manual"
     setup.state[prefix + "_team1"] = [["Firefly", -1]]
     editor = setup.make(prefix)
-    editor.source.setCurrentIndex(1)
+    assert not editor.source.isChecked()
+    editor.source.setChecked(True)
     assert editor.validate_inputs()
     save(setup, monkeypatch, editor)
     values = setup.cfg.set_values.call_args.args[0]

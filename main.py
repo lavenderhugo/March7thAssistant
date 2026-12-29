@@ -234,9 +234,10 @@ def parse_args():
     from utils import edition
     if args.smart_practice is not None:
         floor, token = args.smart_practice
-        if (not edition.SMART_TEAM or args.task != "forgottenhall" or args.workflow_name
-                or args.account == "all" or floor not in map(str, range(1, 12)) or not token):
-            parser.error("--smart-practice 仅用于智能配队版单账号混沌回忆第 1–11 层验证")
+        limit = {"forgottenhall": 11, "purefiction": 4, "apocalyptic": 4}.get(args.task, 0)
+        if (not edition.SMART_TEAM or not limit or args.workflow_name
+                or args.account == "all" or floor not in map(str, range(1, limit + 1)) or not token):
+            parser.error("--smart-practice 仅用于智能配队版单账号混沌回忆第 1–11 层、虚构叙事和末日幻影第 1–4 层验证")
         args.after_finish = "None"
     if args.smart_scan is not None and (not edition.SMART_TEAM or args.task != "character_export"
                                         or not args.smart_scan or args.account == "all"):
@@ -996,9 +997,10 @@ def _run_action(action=None, no_run_immediately=False, workflow_name=None, workf
 
     # 子任务
     elif action in ["routine", "daily", "power", "currencywars", "currencywarsloop", "currencywarstemp", "divergent", "divergentloop", "divergenttemp", "unknowable", "unknowabletemp", "fight", "universe", "forgottenhall", "purefiction", "apocalyptic", "redemption", "screen_test", "character_export"]:
-        if action == "forgottenhall" and practice:
+        if action in ("forgottenhall", "purefiction", "apocalyptic") and practice:
             floor, token = practice
-            return run_sub_task(action, task_override=lambda: challenge.practice(int(floor), token))
+            mode = "memoryofchaos" if action == "forgottenhall" else action
+            return run_sub_task(action, task_override=lambda: challenge.practice(int(floor), token, mode))
         if action == "character_export" and smart_scan:
             return run_sub_task(action, task_override=lambda: character_export.smart_scan(smart_scan))
         page_task = run_session.record.get("page_task")

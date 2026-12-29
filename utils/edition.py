@@ -6,6 +6,15 @@ BUILD = getattr(sys, "_m7a_build", "local")
 SMART_TEAM = getattr(sys, "_m7a_smart_team", False)
 
 
+def display_version(version):
+    if SMART_TEAM:
+        from utils.runs import build_sha
+        build = BUILD if BUILD and BUILD != "local" else build_sha()
+        if build:
+            return f"{version} · {build[:8]}"
+    return version
+
+
 def app_id():
     return "March7thAssistantSmartTeam" if SMART_TEAM else "March7thAssistant"
 

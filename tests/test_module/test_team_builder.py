@@ -848,3 +848,18 @@ def test_boss_bonus_once_even_for_two_matching_dps(catalog):
     team = pick(catalog, "Kafka BlackSwan Sparkle Bailu")
     assert score_team(team, swarm).score == pytest.approx(score_team(team, base).score + 1)
     assert score_team(team, swarm).reasons.count("深魇蝗灾：击破或持续伤害应对暴击限制，弱点分 +5.0") == 1
+
+
+def test_pf_discounts_only_hunt_follow_up_provider(catalog):
+    from module.team_builder.models import Path
+    members = pick(catalog, "Herta Himeko TopazandNumby Gallagher")
+    area = members.copy()
+    area[2] = replace(members[2], spec=replace(members[2].spec, path=Path.Erudition))
+    for mode in Mode:
+        node = EncounterConfig(mode)
+        hunt_score = score_team(members, node).components["synergy"]
+        area_score = score_team(area, node).components["synergy"]
+        if mode == Mode.PF:
+            assert hunt_score < area_score
+        else:
+            assert hunt_score == area_score

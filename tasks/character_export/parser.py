@@ -57,7 +57,7 @@ _PERCENT = re.compile(r"^(\d+\.\d)%$")
 _FLAT = re.compile(r"^(\d+)$")
 _SIGNED = re.compile(r"^([+-]?\d+)$")
 _NAME_DOT = re.compile(r"(?<=[一-鿿])[?？.．・•‧∙](?=[一-鿿])")
-_LEVEL = re.compile(r"等级\s*(\d+)\s*/\s*(\d+)")
+_LEVEL = re.compile(r"等级\s*(\d{1,2})\s*/\s*[.。]?\s*(\d{1,2})(?!\d)")
 _SKILL_LEVEL = re.compile(r"等级\s*(\d+)")
 _SUPERIMPOSITION = re.compile(r"叠影\s*(\d)\s*阶")
 _TRACE_LABEL = re.compile(r"^(\d+)/(\d+)$")
@@ -121,8 +121,12 @@ def _strip_noise(text):
 
 
 def parse_flat(text):
-    match = _FLAT.match(_strip_noise(text))
-    return int(match.group(1)) if match else None
+    text = _strip_noise(text)
+    if len(text) <= 5 and _FLAT.fullmatch(text):
+        value = int(text)
+        if value <= 20000:
+            return value
+    return None
 
 
 def parse_percent(text):
@@ -241,7 +245,7 @@ def _parse_level(text):
     level, max_level = int(match.group(1)), int(match.group(2))
     if max_level < 10:
         max_level *= 10
-    return (level, max_level) if level <= max_level else None
+    return (level, max_level) if 1 <= level <= max_level <= 80 and max_level % 10 == 0 else None
 
 
 def _cell_text(cells, y):
@@ -265,7 +269,12 @@ def parse_summary(lines, *, allow_missing_name=False):
         if label is None or cell is None:
             continue
         # 星星落在数字中间时会读成 `109.2`、`126,3`；总值只用来校验，读错了也会被发现
-        value = parse_flat(re.sub(r"[.,，]", "", cell.text)) if label in FLAT_STATS else parse_percent(cell.text)
+        raw = cell.text
+        if label in BASE_STATS:
+            raw = _strip_noise(raw)
+            if re.fullmatch(r"(?:\d{2,3}[.,，]\d{1,2}|\d{1,2}[,，]\d{3})", raw):
+                raw = re.sub(r"[.,，]", "", raw)
+        value = _parse_stat_value(label, raw)
         if value is not None:
             totals[label] = value
     return {"name": name, "path": path, "level": level[0], "max_level": level[1], "totals": totals}

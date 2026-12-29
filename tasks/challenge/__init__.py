@@ -36,12 +36,11 @@ class ChallengeManager:
         if edition.SMART_TEAM:
             from module.logger import log
             prefix = "forgottenhall" if mode == "memoryofchaos" else mode
-            source = cfg.get_value(f"{prefix}_team_source", "inherit")
+            source = cfg.get_value(f"{prefix}_team_source", "auto")
             example = (game_mode.team1, game_mode.team2) == _EXAMPLE_TEAMS
             if source == "manual" and example:
                 raise RuntimeError("固定配队仍为示例，请设置自己的队伍或切换为自动配队。")
-            game_mode.force_auto = source == "auto"
-            automatic = game_mode.force_auto or example
+            automatic = source != "manual"
             label = "自动配队" if automatic else "固定队伍"
             log.info(f"SmartTeam {edition.BUILD} {game_mode.name} 配队来源：{label}，设置={source}")
             if automatic:
@@ -61,14 +60,15 @@ def start_memory_one(count=1):
         return challenge_manager.run("memoryone", count)
 
 
-def practice(floor, token):
+def practice(floor, token, mode="memoryofchaos"):
     """独立单次实战，不改变常规任务的关卡、队伍或时间戳。"""
-    if not edition.SMART_TEAM or type(floor) is not int or not 1 <= floor <= 11 or not token:
-        raise ValueError("仅支持智能配队版混沌回忆第 1–11 层验证")
+    limit = {"memoryofchaos": 11, "purefiction": 4, "apocalyptic": 4}.get(mode, 0)
+    if not edition.SMART_TEAM or type(floor) is not int or not 1 <= floor <= limit or not token:
+        raise ValueError("仅支持智能配队版混沌回忆第 1–11 层、虚构叙事和末日幻影第 1–4 层验证")
     from .auto_team import prepare
-    game = ChallengeManager().game_modes["memoryofchaos"]
+    game = ChallengeManager().game_modes[mode]
     game.practice = True
     game.level_range = (floor, floor)
     game.stellar.enabled = False
-    prepare(game, "memoryofchaos", cfg, practice_token=token)
+    prepare(game, mode, cfg, practice_token=token)
     return game.run()

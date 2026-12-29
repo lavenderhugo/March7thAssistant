@@ -927,7 +927,7 @@ class RunController(QObject):
             if program.lower() == 'self':
                 if args == 'character_export' and task.get('smart_scan'):
                     self._startTask(args, timeout, smart_scan=task['smart_scan'])
-                elif args == 'forgottenhall' and 'smart_practice' in task:
+                elif args in ('forgottenhall', 'purefiction', 'apocalyptic') and 'smart_practice' in task:
                     self._startTask(args, timeout, practice=task['smart_practice'])
                 elif task.get('page_task') and args == 'routine':
                     self._startTask(args, timeout, page_task=task['page_task'], retry_step=task.get('retry_step'))

@@ -3601,8 +3601,13 @@ def test_smart_scan_only_overrides_explicit_character_export(runner):
     runner.game.stop.assert_not_called()
 
 
-def test_practice_routes_to_one_floor_only(runner):
+@pytest.mark.parametrize("action,mode,floor", [
+    ("forgottenhall", "memoryofchaos", 10),
+    ("purefiction", "purefiction", 3),
+    ("apocalyptic", "apocalyptic", 2),
+])
+def test_practice_routes_to_one_floor_only(runner, action, mode, floor):
     runner.challenge.practice.return_value = False
-    assert runner.main(action="forgottenhall", practice=["10", "stamp"]) is False
-    runner.challenge.practice.assert_called_once_with(10, "stamp")
+    assert runner.main(action=action, practice=[str(floor), "stamp"]) is False
+    runner.challenge.practice.assert_called_once_with(floor, "stamp", mode)
     runner.challenge.start.assert_not_called()

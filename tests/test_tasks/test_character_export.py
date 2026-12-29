@@ -924,13 +924,13 @@ def test_missing_total_is_reread_without_reopening_the_popup(tmp_path):
     assert ("stats", True) not in reader.calls
 
 
-def test_missing_crit_total_needs_no_warning(tmp_path):
+def test_missing_crit_total_warns_after_reread(tmp_path):
     reader = SectionReader()
     reader.begin_summary = lambda: (Done(full_summary_lines(without=("暴击率",))), None)
     job = CharacterExport(reader, output=str(tmp_path / "out.json"), partial=str(tmp_path / "part.json"))
     reader.first_summary = full_summary_lines(without=("暴击率",))
     job.read_character()
-    assert job.characters[0]["warnings"] == []
+    assert job.characters[0]["warnings"] == ["详情页没有读到暴击率，未能交叉校验"]
 
 
 def test_total_that_cannot_be_read_is_reported(tmp_path):
@@ -2009,3 +2009,39 @@ def test_transient_empty_cone_needs_recheck(monkeypatch):
     reader._submit = Mock(side_effect=[Done([L("未装备", 1550, 198)]),
                                      Done([L("同谐", 1550, 190), L("等级80/80", 1550, 250)])])
     assert reader.read_cone_presence() == {"equipped": True}
+
+
+def test_relic_crit_rate_comma_noise_requires_reread():
+    with pytest.raises(parser.ParseError, match="暴击率 19,7"):
+        parser.parse_relic_piece(RELIC, {393: "19,7"})
+
+
+def test_real_luka_summary_noise():
+    lines = [L("卢卡", 1541, 142), L("虚无", 1534, 184), L("等级60/.70", 1553, 256),
+             L("防御力", 1564, 443), L("39,2", 1851, 443), L("暴击率", 1565, 514), L("5.0%", 1844, 514)]
+    summary = parser.parse_summary(lines)
+    assert (summary["level"], summary["max_level"]) == (60, 70)
+    assert summary["totals"] == {"防御力": 392, "暴击率": 5.0}
+    assert parser.parse_summary(lines[:4] + [L("1,234", 1851, 443)])["totals"] == {"防御力": 1234}
+    assert parser.parse_flat("1,234") is None
+    assert parser.parse_flat("999,99") is None
+    assert parser.parse_flat("99999,9") is None
+    assert parser.parse_flat("5.0%") is None
+    assert parser._parse_level("等级80/.900") is None
+
+
+def test_smart_scan_missing_crit_and_slot_diagnostic(tmp_path, monkeypatch):
+    from tasks import character_export
+    reader = SectionReader()
+    reader.batch_avatars = Mock(return_value={})
+    reader.select_avatar = Mock()
+    reader.read_cone_presence = Mock(return_value=None)
+    job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.configure_smart()
+    summary = dict(job._current_summary(), name="藿藿", totals={k: v for k, v in TOTALS.items() if k != "暴击率"})
+    job._smart_summary = Mock(side_effect=[parser.ParseError(), summary])
+    monkeypatch.setattr(character_export, "log", Mock())
+    job._read_page([100, 200], page=3)
+    warnings = [c.args[0] for c in character_export.log.warning.call_args_list]
+    assert any("角色身份复核失败，第3页第2格" in w for w in warnings)
+    assert any("藿藿" in w and "暴击率" in w for w in warnings)

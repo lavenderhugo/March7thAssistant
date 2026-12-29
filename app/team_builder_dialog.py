@@ -93,6 +93,7 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         self.mode = next(mode for mode in Mode if PREFIX[mode] == editor.prefix)
         names = {Mode.MOC: tr("混沌回忆"), Mode.PF: tr("虚构叙事"), Mode.AS: tr("末日幻影")}
         super().__init__(tr("智能配队 · {mode}").format(mode=names[self.mode]), "", editor)
+        self.mode_name = names[self.mode]
         self.editor = editor
         self.request_id = 0
         self.preview = None
@@ -152,15 +153,14 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
         options.addStretch()
         options.addWidget(BodyLabel(tr("开拓者"), body))
         options.addWidget(self.gender)
-        if self.mode == Mode.MOC:
-            self.floorBox = ComboBox(body)
-            for level in range(1, 12):
-                self.floorBox.addItem(tr("第 {n} 层").format(n=level), userData=level)
-            self.floorBox.setCurrentIndex(9)
-            self.practiceButton = PushButton(tr("单层实战验证"), body)
-            self.practiceButton.clicked.connect(self._practice)
-            options.addWidget(self.floorBox)
-            options.addWidget(self.practiceButton)
+        self.floorBox = ComboBox(body)
+        for level in range(1, 12 if self.mode == Mode.MOC else 5):
+            self.floorBox.addItem(tr("第 {n} 层").format(n=level), userData=level)
+        self.floorBox.setCurrentIndex(9 if self.mode == Mode.MOC else 0)
+        self.practiceButton = PushButton(tr("单层实战验证"), body)
+        self.practiceButton.clicked.connect(self._practice)
+        options.addWidget(self.floorBox)
+        options.addWidget(self.practiceButton)
         layout.addLayout(options)
         layout.addWidget(StrongBodyLabel(tr("敌人弱点（可选，留空不限）"), body))
         self.rows = []
@@ -517,15 +517,15 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             return
         floor = self.floorBox.currentData()
         if not self._confirm(tr("单层实战验证"), tr(
-                "将实战一次混沌回忆常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，"
-                "不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。").format(n=floor), tr("开始验证")):
+                "将实战一次{mode}常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，"
+                "不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。").format(mode=self.mode_name, n=floor), tr("开始验证")):
             return
         if (self.closed or self._switched or self._scanning or self.editor.write_problem()
                 or roster_revision(self.editor.roster_store()) != revision):
             self._invalidate(tr("账号或角色文件已变化，已取消验证。"))
             return
         from tasks.base.tasks import start_task
-        start_task({"program": "self", "args": "forgottenhall",
+        start_task({"program": "self", "args": self.editor.prefix,
                     "smart_practice": [str(floor), scan_token(store, revision, False)]})
 
     def export(self, *, repair=False, full=False):

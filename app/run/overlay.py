@@ -12,6 +12,7 @@ from qfluentwidgets import qconfig
 
 from app.common.accent import accent_html
 from module.config import cfg
+from utils.edition import display_version
 from module.localization import tr
 
 GWL_EXSTYLE = -20
@@ -119,7 +120,7 @@ class GameLogOverlay(QWidget):
         self.titleLabel = QLabel(tr('任务日志'), self.panel)
         self.titleLabel.setObjectName('gameLogOverlayTitle')
 
-        self.liveBadge = QLabel(cfg.version, self.panel)
+        self.liveBadge = QLabel(display_version(cfg.version), self.panel)
         self.liveBadge.setObjectName('gameLogOverlayBadge')
         self.liveBadge.setAlignment(Qt.AlignmentFlag.AlignCenter)
 

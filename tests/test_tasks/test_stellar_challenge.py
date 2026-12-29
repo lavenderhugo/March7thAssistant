@@ -166,6 +166,7 @@ def test_short_teams_are_accepted_and_techniques_use_compacted_slots(stellar, mo
     team[-1][1] = -1
     globals_ = owner.use_technique_and_attack_monster.__func__.__globals__
     monkeypatch.setitem(globals_, 'time', SimpleNamespace(sleep=Mock()))
+    stellar.auto.find_element.side_effect = lambda target, *a, **kw: target.endswith('battle_pause.png')
     owner.use_technique_and_attack_monster(team)
     keys = [c.args[0] for c in stellar.auto.press_key.call_args_list]
     assert str(members) in keys

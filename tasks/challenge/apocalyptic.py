@@ -29,7 +29,7 @@ class Apocalyptic(BaseChallenge):
 
         if not auto.find_element("日幻影", "text", max_retries=10, crop=(689.0 / 1920, 285.0 / 1080, 970.0 / 1920, 474.0 / 1080), include=True):
             return False
-        if self.check_star_in_ocr_results(auto.ocr_result):
+        if not getattr(self, "practice", False) and self.check_star_in_ocr_results(auto.ocr_result):
             self.save_timestamp_into_config()
             return None
         time.sleep(1)
@@ -46,7 +46,8 @@ class Apocalyptic(BaseChallenge):
             # log.info(f"之前打过，最高记录部分")
             result = auto.find_element("03", "text")
             if result:
-                self.level_range[0] = 3
+                if not getattr(self, "practice", False):
+                    self.level_range[0] = 3
                 auto.click_element_with_pos((result[0], result[0]))
             time.sleep(2)
         if not auto.click_element("日幻影", "text", max_retries=20, include=True, action="move", crop=(0.0 / 1920, 1.0 / 1080, 552.0 / 1920, 212.0 / 1080)):
@@ -69,7 +70,7 @@ class Apocalyptic(BaseChallenge):
             # 判断星数
             stars = self.judge_stars(top_left)
             log.info(f"第{level}层星数{stars}")
-            if stars == self.max_star:
+            if stars == self.max_star and not getattr(self, "practice", False):
                 auto.click_element(f"{level:02}", "text", max_retries=20, crop=(330.0 / 1920, 90.0 / 1080, 1562.0 / 1920, 1060.0 / 1080), include=True)
                 time.sleep(0.5)
                 continue
@@ -387,16 +388,32 @@ class Apocalyptic(BaseChallenge):
         else:
             log.error(f"click error")
 
+    @staticmethod
+    def _on_stage_list():
+        if screen.check_screen('apocalyptic'):
+            return True
+        shot = auto.take_screenshot()
+        if not isinstance(shot, tuple) or not shot:
+            return False
+        from .weakness import _ocr
+        text, summary = _ocr(shot[0], (0, 0, 1920, 930), separator="\n")
+        cues = set(text.splitlines())
+        if {"末日幻影", "更换编队"} <= cues and (
+                "奇珍琳琅" in cues or any(t.startswith(("当期信息", "当前信息")) for t in cues)):
+            log.info(f"末日幻影关卡列表已由标题、编队及活动信息确认 {summary}")
+            return True
+        return False
+
     def return_to_stage_list(self):
         '''点击结算返回按钮，回到末日幻影主页'''
         for _ in range(5):
-            if screen.check_screen('apocalyptic'):
+            if self._on_stage_list():
                 return
             if not auto.click_element("返回末日幻影", "text", crop=(0.5, 0.8, 0.3, 0.12), include=False):
                 # 失败结算的按钮位置可能不同，沿用星启失败时的“返回”识别范围。
                 auto.click_element("返回", "text", crop=(0.2, 0.75, 0.6, 0.25), include=True)
             time.sleep(2)
-        if not screen.check_screen('apocalyptic'):
+        if not self._on_stage_list():
             raise RuntimeError("结算后返回末日幻影失败")
 
     @optional_reward("末日幻影奖励")

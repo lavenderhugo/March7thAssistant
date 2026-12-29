@@ -43,7 +43,7 @@ def _roster(cfg, store, catalog, nodes, kind):
             age = datetime.now(timezone.utc) - datetime.fromisoformat(report.exported_at)
             if not report.invalid_count and not report.error:
                 previous = data
-            recent = age < timedelta(minutes=30) and len(report.entries) >= 4 * nodes
+            recent = age < timedelta(hours=24) and len(report.entries) >= 4 * nodes
             usable = _usable(report)
             if recent and not report.error and _partial_snapshot(data):
                 # 若上回中断时生存位不足，再扫一轮，不能被残缺缓存一直挡住。
@@ -97,8 +97,6 @@ def prepare(game, mode, cfg, *, practice_token=None):
     kind = _MODES[mode]
     stellar = game.stellar
     third = stellar.enabled and game.level_range[-1] == stellar.highest_level
-    if third and not getattr(game, "force_auto", False) and stellar.team3 != [['DanHeng', -1]]:
-        raise RuntimeError("前两队仍为示例，第三队已有手动设置。为避免覆盖，请核对星启队伍。")
     nodes = 3 if third else 2
     uid = verified_login(cfg)
     catalog = load_catalog()
@@ -142,18 +140,24 @@ def _feedback_key(encounters):
     return key
 
 
-def _recent_failures(path, key):
+def _load_feedback(path, key):
     try:
         if not path or path.is_symlink() or not path.is_file():
-            return {}
+            return {}, []
         row = read_json(path)
         if row.get("key") == key:
-            return {int(i): (stamp, frozenset(ids)) for i, (stamp, ids) in row["failed"].items()
-                    if i in ("0", "1", "2") and isinstance(ids, list) and len(ids) == (8 if i == "0" else 4)
-                    and all(isinstance(x, str) for x in ids) and 0 <= time() - stamp < 86400}
+            history = row.get("history", [])
+            failed = {int(i): (stamp, frozenset(ids)) for i, (stamp, ids) in row["failed"].items()
+                      if i in ("0", "1", "2") and isinstance(ids, list) and len(ids) == (8 if i == "0" else 4)
+                      and all(isinstance(x, str) for x in ids) and 0 <= time() - stamp < 86400}
+            return failed, history[-10:] if isinstance(history, list) else []
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         log.warning("上次挑战记录不可用，按当前角色重新选择")
-    return {}
+    return {}, []
+
+
+def _recent_failures(path, key):
+    return _load_feedback(path, key)[0]
 
 
 def _pair(groups):
@@ -166,24 +170,83 @@ def _remember(game, path, key, room, success):
         with data_lock(path.parent, timeout=1, name=".challenge.lock"):
             if path.is_symlink():
                 return
-            previous = _recent_failures(path, key)
+            previous, history = _load_feedback(path, key)
             groups = game.last_groups[room - 1] if room else _pair(game.last_groups)
+            stamp = time()
             if success:
-                if room not in previous or previous[room][1] != groups:
+                if room in previous and previous[room][1] == groups:
+                    del previous[room]
+                elif room == 1:
                     return
-                del previous[room]
             else:
-                previous[room] = (time(), groups)
+                previous[room] = (stamp, groups)
+            # 第一间通过只清除旧败队，整次挑战在失败或最终结算时记一条。
+            if not success or room != 1:
+                history.append(dict(timestamp=stamp, attempt=game.attempt, room=room, success=success,
+                                    teams=[game.team1, game.team2], node_scores=game.node_scores or game.joint_retry,
+                                    reason=game.failure_signal, settlement=game.settlement_reason,
+                                    nodes=[dict(boss=n[1], basic_boost=n[2], waves=n[3], effects=n[4])
+                                           if len(n) == 5 else {} for n in key[1:]]))
             game.check_team_owner()
-            atomic_json(path, dict(key=key, failed={i: (stamp, sorted(g))
-                                                    for i, (stamp, g) in previous.items()}))
+            atomic_json(path, dict(key=key, history=history[-10:],
+                                   failed={i: (ts, sorted(g)) for i, (ts, g) in previous.items()}))
     except OSError as exc:
         log.warning(f"未能保存分间反馈：{type(exc).__name__}")
 
 
-def _choose(entries, encounters, solver, retry, previous, failures):
-    # 第二间失败时锁住已通过的第一队。无可行替换再放开，仍不得重复失败队。
+def _weak_node(retry):
+    if isinstance(retry, tuple):
+        # 两间均有积分且低分间不及或仅及另一间一半，保留高分间。
+        if None not in retry and max(retry) > 0 and min(retry) * 2 <= max(retry):
+            return retry.index(min(retry))
+        return None
+    return retry - 1 if retry else None
+
+
+def _locked_retry(pool, encounters, solver, previous, weak, keep):
+    other = 1 - weak
+    if len(keep) != 4 or not keep.issubset(x.id for x in pool):
+        return []
+    locked = list(encounters)
+    locked[other] = replace(locked[other], locked_ids=keep)
+    fixed = solver.solve_nodes(pool, locked, top_k=60)
+    fixed = [r for r in fixed if r.teams[other].groups == previous[other]
+             and r.teams[weak].groups not in previous]
+    # 加入新主输出才算换核，单换副输出、辅助或生存位不算。
+    used = previous[0] | previous[1]
+    fresh = {x.id for x in pool if Role.HYPERCARRY_DPS in x.spec.roles and x.spec.exclusivity_group not in used}
+    changed = [r for r in fixed if any(x.id in fresh for x in r.teams[weak].members)]
+    if changed:
+        return changed
+    # 同核队可能占满候选榜。逐个锁入剩余主输出再求解，仍遵守互斥与生存限制。
+    node = encounters[weak]
+    if len(node.locked_ids) < node.team_size:
+        for candidate in sorted(fresh - node.excluded_ids):
+            locked[weak] = replace(node, locked_ids=node.locked_ids | {candidate})
+            changed.extend(solver.solve_nodes(pool, locked))
+    return sorted(changed, key=lambda r: -r.total_score) or fixed
+
+
+def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None):
+    weak_node = _weak_node(retry)
+    if weak_node is not None and keep is None:
+        keep = frozenset(x.id for x in entries if x.spec.exclusivity_group in previous[1 - weak_node])
+
+    def retry_priority(result):
+        team = result.teams[weak_node]
+        return (result.teams[1 - weak_node].groups == previous[1 - weak_node],
+                any(Role.HYPERCARRY_DPS in x.spec.roles and x.spec.exclusivity_group not in previous[weak_node]
+                    for x in team.members))
+
     def search(pool):
+        if weak_node is not None:
+            fixed = _locked_retry(pool, encounters, solver, previous, weak_node, keep)
+            if fixed:
+                return fixed
+            # 八人卡池等无法保留另一队时，仍优先让失败间换核。
+            options = solver.solve_nodes(pool, encounters, top_k=64)
+            options = [r for r in options if r.teams[weak_node].groups not in previous]
+            return sorted(options, key=retry_priority, reverse=True)
         if isinstance(retry, tuple):
             # 虚构两间合计结算。优先换低分间输出，兼顾另一间，不把换位当作新队。
             weak = 1 if None not in retry and retry[1] < retry[0] else 0
@@ -201,21 +264,12 @@ def _choose(entries, encounters, solver, retry, previous, failures):
                 return (result.total_score >= floor, core[weak] if retry[0] != retry[1] else any(core),
                         all(changed), sum(core), result.total_score)
             return sorted(options, key=priority, reverse=True)
-        if retry == 2:
-            locked = [replace(encounters[0], locked_ids=frozenset(x.id for x in pool
-                      if x.spec.exclusivity_group in previous[0])), encounters[1]]
-            if len(locked[0].locked_ids) == 4:
-                fixed = solver.solve_nodes(pool, locked, top_k=12)
-                fixed = [r for r in fixed if r.teams[0].groups == previous[0] and r.teams[1].groups not in previous]
-                if fixed:
-                    return fixed
-        options = solver.solve_nodes(pool, encounters, top_k=24 if retry or failures else 1)
-        if retry:
-            options = [r for r in options if r.teams[retry - 1].groups not in previous]
-        return options
+        return solver.solve_nodes(pool, encounters, top_k=24 if failures else 1)
 
     # 明确空锥优先换下。未知装备仅在有接近的可靠替代方案时让位。
     risky = {x.id for x in entries if Role.HYPERCARRY_DPS in x.spec.roles and x.cone_unconfirmed}
+    if weak_node is not None:
+        risky.difference_update(keep)
     empty = {x.id for x in entries if x.id in risky and x.cone_empty}
     options = search([x for x in entries if x.id not in empty]) if empty else []
     if options:
@@ -226,6 +280,8 @@ def _choose(entries, encounters, solver, retry, previous, failures):
         return None
     if any(x.id in risky for team in options[0].teams for x in team.members):
         alt = search([x for x in entries if x.id not in risky])
+        if weak_node is not None and alt and retry_priority(alt[0]) < retry_priority(options[0]):
+            alt = []
         if alt and alt[0].total_score >= options[0].total_score - 2:
             log.info("优先使用光锥可靠的主输出，替换未确认角色")
             options = alt
@@ -285,14 +341,20 @@ def _assign(catalog, report, kind, game, auto, nodes):
         key = _feedback_key(encounters)
         failures = {i: g for i, (_, g) in _recent_failures(path, key).items()}
         game.remember_result = partial(_remember, game, path, key)
-    result = _choose(report.entries, encounters, solver, retry, game.last_groups if retry else (), failures)
+    weak_node = _weak_node(retry)
+    keep = None
+    if weak_node is not None:
+        # 同一互斥组可能有多个形态，按上次实际使用的头像锁定。
+        avatars = {k for k, _ in (game.team1, game.team2)[1 - weak_node]}
+        keep = frozenset(x.id for x in report.entries if (x.avatar_id or x.id) in avatars)
+    result = _choose(report.entries, encounters, solver, retry, game.last_groups if retry else (), failures, keep=keep)
     if result is None:
         if retry:
             log.warning(f"code=retry_no_team mode={kind.value} floor={floor} retry={retry}")
             raise RuntimeError("失败分间没有合适的替代阵容，已停止重试。")
         raise RuntimeError(f"{game.name}需要 {nodes} 队共 {nodes * 4} 人。{solver.diagnostic}")
     if isinstance(retry, tuple):
-        log.info(f"虚构叙事按两间积分 {retry} 联合重排，不锁定第一间")
+        log.info(f"虚构叙事按两间积分 {retry} 重试")
     elif retry:
         log.info(f"重新按弱点配队，替换第{retry}间阵容")
     config = challenge_config(result, kind, catalog)
@@ -300,8 +362,10 @@ def _assign(catalog, report, kind, game, auto, nodes):
         raise RuntimeError("智能配队结果校验失败，已停止本次挑战。")
     teams = [config[f"{PREFIX[kind]}_team{i + 1}"] for i in range(nodes)]
     game.check_team_owner()
-    if retry == 2 and result.teams[0].groups == game.last_groups[0]:
-        teams[0] = game.team1  # 锁定成员还可能重排序，保留已通过的站位与秘技。
+    if weak_node is not None:
+        other = 1 - weak_node
+        if result.teams[other].groups == game.last_groups[other]:
+            teams[other] = (game.team1, game.team2)[other]  # 保留站位与秘技。
     game.character_list.auto_trailblazer = True
     game.team1, game.team2 = teams[:2]
     if nodes == 3:

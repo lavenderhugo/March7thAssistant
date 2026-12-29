@@ -161,9 +161,10 @@ def test_failed_scan_never_uses_old_or_manual_file(world, tmp_path, monkeypatch)
 
 def test_partial_custom_stellar_not_overwritten(world):
     world.defaults.update(forgottenhall_stellar_enable=True, forgottenhall_team3=[['Asta', 1]])
-    with pytest.raises(RuntimeError, match='第三队'):
-        challenge.start('memoryofchaos')
-    assert not world.games and not world.scans
+    world.defaults["forgottenhall_team_source"] = "inherit"
+    assert challenge.start("memoryofchaos")
+    assert world.defaults["forgottenhall_team3"] == [["Asta", 1]]
+    assert len(world.games[-1].stellar.team3) == 4
 
 
 def test_change_after_solving_aborts_before_game(world, monkeypatch):
@@ -1049,6 +1050,9 @@ def test_joint_retry_and_no_unverified_win(world, monkeypatch):
     from tasks.challenge.auto_team import _recent_failures, _feedback_key, _pair
     saved = _recent_failures(game.history_target.with_suffix(".PF.4.feedback.json"), _feedback_key(game.floor_encounters))
     assert set(saved) == {0} and saved[0][1] == _pair(previous)
+    path = game.history_target.with_suffix(".PF.4.feedback.json")
+    record, = json.loads(path.read_text(encoding="utf-8"))["history"]
+    assert record["node_scores"] == [5600, 2800] and record["settlement"] == "low_score"
     assert next(attempts) and game.retry_room == (5600, 2800)
     game.refresh_teams(game, camera, 2)
     assert len(set.union(*map(set, game.last_groups))) == 8
@@ -1214,3 +1218,392 @@ def test_chaos_unconfirmed_never_records_win(world, monkeypatch, floor):
     game.begin_room(2)
     assert not game.check_fight(5) and not game.settled and not list(attempts)
     game.remember_result.assert_not_called()
+
+
+def test_shared_cache_expires_after_one_day(world):
+    assert challenge.start("memoryofchaos")
+    store = RosterStore(world.uid, "cn")
+    for hours, expected in [(23, 1), (24, 2)]:
+        data = json.loads(store.target.read_bytes())
+        data["exported_at"] = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        store.publish(data, store.revision())
+        assert challenge.start("purefiction") and challenge.start("apocalyptic")
+        assert world.scans == expected
+
+
+@pytest.mark.parametrize("mode", ["purefiction", "apocalyptic"])
+def test_practice_lower_floor_ignores_stars_and_quick_unlock(world, monkeypatch, mode):
+    from tasks.challenge import apocalyptic, purefiction
+    from tasks.challenge.basechallenge import BaseChallenge
+    store = RosterStore(world.uid, "cn")
+    token = scan_token(store, store.revision(), False)
+    with pytest.raises(ValueError):
+        challenge.practice(5, token, mode)
+    world.defaults[mode + "_stellar_enable"] = True
+    assert challenge.practice(2, token, mode)
+    game = world.games[-1]
+    module = apocalyptic if mode == "apocalyptic" else purefiction
+    camera = Mock()
+    camera.ocr_result = [(None, ("12/12", 1))]
+    camera.find_element.return_value = ((10, 20), (30, 40))
+    monkeypatch.setattr(module, "auto", camera)
+    monkeypatch.setattr(module, "screen", Mock())
+    monkeypatch.setattr(module, "time", Mock())
+    game.stellar.ensure_mode = Mock()
+    game.find_level = Mock(return_value=(1, 2))
+    game.judge_stars = Mock(return_value=3)
+    game.collect_rewards = game.save_timestamp_into_config = Mock()
+    game.return_to_stage_list = Mock()
+    game.start_challenge = Mock(return_value=True)
+    assert BaseChallenge.run(game)
+    assert game.level_range == (2, 2) and not game.stellar.enabled
+    game.start_challenge.assert_called_once_with(2)
+    game.collect_rewards.assert_not_called()
+    assert len(list(game.attempts(2))) == 1
+
+
+def test_as_split_scores_and_boss_target():
+    from tasks.challenge.settlement import parse
+    rows = ["挑战结束", "积分4030", "节点一", "3525", "节点二", "505",
+            "对首领造成总伤害量：25%", "505", "通关目标", "击败2个首领", "星级目标", "获得4000分"]
+    assert parse(rows) == (None, 4030, (3525, 505), 4000)
+    assert parse([*rows, "挑战成功"]) == (True, 4030, (3525, 505), 4000)
+    assert parse([*rows, "挑战失败"])[0] is False
+    assert parse([*rows, "挑战成功", "挑战失败"])[0] is None
+    assert parse([*rows, "节点二510"])[2] is None
+    rows[5] = "500"
+    assert parse(rows)[2] is None
+
+
+def test_as_tight_rows_confirm_independently(monkeypatch):
+    from PIL import Image
+    from tasks.challenge import weakness
+    from module.team_builder import Mode
+    groups = [("Quantum", "Lightning", "Ice", "Fire"), ("Quantum", "Ice", "Fire", "Physical")]
+    frames = []
+    for y, group in zip((418, 701), groups):
+        frame = _panel([])
+        for i, name in enumerate(group):
+            with Image.open(f"assets/images/share/character_panel/element_{name.lower()}.png") as icon:
+                frame.paste(icon.convert("RGB").resize((16, 16)), (876 + i*20, y-8))
+        frames.append((frame,))
+    camera = Mock()
+    camera.take_screenshot.side_effect = frames[:1]*2 + frames[1:]*2
+    monkeypatch.setattr(weakness, "time", Mock())
+    assert weakness.read(camera, Mode.AS, 2) == tuple(map(frozenset, groups))
+
+
+def _roster_frame(color="white"):
+    from PIL import Image
+    frame = Image.new("RGB", (80, 400), "black")
+    for y in range(0, 400, 100):
+        frame.paste(color, (10, y + 10, 70, y + 70))
+    return (frame,)
+
+
+def test_engagement_baseline_frame_failure_still_attacks_and_stop_propagates(monkeypatch):
+    from unittest.mock import call
+    from tasks.challenge import basechallenge
+    from utils.pause import RunStopRequested
+
+    camera = Mock()
+    recover = Mock()
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    monkeypatch.setattr(basechallenge, "_roster_strip", Mock(side_effect=basechallenge._FrameUnavailable))
+    game = basechallenge.BaseChallenge("测试", 12, "e", True)
+    monkeypatch.setattr(game, "_recover_attack", recover)
+
+    game.use_technique_and_attack_monster([])
+
+    camera.press_key.assert_has_calls([call("w", 4), call("e")])
+    assert camera.press_mouse.call_count == 3
+    recover.assert_not_called()
+
+    monkeypatch.setattr(basechallenge, "_roster_strip", Mock(side_effect=RunStopRequested))
+    with pytest.raises(RunStopRequested):
+        game.use_technique_and_attack_monster([])
+
+
+@pytest.mark.parametrize("before, after", [
+    (_roster_frame(), _roster_frame("red")),
+    (None, _roster_frame()),
+    (_roster_frame(), None),
+    (_roster_frame("black"), _roster_frame("black")),
+])
+def test_engagement_uncertain_room_skips_recovery(monkeypatch, before, after):
+    from tasks.challenge import basechallenge
+    camera = Mock()
+    camera.take_screenshot.side_effect = [before, after]
+    camera.find_element.side_effect = lambda target, *a, **kw: target.endswith("prepare_fight.png")
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    monkeypatch.setattr(basechallenge, "monotonic", Mock(side_effect=range(100)))
+    basechallenge.BaseChallenge("测试", 12, "e", True).use_technique_and_attack_monster([])
+    assert [c.args for c in camera.press_key.call_args_list] == [("w", 4), ("e",)]
+    assert camera.press_mouse.call_count == 3
+
+
+@pytest.mark.parametrize("kind", ["minimized", "missing", "exit", "stop", "account", "frame", "game_exited"])
+def test_engagement_probe_interruption(monkeypatch, kind):
+    from module.game.adb_transport import AdbError
+    from module.accounts.errors import AccountError
+    from module.automation.automation import _screenshot_retry_timeout
+    from module.automation.input_base import GameWindowLost, InputInterrupted
+    from tasks.challenge import basechallenge
+    from utils.pause import RunStopRequested
+
+    error = {
+        "frame": AdbError("frame_timeout", "截图超时"),
+        "game_exited": AdbError("game_exited", "游戏进程已退出"),
+        "minimized": InputInterrupted("游戏窗口已最小化"),
+        "missing": GameWindowLost("未找到游戏窗口"),
+        "exit": GameWindowLost("游戏进程已退出，游戏窗口已关闭"),
+        "stop": RunStopRequested(),
+        "account": AccountError("changed", "切换账号"),
+    }[kind]
+    camera = Mock()
+    camera.input_handler.is_background = True
+    camera.take_screenshot.return_value = _roster_frame()
+    budgets = []
+
+    def interrupt(*args, **kwargs):
+        budgets.append(_screenshot_retry_timeout.get())
+        raise error
+
+    camera.find_element.side_effect = interrupt
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    game = basechallenge.BaseChallenge("测试", 12, "e", True)
+    if kind in ("minimized", "missing", "frame"):
+        game.use_technique_and_attack_monster([])
+    else:
+        with pytest.raises(type(error)):
+            game.use_technique_and_attack_monster([])
+    assert budgets == [0]
+    assert [c.args for c in camera.press_key.call_args_list] == [("w", 4), ("e",)]
+    assert camera.press_mouse.call_count == 3
+
+
+@pytest.mark.parametrize("attempt", [0, 1, 3, None])
+def test_engagement_recovery_and_diagnostic(monkeypatch, attempt):
+    from tasks.challenge import basechallenge
+    from tasks.base import task_steps
+    camera = Mock()
+    camera.take_screenshot.return_value = _roster_frame()
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    monkeypatch.setattr(basechallenge, "monotonic", Mock(side_effect=range(100)))
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    camera.find_element.side_effect = lambda target, *a, **kw: (
+        target.endswith("prepare_fight.png") or
+        attempt is not None and camera.press_mouse.call_count == 3 + 2*attempt and target.endswith("battle_speed.png"))
+    game = basechallenge.BaseChallenge("测试", 12, "e", True)
+    game.use_technique_and_attack_monster([])
+    walks = [c.args for c in camera.press_key.call_args_list if c.args[0] == "w"]
+    retries = 3 if attempt is None else attempt
+    assert walks == [("w", 4)] + [("w", 1.5)] * retries
+    assert camera.press_mouse.call_count == 3 + 2*retries
+    assert task_steps.save_error_screenshot.call_count == int(attempt is None)
+
+
+@pytest.mark.parametrize("error", [OSError(), RuntimeError(), None])
+def test_engagement_unknown_frame_returns_to_settlement(monkeypatch, error):
+    from module.automation.automation import _screenshot_retry_timeout
+    from tasks.challenge import basechallenge
+    from tasks.base import task_steps
+
+    now = 0
+    budgets = []
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    def probe(*args, **kwargs):
+        budget = _screenshot_retry_timeout.get()
+        budgets.append(budget)
+        if error:
+            advance(budget)
+            raise error
+        advance(min(.5, budget))
+        return False
+
+    camera = Mock()
+    camera.take_screenshot.return_value = _roster_frame()
+    camera.find_element.side_effect = probe
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock(sleep=advance))
+    monkeypatch.setattr(basechallenge, "monotonic", lambda: now)
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    game = basechallenge.BaseChallenge("测试", 12, "e", True)
+    game.use_technique_and_attack_monster([])
+    assert budgets[0] == 4
+    if not error:
+        assert budgets[:3] == [4, 3.5, 3]
+    assert now <= 7 + 4  # 初始走近和三次点击后的等待共 7 秒
+    assert camera.press_mouse.call_count == 3
+    assert [c.args for c in camera.press_key.call_args_list] == [("w", 4), ("e",)]
+
+
+def test_engagement_account_error_propagates(monkeypatch):
+    from module.accounts.errors import AccountError
+    from tasks.challenge import basechallenge
+    camera = Mock()
+    camera.find_element.side_effect = AccountError("changed", "切换账号")
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    with pytest.raises(AccountError):
+        basechallenge.BaseChallenge("测试", 12, "e", True)._wait_for_combat()
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_engagement_rechecks_before_click(monkeypatch, stop):
+    from tasks.challenge import basechallenge
+    from utils.pause import RunStopRequested
+    camera = Mock()
+    camera.take_screenshot.return_value = _roster_frame()
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    monkeypatch.setattr(basechallenge, "monotonic", Mock(side_effect=range(100)))
+
+    def probe(target, *args, **kwargs):
+        if camera.press_key.call_count == 3:
+            if stop:
+                raise RunStopRequested
+            return False
+        return target.endswith("prepare_fight.png")
+
+    camera.find_element.side_effect = probe
+    game = basechallenge.BaseChallenge("测试", 12, "e", True)
+    if stop:
+        with pytest.raises(RunStopRequested):
+            game.use_technique_and_attack_monster([])
+    else:
+        game.use_technique_and_attack_monster([])
+    camera.press_key.assert_called_with("w", 1.5)
+    assert camera.press_mouse.call_count == 3
+
+
+def test_engagement_stop_propagates(monkeypatch):
+    from tasks.challenge import basechallenge
+    from utils.pause import RunStopRequested
+    camera = Mock()
+    monkeypatch.setattr(basechallenge, "auto", camera)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    monkeypatch.setattr(basechallenge, "_roster_strip", Mock(return_value=_roster_frame()))
+    monkeypatch.setattr(basechallenge.pause_ctl, "checkpoint", Mock(side_effect=RunStopRequested))
+    with pytest.raises(RunStopRequested):
+        basechallenge.BaseChallenge("测试", 12, "e", True).use_technique_and_attack_monster([])
+    assert camera.press_mouse.call_count == 3
+
+
+@pytest.mark.parametrize("fatal", [False, True])
+def test_daily_challenge_chain_recovers_except_account_errors(world, monkeypatch, fatal):
+    from tasks.daily import daily
+    from tasks.base import task_steps
+    from module.accounts.errors import AccountError
+    modes = ("forgottenhall", "purefiction", "apocalyptic")
+    monkeypatch.setattr(daily, "cfg", challenge.cfg)
+    monkeypatch.setattr(daily.plan, "main_order", lambda cfg: modes)
+    for prefix in modes:
+        setattr(challenge.cfg, prefix + "_enable", True)
+        setattr(challenge.cfg, prefix + "_timestamp", 0)
+    monkeypatch.setattr(task_steps, "screen", Mock())
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    error = AccountError("account_mismatch", "账号变化") if fatal else RuntimeError("普通失败")
+    monkeypatch.setattr(challenge, "start", Mock(side_effect=[error, False, True]))
+    if fatal:
+        with pytest.raises(AccountError):
+            daily.Daily.start()
+        assert challenge.start.call_count == 1
+    else:
+        assert daily.Daily.start() is False
+        assert [c.args[0] for c in challenge.start.call_args_list] == ["memoryofchaos", *modes[1:]]
+        assert task_steps.screen.change_to.call_count == 2
+
+
+@pytest.mark.parametrize("extra, expected", [("奇珍琳琅", True), ("当期信息>", True), ("挑战结束", False)])
+def test_stage_list_requires_multiple_same_frame_cues(monkeypatch, extra, expected):
+    from tasks.challenge import apocalyptic, weakness
+    camera = Mock()
+    camera.take_screenshot.return_value = (object(),)
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+    monkeypatch.setattr(apocalyptic, "screen", Mock(check_screen=Mock(return_value=False)))
+    monkeypatch.setattr(weakness, "_ocr", Mock(return_value=(f"末日幻影\n更换编队\n{extra}", "")))
+    assert apocalyptic.Apocalyptic._on_stage_list() is expected
+    camera.click_element.assert_not_called()
+
+
+@pytest.mark.parametrize("strong", [0, 1])
+def test_pf_retry_keeps_strong_side_and_both_settlements(world, monkeypatch, strong):
+    from tasks.challenge import weakness
+    from tasks.base import task_steps
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(["Lightning"]), frozenset(["Fire"])))
+    assert challenge.start("purefiction")
+    game = world.games[-1]
+    attempts = game.attempts(4)
+    teams = []
+    rounds = [(5600, 2400), (16960, 800)]
+    if strong:
+        rounds = [pair[::-1] for pair in rounds]
+    for scores in rounds:
+        assert next(attempts)
+        game.refresh_teams(game, Mock(), 2)
+        teams.append([game.team1, game.team2])
+        game.begin_room(2)
+        game.joint_retry = scores
+        game.battle_failure("积分不足", settled=True)
+    assert teams[0][strong] == teams[1][strong]
+    assert teams[0][1 - strong] != teams[1][1 - strong]
+    path = game.history_target.with_suffix(".PF.4.feedback.json")
+    history = json.loads(path.read_text(encoding="utf-8"))["history"]
+    assert [h["node_scores"] for h in history] == list(map(list, rounds))
+    assert [h["teams"] for h in history] == teams
+    assert all(h["reason"] == "积分不足" for h in history)
+
+
+@pytest.mark.parametrize("reserve", ["Acheron", None])
+def test_retry_prefers_new_carry_to_sustain_swap(reserve):
+    from module.team_builder import DisjointTeamSolver, RosterEntry, load_catalog
+    from tasks.challenge.auto_team import _choose
+    catalog = load_catalog()
+    first = "Firefly Fugue RuanMei Lingsha".split()
+    second = "Jiaoqiu Kafka Sparkle Pearl".split()
+    entries = [RosterEntry(catalog.resolve(k)) for k in first + second + ["Aventurine"]]
+    if reserve:
+        entries.append(RosterEntry(catalog.resolve(reserve), level=60, eidolon=1))
+    previous = [frozenset(first), frozenset(second)]
+    nodes = [EncounterConfig(weaknesses=frozenset(w)) for w in (["Fire", "Physical"], ["Ice", "Lightning"])]
+    result = _choose(entries, nodes, DisjointTeamSolver(), 2, previous, {2: previous[1]})
+    assert result.teams[0].groups == previous[0]
+    assert result.teams[1].groups != previous[1]
+    assert (reserve or "Aventurine") in result.teams[1].groups
+
+
+def test_feedback_history_cap_and_success(world, monkeypatch):
+    from tasks.challenge import auto_team
+    from module.team_builder.models import EnemyIntel
+    assert challenge.start("memoryofchaos")
+    game = world.games[-1]
+    nodes = (EncounterConfig(intel=EnemyIntel(waves=((frozenset(["Fire"]),),), effects=("追击",))),) * 2
+    monkeypatch.setattr(auto_team.weakness, "inspect_enemies", lambda *_: nodes)
+    path = game.history_target.with_suffix(".MOC.12.feedback.json")
+    for i in range(11):
+        attempts = game.attempts(12)
+        assert next(attempts)
+        game.floor_encounters = nodes
+        game.refresh_teams(game, Mock(), 2)
+        game.failure_signal = str(i)
+        game.remember_result(2, False)
+    game.begin_room(1)
+    game.room_completed()
+    game.begin_room(2)
+    game.failure_signal = None
+    game.room_completed()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert not data["failed"]
+    assert [h["reason"] for h in data["history"]] == [str(i) for i in range(2, 11)] + [None]
+    assert data["history"][-1]["success"]
+    assert data["history"][-1]["nodes"][0]["waves"] == [[["Fire"]]]
+    assert data["history"][-1]["nodes"][0]["effects"] == ["追击"]

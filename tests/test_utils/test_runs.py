@@ -514,3 +514,15 @@ def test_build_source_and_packaged(workdir, monkeypatch):
         git.assert_not_called()
     finally:
         runs._source_build.cache_clear()
+
+
+def test_smart_display_version_does_not_change_cli(monkeypatch):
+    from utils import edition
+    from utils.cli_entry import read_version
+    version = read_version()
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    monkeypatch.setattr(edition, "BUILD", "b1f963c7")
+    assert edition.display_version(version) == f"{version} · b1f963c7"
+    assert read_version() == version
+    monkeypatch.setattr(edition, "SMART_TEAM", False)
+    assert edition.display_version(version) == version

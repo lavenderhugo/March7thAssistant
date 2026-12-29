@@ -7,6 +7,7 @@ from app.common.notice import NoticeEvent
 from app.components.notice_bar import show_notice
 from app.pages.about import AboutHeader
 from module.config import cfg
+from utils.edition import display_version
 from module.docs.support import QQ_GROUP_URL
 from module.localization import tr
 from app.tools.check_update import checkUpdate
@@ -28,7 +29,7 @@ def build(host):
     def prompt_description(name):
         return tr("将提示词发给千问办公、WorkBuddy、豆包工作、DeepSeek Harness 等本地 AI 助手，让它操作{name}").format(name=name)
 
-    host.aboutCard = AboutHeader(cfg.version, host.card_parent)
+    host.aboutCard = AboutHeader(display_version(cfg.version), host.card_parent)
     host.agentPromptCard = PushSettingCard(
         tr('复制提示词'),
         FIF.ROBOT,

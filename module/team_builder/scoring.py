@@ -159,6 +159,8 @@ class SearchContext:
         self.readiness = tuple(map(_readiness, self.members))
         self.uncertain = sum(1 << i for i, entry in enumerate(self.members) if entry.cone_unconfirmed)
         self.low = sum(1 << i for i, value in enumerate(self.readiness) if value < 1)
+        self.pf_hunt = sum(1 << i for i, s in enumerate(specs)
+                           if encounter.mode == "PF" and s.path == Path.Hunt and Role.SUB_DPS in s.roles)
         self.fua_both = sum(1 << i for i, tags in enumerate(self.traits)
                             if tags & _TRAIT[Tag.FUA_BUFFER] and tags & _TRAIT[Tag.FUA_SUB_DPS])
         self.fua_single = sum(1 << i for i, tags in enumerate(self.traits)
@@ -216,16 +218,20 @@ def _synergy(indices, ctx, reasons):
         bonus = base
         # 同一机制取最强提供者，低练专辅不能挤掉已有的兼任收益。
         is_break = provider == _TRAIT[Tag.BREAK_SUPPORT]
-        if low or is_break:
+        single_target = provider in (_TRAIT[Tag.FUA_BUFFER], _TRAIT[Tag.FUA_SUB_DPS]) and seen & ctx.pf_hunt
+        if low or is_break or single_target:
             best = -1
             for i in indices:
                 if ctx.traits[i] & provider:
                     secondary = is_break and ctx.sustain[i]
-                    factor = ctx.readiness[i] * (.5 if secondary else 1.)
+                    hunt = bool(single_target and ctx.pf_hunt & (1 << i))
+                    factor = ctx.readiness[i] * (.5 if secondary or hunt else 1.)
                     if factor > best:
-                        best, source, sustain_only = factor, i, secondary
+                        best, source, sustain_only, hunt_only = factor, i, secondary, hunt
             bonus *= best
             if reasons is not None:
+                if hunt_only:
+                    label += "（虚构巡猎副输出对群收益折半）"
                 if sustain_only:
                     label += "（生存位兼任）"
                 if ctx.readiness[source] < 1:

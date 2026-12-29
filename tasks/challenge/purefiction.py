@@ -32,7 +32,7 @@ class PureFiction(BaseChallenge):
         if not auto.find_element(self.name, "text", max_retries=10, crop=(689.0 / 1920, 285.0 / 1080, 970.0 / 1920, 474.0 / 1080), include=True):
             return False
         # 星启模式改在关卡页判断最高关星数（StellarChallenge._open_highest_level）。
-        if not self.stellar.enabled and self.check_star_in_ocr_results(auto.ocr_result):
+        if not getattr(self, "practice", False) and not self.stellar.enabled and self.check_star_in_ocr_results(auto.ocr_result):
             self.save_timestamp_into_config()
             return None
 
@@ -70,7 +70,7 @@ class PureFiction(BaseChallenge):
             # 判断星数
             stars = self.judge_stars(top_left)
             log.info(f"第{level}层星数{stars}")
-            if stars == self.max_star:
+            if stars == self.max_star and not getattr(self, "practice", False):
                 continue
 
             if not self.start_challenge(level):
@@ -194,12 +194,7 @@ class PureFiction(BaseChallenge):
 
     def is_battle_active(self):
         '''通过右上角暂停、倍速图标确认仍在战斗，不触发全局界面恢复'''
-        return bool(
-            auto.find_element("./assets/images/purefiction/battle_pause.png", "image", 0.9,
-                              crop=(0.95, 0, 0.05, 0.08), scale_range=(0.65, 1.05))
-            or auto.find_element("./assets/images/purefiction/battle_speed.png", "image", 0.9,
-                                 crop=(0.83, 0, 0.07, 0.08), scale_range=(0.65, 1.05))
-        )
+        return bool(self._battle_controls(auto))
 
     def check_fight(self, timeout, *, final=False):
         '''检查战斗是否结束'''

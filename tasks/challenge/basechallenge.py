@@ -1,9 +1,61 @@
+from functools import partial
 from typing import Optional
+from PIL import Image, ImageChops, ImageStat
 from module.automation import auto
+from module.automation.input_base import GameWindowLost, InputInterrupted
+from module.automation.automation import screenshot_retry_timeout
+from module.game.adb_transport import AdbError
 from module.logger import log
 from .character_list import CharacterList
 import time
 from time import monotonic
+from utils.pause import pause_ctl
+
+
+class _FrameUnavailable(Exception):
+    """结束短时探测，由 check_fight 按正常时限等待窗口恢复。"""
+
+
+def _probe(camera, target=None, *args, deadline=None, **kwargs):
+    # 补攻前只取即时帧，战斗控件的多次截图共用同一截止时间。
+    remaining = 0 if deadline is None else deadline - monotonic()
+    if deadline is not None and remaining <= 0:
+        return False
+    # 后台正超时会标记窗口等待已耗尽，导致后续正常截图无法等待恢复。
+    if getattr(getattr(camera, "input_handler", None), "is_background", False) is True:
+        remaining = 0
+    try:
+        with screenshot_retry_timeout(remaining):
+            if target is None:
+                return camera.take_screenshot(**kwargs)
+            return camera.find_element(target, *args, **kwargs)
+    except AdbError as exc:
+        if exc.code not in ("frame_timeout", "frame_clock_unavailable"):
+            raise
+        raise _FrameUnavailable from exc
+    except GameWindowLost as exc:
+        # 后台窗口重建和进程退出共用异常类型，只接受窗口暂时缺失。
+        if not str(exc).startswith("未找到游戏窗口"):
+            raise
+        raise _FrameUnavailable from exc
+    except (InputInterrupted, OSError) as exc:
+        raise _FrameUnavailable from exc
+    except RuntimeError as exc:
+        if type(exc) is not RuntimeError:
+            raise
+        raise _FrameUnavailable from exc
+
+
+def _roster_strip(camera):
+    # 仅取右侧头像列，避开移动时变化较大的场景和血条。
+    result = _probe(camera, crop=(1780/1920, 300/1080, 80/1920, 400/1080))
+    if not isinstance(result, (tuple, list)) or not result or not isinstance(result[0], Image.Image):
+        return None
+    strip = result[0].convert("RGB").resize((40, 200))
+    slots = [strip.crop((0, y, 40, y + 50)) for y in range(0, 200, 50)]
+    if any(max(ImageStat.Stat(slot).stddev) < 12 for slot in slots):
+        return None
+    return slots
 
 
 class BaseChallenge:
@@ -50,6 +102,9 @@ class BaseChallenge:
             self.room = None
             self.settled = False
             self.joint_retry = None
+            self.node_scores = None
+            self.settlement_reason = None
+            self.failure_signal = None
             yield True
             if getattr(self, "practice", False) or not self.settled or not self.room:
                 return
@@ -68,6 +123,14 @@ class BaseChallenge:
             self.ever_lit = False
             self.auto_clear = 0
 
+    @staticmethod
+    def _battle_controls(camera, *, deadline=None):
+        find = camera.find_element if deadline is None else partial(_probe, camera, deadline=deadline)
+        return find("./assets/images/purefiction/battle_pause.png", "image", 0.9,
+                    crop=(.95, 0, .05, .08), scale_range=(.65, 1.05)) or find(
+            "./assets/images/purefiction/battle_speed.png", "image", .9,
+            crop=(.83, 0, .07, .08), scale_range=(.65, 1.05))
+
     def observe_auto(self, camera, cfg, disabled):
         smart = getattr(self, "room", None)
         if not smart:
@@ -75,10 +138,7 @@ class BaseChallenge:
                 log.info("尝试开启自动战斗")
                 camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
             return
-        active = camera.find_element("./assets/images/purefiction/battle_pause.png", "image", 0.9,
-                                     crop=(.95, 0, .05, .08), scale_range=(.65, 1.05)) or camera.find_element(
-            "./assets/images/purefiction/battle_speed.png", "image", .9,
-            crop=(.83, 0, .07, .08), scale_range=(.65, 1.05))
+        active = self._battle_controls(camera)
         if not active:
             self.manual_frames = 0
             self.auto_highlight = 0
@@ -156,6 +216,7 @@ class BaseChallenge:
             return
         self.check_team_owner()
         self.settled = settled
+        self.failure_signal = signal
         from tasks.base.task_steps import save_error_screenshot
         reason = self._room_summary() + f"，{signal}，具体原因待核对"
         log.warning(reason)
@@ -306,8 +367,68 @@ class BaseChallenge:
             auto.press_key(str(last_index))
             time.sleep(1)
 
+        # 两间共用准备图标，开怪前留存当前队伍，不能用补攻时的画面补建基线。
+        try:
+            roster = _roster_strip(auto)
+        except _FrameUnavailable:
+            roster = None
+
         # 开怪
         auto.press_key(self.hotkey_technique)
         for _ in range(3):
             auto.press_mouse()
             time.sleep(1)
+
+        try:
+            if roster is not None:
+                self._recover_attack(roster)
+        except _FrameUnavailable:
+            return
+
+    def _recover_attack(self, roster):
+        for attempt in range(4):
+            if attempt:
+                if roster is None or not self._ready_to_attack(roster):
+                    return
+                log.warning(f"{self.name}未检测到战斗界面，第 {attempt}/3 次前进补攻")
+                auto.press_key("w", 1.5)
+                if not self._ready_to_attack(roster):
+                    return
+                auto.press_mouse()
+                time.sleep(.6)
+                if not self._ready_to_attack(roster):
+                    return
+                auto.press_mouse()
+            if self._wait_for_combat():
+                return
+
+        from tasks.base.task_steps import save_error_screenshot
+        reason = f"{self.name}补攻 3 次仍未确认进入战斗，保存诊断画面，继续检查结算"
+        log.warning(reason)
+        save_error_screenshot(log, error=reason, kind="challenge")
+
+    def _ready_to_attack(self, roster):
+        pause_ctl.checkpoint()
+        if check := getattr(self, "check_team_owner", None):
+            check()
+        if not _probe(auto, "./assets/images/purefiction/prepare_fight.png", "image", 200000,
+                      crop=(0, 0, 300 / 1920, 300 / 1080)):
+            return False
+        current = _roster_strip(auto)
+        return current is not None and all(
+            max(ImageStat.Stat(ImageChops.difference(before, after)).mean) <= 8
+            for before, after in zip(roster, current)
+        )
+
+    def _wait_for_combat(self):
+        deadline = monotonic() + 4
+        while True:
+            pause_ctl.checkpoint()
+            if self._battle_controls(auto, deadline=deadline) or _probe(
+                    auto, "./assets/images/share/base/not_auto.png", "image", .9,
+                    crop=(0, 903/1080, 144/1920, 120/1080), deadline=deadline):
+                return True
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(.25, remaining))

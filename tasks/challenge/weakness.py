@@ -30,6 +30,31 @@ def templates():
     return result
 
 
+def _boss_card(image, y):
+    """常规末日首领头像底栏的图标仅约 16px，在原分辨率上逐卡匹配。"""
+    strip = cv2.cvtColor(np.asarray(image.crop((852, y-20, 963, y+20))), cv2.COLOR_RGB2BGR)
+    hits = []
+    for element, icon in templates():
+        scores = cv2.matchTemplate(strip, icon, cv2.TM_CCOEFF_NORMED)
+        for row, col in zip(*np.nonzero((scores >= .64) & (scores == cv2.dilate(scores, None)))):
+            hits.append((float(scores[row, col]), int(col)+len(icon)//2, int(row)+len(icon)//2, element))
+    peaks = []
+    for hit in sorted(hits, reverse=True):
+        score, x, _, element = hit
+        match = next((p for p in peaks if abs(p[1]-x) < 10), None)
+        if match:
+            if element != match[3] and match[0]-score < .05:
+                return frozenset()
+        elif score >= .69:
+            peaks.append(hit)
+    peaks.sort(key=lambda p: p[1])
+    group = frozenset(p[3] for p in peaks)
+    if (2 <= len(group) == len(peaks) <= 4
+            and all(17 <= b[1]-a[1] <= 23 and abs(a[2]-b[2]) <= 3 for a, b in zip(peaks, peaks[1:]))):
+        return group
+    return frozenset()
+
+
 def detect(frame, mode, count):
     """忽略左侧头像、底栏和页眉。只接受同列、等距且节点数吻合的图标组。"""
     if not isinstance(frame, Image.Image) or not frame.height:
@@ -39,6 +64,10 @@ def detect(frame, mode, count):
         return ()
     if image.size != (1920, 1080):
         image = image.resize((1920, 1080))
+    if mode == Mode.AS and count == 2:
+        cards = tuple(_boss_card(image, y) for y in (418, 701))
+        if any(cards):
+            return cards
     area = (860, 510, 1490, 964) if count == 2 and mode != Mode.AS else (660, 170, 1810, 960)
     crop = cv2.cvtColor(np.asarray(image.crop(area)), cv2.COLOR_RGB2BGR)
     small = cv2.resize(crop, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
@@ -88,7 +117,7 @@ def detect(frame, mode, count):
         entries.sort()
         left.append(entries[0][0])
         group = frozenset(element for _, element in entries)
-        if not 2 <= len(group) == len(entries) <= 3:
+        if not 2 <= len(group) == len(entries) <= (4 if mode == Mode.AS and count == 2 else 3):
             return ()
         if any(not spacing[0] <= b[0] - a[0] <= spacing[1] for a, b in zip(entries, entries[1:])):
             return ()
@@ -106,7 +135,8 @@ def detect(frame, mode, count):
 def read(auto, mode, count):
     try:
         previous = ()
-        # 允许页面入场动画和单帧缺图标，始终要求连续两帧完整一致。
+        confirmed = [frozenset()] * count
+        # 常规末日两张卡独立确认，其他布局仍要求连续两帧完整一致。
         for attempt in range(5):
             pause_ctl.checkpoint()
             if attempt:
@@ -116,14 +146,22 @@ def read(auto, mode, count):
             shot = auto.take_screenshot()
             current = detect(shot[0], mode, count) if shot else ()
             pause_ctl.checkpoint()
-            if current and current == previous:
+            if mode == Mode.AS and count == 2:
+                for i, group in enumerate(current):
+                    if group and previous and group == previous[i]:
+                        confirmed[i] = group
+                    elif group and group != confirmed[i]:
+                        confirmed[i] = frozenset()
+                if all(confirmed):
+                    return tuple(confirmed)
+            elif current and current == previous:
                 log.info(f"{mode.value}建议属性来自连续两帧一致的节点图标")
                 return current
             previous = current
     except (OSError, ValueError, cv2.error) as exc:
         log.warning(f"读取建议属性失败 code=weakness_read_error reason={type(exc).__name__} ocr_min=na frame_saved=False")
     log.warning("编队页建议属性未确认，缺失节点无法补齐时按不限弱点配队。")
-    return (frozenset(),) * count
+    return tuple(confirmed)
 
 
 def enemy_waves(frame):

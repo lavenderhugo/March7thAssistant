@@ -222,11 +222,11 @@ class CharacterExport:
     def _walk(self):
         self.reader.reset()
         slots = self.reader.avatar_slots()
-        for _ in range(MAX_PAGES):
+        for page in range(1, MAX_PAGES + 1):
             if self.candidate_request:
                 _, _, check_owner = self.candidate_request
                 check_owner()
-            self._read_page(slots)
+            self._read_page(slots, page)
             if self.targets is not None and self.targets <= self.seen:
                 return
             if not self._next_page():
@@ -234,7 +234,7 @@ class CharacterExport:
             slots = self.reader.avatar_slots()[1:]
         raise PageError("顶栏翻页次数过多")
 
-    def _read_page(self, slots):
+    def _read_page(self, slots, page=1):
         hints = self.reader.batch_avatars(slots) if self.smart else {}
         if self.smart:
             log.info(f"批量头像：{len(hints)}/{len(slots)}，核对待扫描角色摘要")
@@ -245,7 +245,7 @@ class CharacterExport:
                                                              trailblazer=row["is_trailblazer"]))
                               and spec.id in hints.values()}
         checking = True
-        for x in slots:
+        for slot, x in enumerate(slots, 1 if page == 1 else 2):
             if self.targets is not None and self.targets <= self.seen:
                 return
             hint = hints.get(x)
@@ -262,7 +262,7 @@ class CharacterExport:
                     if not self.smart:
                         raise
                     self.failed.append({"name": "", "path": ""})
-                    log.warning("角色身份复核失败，跳过该位置，继续扫描")
+                    log.warning(f"角色身份复核失败，第{page}页第{slot}格，跳过该位置，继续扫描")
                     continue
                 if self.targets is not None and _character_key(summary) not in self.targets:
                     self.seen.add(_character_key(summary))
@@ -413,6 +413,9 @@ class CharacterExport:
         else:
             reader = self.reader
             warnings = []
+            missing = [label for label in parser.TOTAL_LABELS if label not in summary["totals"]]
+            if missing:
+                warnings.append(f"详情页缺少核心属性：{'、'.join(missing)}")
             path = summary["path"]
             row = dict(name=summary["name"] or TRAILBLAZER_NAME, path=path, level=summary["level"],
                        max_level=summary["max_level"], totals=summary["totals"],
@@ -483,8 +486,7 @@ class CharacterExport:
             warnings.append("未能识别开拓者昵称，使用默认名称「开拓者」")
         if element is None:
             warnings.append("未能识别属性")
-        # 暴击率和暴击伤害弹窗里就有，缺了不影响数据；基础属性的总值要由弹窗的两列相加得到
-        missing = [label for label in parser.BASE_STATS if label not in totals]
+        missing = [label for label in parser.TOTAL_LABELS if label not in totals]
         if missing:
             warnings.append(f"详情页没有读到{'、'.join(missing)}，未能交叉校验")
         stats, problems = _finish(stats, lambda pending: reader.finish_stats(pending, totals),

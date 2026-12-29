@@ -15253,3 +15253,14 @@ msgstr "이번 실행의 로그가 32 MiB를 초과하여 내보낼 수 없습�
 #: assets/config/character_names.json
 msgid "耀嘉音"
 msgstr "아스트라 야오"
+
+#: app/challenge_config_dialog.py:69
+msgid "智能自动配队"
+msgstr "스마트 자동 편성"
+
+#: app/team_builder_dialog.py:519
+msgid ""
+"将实战一次{mode}常规第 {n} 层，满星也会进入。按当前账号与实际弱点自动配队，不使用预览或手动队伍，不改挑战配置、不领奖。请勿操作游戏。"
+msgstr ""
+"일반 {mode} {n}층에 한 번 도전합니다. 별을 모두 획득한 층에도 입장합니다. 현재 계정과 실제 약점에 맞춰 팀을 자동 편성하며,"
+" 미리 보기나 수동 편성 팀은 사용하지 않습니다. 도전 설정을 변경하거나 보상을 수령하지 않습니다. 실행 중에는 게임을 조작하지 마세요."

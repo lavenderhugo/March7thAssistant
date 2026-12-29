@@ -383,3 +383,53 @@ def test_dialog_fits_host_with_actions_visible(editor, qtbot):
     assert dialog.widget.width() <= parent.width()
     assert dialog.yesButton.isVisible()
     assert dialog.cancelButton.isVisible()
+
+
+@pytest.mark.parametrize("stored", [None, "inherit", "auto", "manual"])
+def test_smart_team_switch_round_trip(editor, qtbot, monkeypatch, stored):
+    _, data, _, parent = editor
+    monkeypatch.setattr(module.edition, "SMART_TEAM", True)
+    if stored is not None:
+        data["purefiction_team_source"] = stored
+    dialog = module.ChallengeConfigDialog("test", "purefiction", 4, parent)
+    qtbot.addWidget(dialog)
+    assert dialog.source.isChecked() == (stored != "manual")
+    for enabled in (False, True):
+        dialog.source.setChecked(enabled)
+        assert dialog.values()["purefiction_team_source"] == ("auto" if enabled else "manual")
+        assert dialog.values()["purefiction_team1"] == data["purefiction_team1"]
+
+
+@pytest.mark.parametrize("stored", [None, "inherit", "auto"])
+def test_auto_saves_manual_draft_for_later_use(editor, qtbot, monkeypatch, stored):
+    _, data, config, parent = editor
+    monkeypatch.setattr(module.edition, "SMART_TEAM", True)
+    if stored:
+        data["purefiction_team_source"] = stored
+    data.pop("purefiction_team3")
+    factory = module.ChallengeConfigDialog
+    dialog = factory("test", "purefiction", 4, parent)
+    qtbot.addWidget(dialog)
+    assert dialog.source.isChecked()
+    dialog.swap.setCurrentIndex(1)
+    character, technique = dialog.team_rows[0][0]
+    character.setCurrentText("角色8")
+    technique.setCurrentIndex(technique.findData(-1))
+    expected = [["char8", -1], *data["purefiction_team2"][1:]]
+    second = data["purefiction_team1"]
+    assert dialog.validate_inputs()
+    dialog.exec = Mock(return_value=True)
+    monkeypatch.setattr(module, "ChallengeConfigDialog", Mock(return_value=dialog))
+    config.set_values.side_effect = lambda values: data.update(deepcopy(values))
+    card = module.ChallengeConfigCard(QIcon(), "test", "purefiction", 4, parent)
+    qtbot.addWidget(card)
+    card._edit()
+    config.set_values.assert_called_once()
+    assert data["purefiction_team_source"] == "auto"
+    assert "purefiction_team3" not in data
+    reopened = factory("test", "purefiction", 4, parent)
+    qtbot.addWidget(reopened)
+    assert reopened.source.isChecked()
+    reopened.source.setChecked(False)
+    assert reopened.values()["purefiction_team1"] == expected
+    assert reopened.values()["purefiction_team2"] == second
