@@ -1,14 +1,21 @@
+import re
 import time
 from tasks.base.base import Base
 from module.notification.notification import NotificationLevel
 from .basechallenge import BaseChallenge
 from .stellar import StellarChallenge
+from module.automation.automation import _STALE_CLICK_SCREENSHOT_AGE
 from module.automation.screenshot import Screenshot
 from module.screen import screen
 from module.automation import auto
 from module.config import cfg
 from module.logger import log
 from tasks.base.task_steps import optional_reward
+from utils.pause import pause_ctl
+
+
+_LEVEL_BAR_CROP = (384 / 1920, 939 / 1080, 1152 / 1920, 65 / 1080)
+_LEGACY_LEVEL_CROP = (330 / 1920, 90 / 1080, 1562 / 1920, 990 / 1080)
 
 
 class Apocalyptic(BaseChallenge):
@@ -71,7 +78,7 @@ class Apocalyptic(BaseChallenge):
             stars = self.judge_stars(top_left)
             log.info(f"第{level}层星数{stars}")
             if stars == self.max_star and not getattr(self, "practice", False):
-                auto.click_element(f"{level:02}", "text", max_retries=20, crop=(330.0 / 1920, 90.0 / 1080, 1562.0 / 1920, 1060.0 / 1080), include=True)
+                self._click_level(level, max_retries=20)
                 time.sleep(0.5)
                 continue
 
@@ -93,18 +100,54 @@ class Apocalyptic(BaseChallenge):
         return True
 
     def find_level(self, level, max_retries=4):
-        '''查找关卡'''
-        crop = (330.0 / 1920, 90.0 / 1080, 1562.0 / 1920, 1060.0 / 1080)
-        # crop = (331.0 / 1920, 97.0 / 1080, 1562.0 / 1920, 798.0 / 1080)
-        window = Screenshot.get_window(cfg.game_title_name)
-        _, _, width, height = Screenshot.get_window_region(window)
+        '''返回关卡编号在游戏窗口内的左上角，用于定位同一标签的星星。'''
+        return self._find_level_position(level, max_retries) or False
 
-        for _ in range(max_retries):
-            result = auto.find_element(f"{level:02}", "text", max_retries=4, crop=crop, relative=True, include=True)
-            if result:
-                return (result[0][0] + width * crop[0], result[0][1] + height * crop[1])
+    def _find_level_position(self, level, max_retries, *, for_click=False):
+        label = f"{level:02}"
+        # OCR 可能把编号与状态或不补零的积分合为一框，如 034030。
+        joined = re.compile(rf"{label}\s*(?:尚未挑战|未解锁|0|[1-9][0-9]{{0,4}})")
+        for attempt in range(max_retries):
+            for crop in (_LEVEL_BAR_CROP, _LEGACY_LEVEL_CROP):
+                if not for_click:
+                    window = Screenshot.get_window(cfg.game_title_name)
+                    _, _, width, height = Screenshot.get_window_region(window)
+                paused_before = pause_ctl.paused_seconds
+                if not auto.take_screenshot(crop):
+                    continue
+                auto.perform_ocr()
+                box = next((box for box, (text, _) in auto.ocr_result
+                            if text.strip().rstrip(".,。·、:：") == label), None)
+                if box is None:
+                    box = next((box for box, (text, _) in auto.ocr_result
+                                if joined.fullmatch(text.strip().rstrip(".,。·、:："))), None)
+                if box is None:
+                    continue
+                if not for_click:
+                    # OCR 坐标相对裁剪区域，补回裁剪偏移即可定位窗口内的星星。
+                    (x, y), _ = auto.calculate_text_position(box, relative=True)
+                    return x + int(width * crop[0]), y + int(height * crop[1])
 
-        return False
+                coordinates = auto.calculate_text_position(box, relative=False)
+                pause_ctl.checkpoint()
+                paused_after = pause_ctl.paused_seconds
+                age = auto.screenshot_age
+                if paused_after != paused_before or (age is not None and age >= _STALE_CLICK_SCREENSHOT_AGE):
+                    if (auto._recheck_stale_text_click(coordinates, crop, False, None, True) is None
+                            or pause_ctl.paused_seconds != paused_after):
+                        continue
+                return coordinates
+            if attempt + 1 < max_retries:
+                time.sleep(1)
+
+    def _click_level(self, level, max_retries):
+        box = self._find_level_position(level, max_retries, for_click=True)
+        if not box:
+            return False
+        (left, top), (right, bottom) = box
+        # 合并框只点左侧编号，避免把积分或状态当作点击中心。
+        point = (left + min(right - left, bottom - top) // 2, (top + bottom) // 2)
+        return auto.click_element_with_pos((point, point))
 
     def find_node(self, string, max_retries=4):
         '''查找结点'''
@@ -161,8 +204,7 @@ class Apocalyptic(BaseChallenge):
 
     def _open_regular_teams(self, level):
         '''选中普通关卡后，从主页或节点详情进入两队编队'''
-        if not auto.click_element(f"{level:02}", "text", max_retries=5,
-                                  crop=(0.20, 0.87, 0.60, 0.06), include=True):
+        if not self._click_level(level, max_retries=5):
             log.error("点击关卡失败")
             return False
         time.sleep(1)

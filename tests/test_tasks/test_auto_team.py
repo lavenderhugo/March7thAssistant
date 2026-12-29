@@ -1262,6 +1262,167 @@ def test_practice_lower_floor_ignores_stars_and_quick_unlock(world, monkeypatch,
     assert len(list(game.attempts(2))) == 1
 
 
+@pytest.fixture
+def apocalyptic_level_bar(monkeypatch):
+    from module.automation.automation import Automation
+    from tasks.challenge import apocalyptic
+
+    camera = Automation(apocalyptic.cfg.game_title_name, apocalyptic.log)
+    origin = (60, 40)
+    rows = {}
+
+    def capture(crop, *_args):
+        x, y, width, height = (round(value * size) for value, size in
+                               zip(crop, (1920, 1080, 1920, 1080)))
+        camera.screenshot_pos = (origin[0] + x, origin[1] + y, width, height)
+        camera.screenshot_scale_factor = 1
+        camera.ocr_result = rows.get(crop, [])
+        return True
+
+    monkeypatch.setattr(camera, "take_screenshot", Mock(side_effect=capture))
+    monkeypatch.setattr(camera, "perform_ocr", Mock())
+    monkeypatch.setattr(camera, "click_element_with_pos", Mock(return_value=True))
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+    monkeypatch.setattr(apocalyptic.Screenshot, "get_window", lambda _: None)
+    monkeypatch.setattr(apocalyptic.Screenshot, "get_window_region", lambda _: (*origin, 1920, 1080))
+    return apocalyptic.Apocalyptic([], []), camera, rows
+
+
+def test_apocalyptic_find_level_prefers_bar_and_rejects_score_substrings(apocalyptic_level_bar):
+    from tasks.challenge.apocalyptic import _LEVEL_BAR_CROP
+
+    game, camera, rows = apocalyptic_level_bar
+    score = [(20, 11), (102, 11), (102, 43), (20, 43)]
+    label = [(19, 11), (61, 11), (61, 43), (19, 43)]
+    rows[_LEVEL_BAR_CROP] = [(score, ("3010", 1)), (label, ("01", 1))]
+
+    assert game.find_level(1, max_retries=1) == (403, 950)
+    assert [invocation.args[0] for invocation in camera.take_screenshot.call_args_list] == [_LEVEL_BAR_CROP]
+
+
+def test_apocalyptic_level_matching_strips_trailing_ocr_punctuation(apocalyptic_level_bar):
+    from tasks.challenge.apocalyptic import _LEVEL_BAR_CROP
+
+    game, _, rows = apocalyptic_level_bar
+    box = [(19, 11), (61, 11), (61, 43), (19, 43)]
+    rows[_LEVEL_BAR_CROP] = [(box, ("034030.", 1))]
+
+    assert game.find_level(3, max_retries=1)
+    rows[_LEVEL_BAR_CROP] = [(box, ("3010.", 1))]
+    assert game.find_level(1, max_retries=1) is False
+
+
+@pytest.mark.parametrize("text", ["3010", "1020", "4030", "20:04"])
+def test_apocalyptic_score_or_timestamp_alone_is_not_a_level(apocalyptic_level_bar, text):
+    from tasks.challenge.apocalyptic import _LEVEL_BAR_CROP, _LEGACY_LEVEL_CROP
+
+    game, _, rows = apocalyptic_level_bar
+    score = [(20, 11), (102, 11), (102, 43), (20, 43)]
+    rows[_LEVEL_BAR_CROP] = rows[_LEGACY_LEVEL_CROP] = [(score, (text, 1))]
+
+    assert all(game.find_level(level, max_retries=1) is False for level in range(1, 5))
+
+
+def test_apocalyptic_find_level_falls_back_when_bar_is_empty(apocalyptic_level_bar):
+    from tasks.challenge.apocalyptic import _LEVEL_BAR_CROP, _LEGACY_LEVEL_CROP
+
+    game, camera, rows = apocalyptic_level_bar
+    label = [(73, 859), (115, 859), (115, 892), (73, 892)]
+    rows[_LEGACY_LEVEL_CROP] = [(label, ("01", 1))]
+
+    assert game.find_level(1, max_retries=1) == (403, 949)
+    assert [invocation.args[0] for invocation in camera.take_screenshot.call_args_list] == [
+        _LEVEL_BAR_CROP, _LEGACY_LEVEL_CROP,
+    ]
+
+
+@pytest.mark.parametrize("entry", ["regular", "full_stars"])
+def test_apocalyptic_clicks_level_number_when_ocr_joins_score(apocalyptic_level_bar, monkeypatch, entry):
+    from tasks.challenge import apocalyptic
+
+    game, camera, rows = apocalyptic_level_bar
+    score = [(20, 11), (102, 11), (102, 43), (20, 43)]
+    label = [(583, 10), (710, 10), (710, 43), (583, 43)]
+    rows[apocalyptic._LEVEL_BAR_CROP] = [(score, ("4030", 1)), (label, ("034030", 1))]
+    monkeypatch.setattr(apocalyptic, "time", Mock())
+
+    if entry == "regular":
+        monkeypatch.setattr(camera, "find_element", Mock(return_value=True))
+        assert game._open_regular_teams(3)
+    else:
+        game.level_range = (3, 3)
+        monkeypatch.setattr(game, "judge_stars", Mock(return_value=game.max_star))
+        monkeypatch.setattr(game, "start_challenge", Mock(return_value=False))
+        assert game.start_challenges()
+        game.start_challenge.assert_not_called()
+
+    camera.click_element_with_pos.assert_called_once_with(((1043, 1005), (1043, 1005)))
+
+
+def test_apocalyptic_skips_click_when_slow_ocr_frame_has_changed(apocalyptic_level_bar, monkeypatch):
+    import time
+    from tasks.challenge.apocalyptic import _LEVEL_BAR_CROP
+
+    game, camera, rows = apocalyptic_level_bar
+    label = [(19, 11), (61, 11), (61, 43), (19, 43)]
+    rows[_LEVEL_BAR_CROP] = [(label, ("01", 1))]
+    camera._last_screenshot_at = time.monotonic() - 20
+    recheck = Mock(return_value=None)
+    monkeypatch.setattr(camera, "_recheck_stale_text_click", recheck)
+
+    assert not game._click_level(1, max_retries=1)
+    recheck.assert_called_once_with(((463, 990), (505, 1022)), _LEVEL_BAR_CROP, False, None, True)
+    camera.click_element_with_pos.assert_not_called()
+
+
+def test_apocalyptic_rechecks_changed_frame_after_short_pause(apocalyptic_level_bar, monkeypatch):
+    import time
+    from PIL import Image
+    from tasks.challenge import apocalyptic
+
+    game, camera, rows = apocalyptic_level_bar
+    crop = apocalyptic._LEVEL_BAR_CROP
+    label = [(19, 11), (61, 11), (61, 43), (19, 43)]
+    rows[crop] = [(label, ("01", 1))]
+    capture = camera.take_screenshot.side_effect
+    pause = SimpleNamespace(paused_seconds=0)
+
+    def checkpoint():
+        pause.paused_seconds = 0.1
+
+    def capture_frame(region, *_args):
+        capture(region)
+        color = "white" if pause.paused_seconds else "gray"
+        camera.screenshot = Image.new("RGB", camera.screenshot_pos[2:], color)
+        camera._last_screenshot_at = time.monotonic()
+        return camera.screenshot, camera.screenshot_pos, camera.screenshot_scale_factor
+
+    pause.checkpoint = Mock(side_effect=checkpoint)
+    monkeypatch.setattr(apocalyptic, "pause_ctl", pause)
+    camera.take_screenshot.side_effect = capture_frame
+
+    assert not game._click_level(1, max_retries=1)
+    assert [call.args[0] for call in camera.take_screenshot.call_args_list] == [
+        crop, crop, apocalyptic._LEGACY_LEVEL_CROP,
+    ]
+    camera.click_element_with_pos.assert_not_called()
+
+
+def test_apocalyptic_star_crop_stays_at_level_when_window_moves_during_ocr(apocalyptic_level_bar, monkeypatch):
+    from tasks.challenge import apocalyptic
+
+    game, camera, rows = apocalyptic_level_bar
+    label = [(19, 11), (61, 11), (61, 43), (19, 43)]
+    rows[apocalyptic._LEVEL_BAR_CROP] = [(label, ("01", 1))]
+    region = Mock(return_value=(60, 40, 1920, 1080))
+    monkeypatch.setattr(apocalyptic.Screenshot, "get_window_region", region)
+    camera.perform_ocr.side_effect = lambda: setattr(region, "return_value", (260, 40, 1920, 1080))
+    monkeypatch.setattr(camera, "find_element", Mock(return_value=3))
+
+    assert game.judge_stars(game.find_level(1, max_retries=1)) == 3
+    assert camera.find_element.call_args.kwargs["crop"][:2] == (403 / 1920, 950 / 1080)
+
+
 def test_as_split_scores_and_boss_target():
     from tasks.challenge.settlement import parse
     rows = ["挑战结束", "积分4030", "节点一", "3525", "节点二", "505",

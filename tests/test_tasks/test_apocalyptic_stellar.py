@@ -46,6 +46,36 @@ def apocalyptic(challenge):
     return game
 
 
+def stub_level_selection(auto, levels, select, click_position=pytest.fail):
+    level_crop = (384 / 1920, 939 / 1080, 1152 / 1920, 65 / 1080)
+    rows = [
+        (((x - 384, 11), (x - 352, 11), (x - 352, 43), (x - 384, 43)), (level, 1.0))
+        for level, x in levels.items()
+    ]
+    targets = {((x + 16, 966), (x + 16, 966)): level for level, x in levels.items()}
+    captured_crop = None
+
+    def capture(crop=None):
+        nonlocal captured_crop
+        captured_crop = crop
+        auto.ocr_result = rows if crop == level_crop else []
+        return True
+
+    def absolute_position(box, relative):
+        assert not relative
+        return tuple((x + 384, y + 939) for x, y in (box[0], box[2]))
+
+    def dispatch(coordinates):
+        if isinstance(coordinates, tuple) and coordinates in targets:
+            return select(targets[coordinates], crop=captured_crop)
+        return click_position(coordinates)
+
+    auto.take_screenshot.side_effect = capture
+    auto.calculate_text_position.side_effect = absolute_position
+    auto.screenshot_age = 0
+    auto.click_element_with_pos.side_effect = dispatch
+
+
 def test_stellar_configuration_runs_shared_flow_instead_of_native(apocalyptic):
     apocalyptic.prepare = Mock(return_value=True)
     apocalyptic.start_challenges = Mock()
@@ -157,7 +187,7 @@ def test_first_stellar_iv_opens_after_skipping_three_stars(apocalyptic, monkeypa
 
     auto.find_element.side_effect = find
     auto.click_element.side_effect = click
-    auto.click_element_with_pos.side_effect = click_position
+    stub_level_selection(auto, {"03": 967, "04": 1249}, click, click_position)
 
     if failure:
         if failure == "stop":
@@ -357,7 +387,7 @@ def test_regular_stage_opens_updated_entry_then_next_and_team_setup(apocalyptic,
 
     def click(target, *args, **kwargs):
         if target == '03':
-            assert kwargs['crop'] == (0.20, 0.87, 0.60, 0.06)
+            assert kwargs['crop'] == (384 / 1920, 939 / 1080, 1152 / 1920, 65 / 1080)
             state['selected'] = True
         elif target == '前往挑战':
             assert kwargs['crop'] == (0.35, 0.72, 0.30, 0.12)
@@ -380,7 +410,7 @@ def test_regular_stage_opens_updated_entry_then_next_and_team_setup(apocalyptic,
 
     auto.find_element.side_effect = find
     auto.click_element.side_effect = click
-    auto.click_element_with_pos.side_effect = click_button
+    stub_level_selection(auto, {"03": 967}, click, click_button)
     assert apocalyptic._open_regular_teams(3)
     assert state == {'page': 'teams', 'selected': True}
 
@@ -420,7 +450,7 @@ def test_unplayed_regular_stage_can_open_teams_with_or_without_intro(apocalyptic
 
     auto.find_element.side_effect = find
     auto.click_element.side_effect = click
-    auto.click_element_with_pos.side_effect = click_button
+    stub_level_selection(auto, {"03": 967}, click, click_button)
     assert apocalyptic._open_regular_teams(3)
     assert clicks == ['03', '前往挑战'] + (['下一步', '前往编队'] if show_intro else [])
 
@@ -447,10 +477,13 @@ def test_stuck_regular_entry_stops_before_selecting_characters(apocalyptic, fail
 
     auto.click_element.side_effect = click
     auto.find_element.side_effect = find
-    auto.click_element_with_pos.side_effect = click_button
+    stub_level_selection(auto, {"03": 967}, click, click_button)
     apocalyptic.prepare_level = Mock()
     assert apocalyptic.start_challenge(3) is False
-    assert auto.take_screenshot.call_count == 20
+    assert auto.take_screenshot.call_args_list == [
+        call((384 / 1920, 939 / 1080, 1152 / 1920, 65 / 1080)),
+        *([call()] * 20),
+    ]
     apocalyptic.prepare_level.assert_not_called()
 
 
@@ -459,6 +492,7 @@ def test_missing_regular_stage_entry_stops_before_configuring_teams(apocalyptic)
     auto.find_element.side_effect = None
     auto.find_element.return_value = False
     auto.click_element.side_effect = lambda target, *args, **kwargs: target == '03'
+    stub_level_selection(auto, {"03": 967}, auto.click_element.side_effect)
     apocalyptic.prepare_level = Mock()
     assert apocalyptic.start_challenge(3) is False
     apocalyptic.prepare_level.assert_not_called()
