@@ -35,11 +35,13 @@ def _evaluate(lines):
     target = min(targets, default=None)
     success = any(row in ("挑战成功", "挑战胜利", "战斗胜利", "挑战达成") for row in rows)
     failure = any(row in ("挑战失败", "战斗失败") for row in rows)
+    if "挑战结束" in rows and scores and "击败2个首领" in rows and not success and not failure:
+        # 末日每个节点击败首领才有 2000 基础分，另一节点的行动分不能补足。
+        if min(scores) < 2000:
+            return False, total, scores, target, "as_boss_undefeated"
+        # 可见分数是星级目标，不影响双首领通关。
+        return True, total, scores, target, "as_cleared"
     low = scores and target and total < target and "通关目标" in rows
-    ended = "挑战结束" in rows and ("通关目标" in rows or "星级目标" in rows)
-    if ended and scores and "击败2个首领" in rows and not success and not failure:
-        # 分数可达到星级门槛，但文字本身不能证明首领目标已勾选。
-        return None, total, scores, target, "boss_unconfirmed"
     if low:
         failure = True
     if success == failure:
@@ -66,13 +68,11 @@ def capture(game, camera):
     game.check_team_owner()
     saved = task_steps.save_error_screenshot(log, error=game._room_summary() + "，结算画面",
                                              kind="challenge", frame=frame)
-    text, summary = _ocr(frame, (450, 200, 1470, 846), separator="\n")
+    text, summary = _ocr(frame, (450, 140, 1470, 846), separator="\n")
     result, total, scores, target, reason = _evaluate(text.splitlines())
+    game.settlement_target = target
     game.node_scores = scores
     game.settlement_reason = reason
-    if reason == "boss_unconfirmed":
-        stars = re.findall(r"获得(\d{4,5})分", text)
-        log.warning(f"挑战结束，击败2个首领未确认，星级分数门槛 {stars}，不记为通关")
     report = log.info if result is True else log.warning
     report(f"code=settlement_{reason} frame_available=True frame_saved={bool(saved)} "
            f"{summary} total={total} scores={scores} target={target}")

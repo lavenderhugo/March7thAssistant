@@ -317,6 +317,11 @@ def parse_light_cone(lines, cells=None):
     }
 
 
+def all_core_traces_one(skills):
+    levels = {skill["type"]: skill["level"] for skill in skills}
+    return all(levels.get(label) == 1 for label in ("战技", "终结技", "天赋"))
+
+
 def parse_trace_label(text):
     """解析行迹节点下的 `当前/上限`，读不准时返回 None。"""
     match = _TRACE_LABEL.match(text.replace(" ", ""))

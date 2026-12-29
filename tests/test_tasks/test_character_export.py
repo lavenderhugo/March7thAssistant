@@ -686,25 +686,52 @@ def test_character_that_keeps_failing_is_skipped_and_the_rest_are_read(export, t
     data = json.loads((tmp_path / "characters.json").read_text(encoding="utf-8"))
     assert data["complete"] is False
     assert [character["name"] for character in data["characters"]] == ["甲", "丙", "丁"]
-    assert data["failed"] == [{"name": "乙", "path": "欢愉"}]
+    assert data["failed"] == [dict(name="乙", path="欢愉", page=1, slot=2,
+                                   reason="PageError", scan_status="failed", attempts=2)]
 
 
-def test_several_failed_characters_do_not_exhaust_later_characters(export, monkeypatch):
-    job = export([["甲", "佩拉", "黑塔", "貊泽", "三月七", "乙"]])
+def test_several_failed_characters_do_not_exhaust_later_characters(export, tmp_path, monkeypatch):
+    failures = ["甲", "佩拉", "黑塔", "貊泽", "三月七"]
+    job = export([[*failures, "乙"]])
     original = job.read_character
     reads = []
 
     def broken():
         reads.append(job.reader.selected)
-        if job.reader.selected not in ("甲", "乙"):
+        if job.reader.selected in failures:
             raise PageError("切换到星魂页：界面未稳定")
         original()
 
     monkeypatch.setattr(job, "read_character", broken)
     assert job.run() is False
-    assert job.read == ["甲", "乙"]
-    assert [item["name"] for item in job.failed] == ["佩拉", "黑塔", "貊泽", "三月七"]
-    assert all(reads.count(item["name"]) == 2 for item in job.failed)
+    data = json.loads((tmp_path / "characters.json").read_text(encoding="utf-8"))
+    assert job.walk_complete
+    assert data["complete"] is False
+    assert [row["name"] for row in data["characters"]] == ["乙"]
+    assert [item["name"] for item in data["failed"]] == failures
+    assert reads == [name for name in failures for _ in range(2)] + ["乙"]
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+def test_full_export_reenters_once_after_first_avatar_summary_ocr_failure(export, monkeypatch, recovers):
+    job = export([["甲", "乙"]])
+    finish_summary = job.reader.finish_summary
+
+    def read_summary(pending):
+        if job.reader.selected == "甲" and (job.reader.resets == 1 or not recovers):
+            raise parser.ParseError("详情页等级无法识别")
+        return finish_summary(pending)
+
+    monkeypatch.setattr(job.reader, "finish_summary", read_summary)
+    assert job.run() is recovers
+    assert job.reader.resets == 2
+    if recovers:
+        assert job.read == ["甲", "乙"]
+        assert not job.failed
+    else:
+        assert job.read == ["乙"]
+        failure, = job.failed
+        assert (failure["page"], failure["slot"], failure["reason"]) == (1, 1, "identity")
 
 
 def test_navigation_failures_do_not_count_as_character_read_failures(export, monkeypatch):
@@ -740,7 +767,7 @@ def test_gives_up_when_interface_keeps_failing(export, tmp_path, monkeypatch):
 
     monkeypatch.setattr(job, "read_character", broken)
     assert job.run() is False
-    assert len(calls) == 8
+    assert len(calls) == 9  # 首次进入加八次重启
     data = json.loads((tmp_path / "characters.json").read_text(encoding="utf-8"))
     assert [character["name"] for character in data["characters"]] == ["甲"]
 
@@ -1834,15 +1861,16 @@ def test_missing_numeric_crop_enlarged_only_after_two_misses(monkeypatch):
 
 def test_smart_scan_skips_optional_panels_and_reuses_only_unchanged(tmp_path):
     reader = SectionReader()
-    reader.read_cone_presence = lambda: {"equipped": True}
+    cone = dict(name="测试光锥", path="欢愉", level=80, superimposition=3)
+    reader.finish_light_cone = Mock(return_value=(cone, []))
     job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
     job.smart = True
     job._read_smart(job._current_summary())
     row, = job.characters
-    assert row["light_cone"] == {"equipped": True}
+    assert row["light_cone"] == cone
     assert "stats" not in row and "relics" not in row
-    assert reader.calls == [("traces",), ("eidolon",)]
-    for change in ({}, {"level": 70}, {"warnings": ["异常"]}, {"checked_at": "2000-01-01T00:00:00+00:00"},
+    assert reader.calls == [("light_cone",), ("traces",), ("eidolon",)]
+    for change in ({}, {"light_cone": {"equipped": True}}, {"level": 70}, {"warnings": ["异常"]}, {"checked_at": "2000-01-01T00:00:00+00:00"},
                    {"totals": {}}, {"path": "存护"}):
         reader.calls.clear()
         job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
@@ -1909,11 +1937,11 @@ def test_smart_page_skips_conflict_and_rechecks_low_confidence(tmp_path):
     job.configure_smart()
     job._current_summary = Mock(side_effect=[dict(name=n, path="同谐", level=80, max_level=80,
                                                  switchable=False, is_trailblazer=False, totals={})
-                                            for n in ("艾丝妲", "艾丝妲", "知更鸟", "知更鸟")])
+                                            for n in ("艾丝妲", "艾丝妲", "艾丝妲", "艾丝妲", "知更鸟", "知更鸟")])
     job._read_page([1, 2])
     assert len(job.failed) == 1
     assert [c["name"] for c in job.characters] == ["知更鸟"]
-    assert job._current_summary.call_count == 4
+    assert job._current_summary.call_count == 6
 
 
 def test_smart_restarts_are_bounded_when_partial_is_available(monkeypatch, tmp_path):
@@ -1934,7 +1962,8 @@ def test_candidate_walk_uses_only_verified_details_and_expands_once(tmp_path, mo
     from tasks import character_export
     catalog = load_catalog()
     rows = [dict(name=s.id, path=next(label for label, path in PATHS_ZH.items() if path == s.path),
-                 level=80, is_trailblazer=False, warnings=[]) for s in catalog.specs.values()
+                 level=80 if i % 2 else 40, is_trailblazer=False, warnings=[], totals=TOTALS,
+                 seen_at="2026-12-29T09:00:00+08:00") for i, s in enumerate(catalog.specs.values())
             if not s.id.startswith(("Stelle", "Caelum"))]
     check = Mock()
     job = CharacterExport(Mock(), output=str(tmp_path / "roster.json"))
@@ -1950,10 +1979,13 @@ def test_candidate_walk_uses_only_verified_details_and_expands_once(tmp_path, mo
         elif job.targets is not None:
             targets = sorted(job.targets)
             for key in targets[:3] if expand else targets:
-                job.characters.append(dict(job.summaries[key], eidolon=1))
+                job.characters.append(dict(job.summaries[key], eidolon=1, scan_status="detailed",
+                                           checked_at=job.summaries[key]["seen_at"]))
+                job.succeeded.add(key)
                 job.seen.add(key)
         else:
-            job.characters.extend(dict(row, eidolon=1) for key, row in job.summaries.items() if key not in job.seen)
+            job.characters.extend(dict(row, eidolon=1, scan_status="detailed", checked_at=row["seen_at"])
+                                  for key, row in job.summaries.items() if key not in job.seen)
         return True
 
     monkeypatch.setattr(job, "_walk_with_restarts", walk)
@@ -1965,9 +1997,12 @@ def test_candidate_walk_uses_only_verified_details_and_expands_once(tmp_path, mo
     assert len({r["name"] for r in job.characters}) == len(job.characters)
     job._save(job.output, True)
     data = json.loads(Path(job.output).read_bytes())
+    assert len(data["roster_index"]) == len(rows)
+    assert all(r["scan_status"] == "detailed" for r in data["roster_index"] if r["level"] == 80)
     assert data["complete"] is expand
     if not expand:
-        assert data["scan_mode"] == "candidates" and 8 <= len(data["characters"]) < len(rows)
+        assert data["scan_mode"] == "candidates" and 20 < len(data["characters"]) < len(rows)
+        assert any(r["scan_status"] == "summary_only" for r in data["roster_index"])
 
 
 def test_repair_never_promotes_partial_candidate_pool():
@@ -2039,9 +2074,89 @@ def test_smart_scan_missing_crit_and_slot_diagnostic(tmp_path, monkeypatch):
     job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
     job.configure_smart()
     summary = dict(job._current_summary(), name="藿藿", totals={k: v for k, v in TOTALS.items() if k != "暴击率"})
-    job._smart_summary = Mock(side_effect=[parser.ParseError(), summary])
+    reader.begin_summary = lambda: (Done(full_summary_lines("藿藿")), None)
+    job._smart_summary = Mock(side_effect=[parser.ParseError(), parser.ParseError(), summary])
     monkeypatch.setattr(character_export, "log", Mock())
     job._read_page([100, 200], page=3)
     warnings = [c.args[0] for c in character_export.log.warning.call_args_list]
     assert any("角色身份复核失败，第3页第2格" in w for w in warnings)
-    assert any("藿藿" in w and "暴击率" in w for w in warnings)
+    assert job.failed[0]["page"] == 3 and job.failed[0]["slot"] == 2 and job.failed[0]["reason"]
+    assert job.characters[0]["totals"] == TOTALS
+    assert not any("暴击率" in w for w in warnings)
+
+
+def test_anchor_retry_and_double_scroll(export, monkeypatch):
+    job = export([["甲", "乙"], ["乙", "丙"]])
+    move = job.reader.next_avatars
+    calls = []
+    def scroll():
+        calls.append(True)
+        return len(calls) != 1 and move()
+    monkeypatch.setattr(job.reader, "next_avatars", scroll)
+    current = job._current_summary
+    errors = [True]
+    def summary():
+        if job.reader.page and errors:
+            errors.pop()
+            raise parser.ParseError("等级")
+        return current()
+    monkeypatch.setattr(job, "_current_summary", summary)
+    assert job.run()
+    assert job.read == ["甲", "乙", "丙"]
+    assert job.reader.resets == 1 and len(calls) == 4
+
+
+@pytest.mark.parametrize("verified", [1, 9])
+def test_smart_trace_verification_and_cone_fallback(tmp_path, verified):
+    reader = SectionReader()
+    reader.read_cone_presence = Mock(return_value={"equipped": True})
+    reader.finish_light_cone = Mock(side_effect=parser.ParseError("光锥"))
+    def skills(level):
+        return [{"type": t, "level": level} for t in ("战技", "终结技", "天赋")], []
+    reader.finish_traces = Mock(side_effect=[skills(1), skills(verified)])
+    job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.configure_smart()
+    job._read_smart(job._current_summary())
+    row, = job.characters
+    assert row["skills"] == skills(verified)[0] and reader.finish_traces.call_count == 2
+    assert row["light_cone"] == {"equipped": True} and any("光锥" in w for w in row["warnings"])
+
+
+def test_restart_reordering_does_not_charge_another_character(export, monkeypatch):
+    job = export([["甲", "乙", "丙"]])
+    original = job.read_character
+
+    def read():
+        if job.reader.selected == "乙":
+            job.reader.pages[0] = ["甲", "丙", "乙"]
+            raise PageError("无法切换页签")
+        original()
+
+    monkeypatch.setattr(job, "read_character", read)
+    assert not job.run()
+    assert job.read == ["甲", "丙"]
+    assert job.attempts == {("乙", "欢愉"): 2}
+    assert job.failed[0]["slot"] == 3
+
+
+def test_smart_incremental_index_preserves_checked_at(tmp_path, monkeypatch):
+    from tasks import character_export
+    monkeypatch.setattr(character_export, "_account_metadata", lambda: {})
+    reader = SectionReader()
+    reader.batch_avatars = Mock(return_value={})
+    reader.select_avatar = Mock()
+    cone = dict(name="测试", path="欢愉", level=80, superimposition=2)
+    reader.finish_light_cone = Mock(return_value=(cone, []))
+    previous = None
+    for status in ("detailed", "reused"):
+        job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+        job.configure_smart(previous)
+        job._read_page([100])
+        data = json.loads(Path(job.partial).read_bytes())
+        item, = data["roster_index"]
+        assert item["scan_status"] == status and item["totals"] == TOTALS
+        assert item["seen_at"] and item["slot"] == 1 and item["level"] == 80
+        if previous:
+            assert previous["characters"][0]["checked_at"] == item["checked_at"]
+        previous = data
+    reader.finish_light_cone.assert_called_once()

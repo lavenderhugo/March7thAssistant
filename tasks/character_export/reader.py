@@ -553,6 +553,17 @@ class CharacterReader:
         block, cells = pending
         return parser.parse_light_cone(block.result(), self._cell_texts(cells)), []
 
+    def read_smart_cone(self):
+        try:
+            cone, problems = self.finish_light_cone(self.begin_light_cone())
+            if cone and not problems:
+                return cone, []
+        except parser.ParseError:
+            pass
+        # 单帧未装备也可能是动画残影，沿用多帧确认。
+        presence = self.read_cone_presence()
+        return presence, ["光锥详情读取失败，仅确认已装备"] if presence else []
+
     def open_traces(self):
         return self.open_tab("traces")
 

@@ -77,6 +77,10 @@ class CharacterSpec:
     default_technique_count: int
     optional_basic: bool = False
 
+    @property
+    def primary_break(self):
+        return Tag.BREAK_DPS in self.tags and Tag.FUA_DPS not in self.tags
+
 
 @dataclass(frozen=True)
 class RosterEntry:
@@ -89,6 +93,7 @@ class RosterEntry:
     durability: float = 0.0
     cone_unconfirmed: bool = False
     cone_empty: bool = False
+    panel: float = 0.
 
     @property
     def id(self):

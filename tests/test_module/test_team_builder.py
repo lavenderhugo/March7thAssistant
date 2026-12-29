@@ -414,7 +414,7 @@ def test_static_preview_cache(tmp_path, monkeypatch):
 
 # 固定 60 候选最优分，另用笛卡尔积核对完整 Top-5。
 @pytest.mark.parametrize("legacy", [True, False])
-@pytest.mark.parametrize("size, expected", [(10, 135.9725), (18, 210.3600)])
+@pytest.mark.parametrize("size, expected", [(10, 138.60702381), (18, 205.53047619)])
 def test_full_candidate_search(catalog, roster, size, expected, legacy):
     from itertools import product
 
@@ -427,7 +427,7 @@ def test_full_candidate_search(catalog, roster, size, expected, legacy):
         pool = [replace(x, spec=replace(x.spec, synergy_partners=(), tags=())) if x.id in changed else x
                 for x in pool]
     else:
-        expected = 139.5725 if size == 10 else 211.635
+        expected = 141.03605607 if size == 10 else 209.13047619
     nodes = [EncounterConfig(weaknesses={w}) for w in ("Fire", "Wind", "Ice")[:2 if size == 10 else 3]]
     options = [recommend(pool, e, 60, diverse=True) for e in nodes]
     groups = {id(team): team.groups for teams in options for team in teams}
@@ -435,6 +435,7 @@ def test_full_candidate_search(catalog, roster, size, expected, legacy):
              if len(set().union(*(groups[id(t)] for t in teams))) == 4 * len(nodes)]
     valid.sort(key=lambda ts: (-round(sum(t.score for t in ts), 8), -min(t.score for t in ts)))
     solver = DisjointTeamSolver()
+    assert round(sum(t.score for t in valid[0]), 8) == expected
     assert solver.solve_nodes(pool, nodes)[0].total_score == expected
     assert [r.teams for r in solver.solve_nodes(pool, nodes, 5)] == valid[:5]
 
@@ -510,19 +511,36 @@ def test_erudition_partner_not_paid_twice(catalog, partner, bonus):
     assert f"大黑塔双智识（扣除已有智识搭档分） +{bonus}" in result.reasons
 
 
-def test_low_support_scaling_and_sustain_fallback(catalog):
+@pytest.mark.parametrize("level, readiness", [(60, 1 / 3), (40, 2 / 9)])
+def test_low_support_scaling_and_sustain_fallback(catalog, level, readiness):
     from module.team_builder.scoring import SearchContext, _eval_score, explain_team
 
     team = pick(catalog, "Firefly RuanMei Gallagher StelleImaginary")
     team[1] = replace(team[1], trace_ratio=0)
-    team[3] = replace(team[3], level=40, trace_ratio=.2)
+    team[3] = replace(team[3], level=level, trace_ratio=.2)
     ctx = SearchContext(team, EncounterConfig())
     result = explain_team(range(4), ctx)
     assert result.score == _eval_score(range(4), ctx)
     assert "击破辅助（生存位兼任） +12.5" in result.reasons
-    assert "超击破（练度折算） +10" in result.reasons
-    assert any("搭档（练度折算） +4" in reason for reason in result.reasons)
-    assert result.components["synergy"] == pytest.approx(20 + 12 + 4 + 12.5 + 10)
+    assert f"超击破（练度折算） +{30 * readiness:g}" in result.reasons
+    assert any(f"搭档（练度折算） +{12 * readiness:g}" in reason for reason in result.reasons)
+    assert result.components["synergy"] == pytest.approx(20 + 12 + 12.5 + (12 + 30) * readiness)
+
+
+@pytest.mark.parametrize("mode,core,eidolon,preferred,alternative", [
+    (Mode.MOC, "Firefly RuanMei Gallagher", 0, "Sunday", "StelleImaginary"),
+    (Mode.MOC, "Acheron Pela Aventurine", 1, "Jiaoqiu", "Sunday"),
+    (Mode.MOC, "Acheron Pela Aventurine", 2, "Sunday", "Jiaoqiu"),
+    (Mode.PF, "TheHerta Tribbie Huohuo", 0, "Serval", "Robin"),
+])
+def test_fourth_slot_tradeoff(catalog, mode, core, eidolon, preferred, alternative):
+    def score(candidate):
+        team = [replace(m, level=40, trace_ratio=.2, lc_score=.8) if m.id == "StelleImaginary" else
+                replace(m, eidolon=eidolon if m.id == "Acheron" else 0, trace_ratio=1., lc_score=1.)
+                for m in pick(catalog, f"{core} {candidate}")]
+        return score_team(team, EncounterConfig(mode)).score
+
+    assert score(preferred) > score(alternative)
 
 
 def test_bypass_does_not_count_supports_as_natural_dps_hits(catalog):
@@ -548,9 +566,9 @@ def test_diverse_keeps_high_scoring_ice_team_and_alternatives(roster):
     ice = EncounterConfig(weaknesses={"Ice"})
     raw = recommend(pool, ice, 60)
     teams = recommend(pool, ice, 60, diverse=True)
-    assert {m.id for m in raw[44].members} == {"Asta", "Bronya", "Boothill", "DanHengPermansorTerrae"}
+    target = frozenset({"Asta", "Bronya", "Boothill", "DanHengPermansorTerrae"})
     assert teams[:20] == raw[:20]
-    assert raw[44] in teams
+    assert target in {t.groups for t in teams}
     assert len({t.groups for t in teams}) == 60
     assert any(t not in raw for t in teams[45:])
 
@@ -576,7 +594,9 @@ def test_acheron_prefers_second_nihility_over_robin(catalog):
 
 def test_moc_serval_activates_erudition_even_when_pela_competes(catalog):
     core = "TheHerta Tribbie Huohuo"
-    pool = [replace(m, trace_ratio=1., lc_score=1.) for m in pick(catalog, core + " Serval Pela")]
+    # 同练度比较双智识收益，四星六魂与五星零魂对齐。
+    pool = [replace(m, trace_ratio=1., lc_score=1., eidolon=6 if m.spec.rarity == 4 else 0)
+            for m in pick(catalog, core + " Serval Pela")]
     options = recommend(pool, EncounterConfig(Mode.MOC, locked_ids=frozenset(core.split())), 2)
     by_id = {m.id: t for t in options for m in t.members if m.id in {"Serval", "Pela"}}
     serval, pela = by_id["Serval"], by_id["Pela"]
@@ -863,3 +883,93 @@ def test_pf_discounts_only_hunt_follow_up_provider(catalog):
             assert hunt_score < area_score
         else:
             assert hunt_score == area_score
+
+
+def test_a01_break_core_beats_split_on_four_weaknesses(catalog):
+    nodes = [EncounterConfig(Mode.AS, frozenset(w.split())) for w in
+             ("Fire Ice Lightning Quantum", "Fire Ice Physical Quantum")]
+    fua = pick(catalog, "Herta Himeko Gallagher")
+    core = pick(catalog, "Firefly RuanMei Lingsha")
+    core[0] = replace(core[0], eidolon=3)
+    fugue, sparkle, topaz = pick(catalog, "Fugue Sparkle TopazandNumby")
+    intact = score_team(core + [fugue], nodes[1])
+    split = score_team(core + [sparkle], nodes[1])
+    assert intact.components["weakness"] > score_team(fua + [fugue], nodes[1]).components["weakness"]
+    assert intact.score + score_team(fua + [topaz], nodes[0]).score > (
+        split.score + score_team(fua + [fugue], nodes[0]).score)
+    assert intact.components["synergy"] > score_team(
+        pick(catalog, "Firefly Fugue Sparkle Lingsha"), nodes[1]).components["synergy"]
+
+
+@pytest.mark.parametrize("carry,bonus", [("Firefly", 6), ("Kafka", 10), ("Himeko", 14), ("TheHerta", 20)])
+def test_a02_advance_and_sp(catalog, carry, bonus):
+    from module.team_builder.scoring import SearchContext
+    team = pick(catalog, carry + " Sparkle")
+    team[0] = replace(team[0], eidolon=3)
+    assert score_team(team, EncounterConfig()).components["synergy"] == 20 + bonus
+    if carry == "Firefly":
+        for n in (0, 1, 3):
+            assert SearchContext([replace(team[0], eidolon=n)], EncounterConfig()).sp[0] == (0 if n else -1)
+    assert sp_economy(3)[0] == sp_economy(1)[0]
+
+
+def test_a03_a04_nihility_stacks_and_dot_source(catalog):
+    node = EncounterConfig(Mode.MOC, {"Ice", "Lightning"})
+    acheron, kafka = [replace(x, eidolon=1) for x in pick(catalog, "Acheron Kafka")]
+    mixed = score_team([acheron, kafka, *pick(catalog, "Jiaoqiu Gallagher")], node)
+    dot = score_team([kafka, *pick(catalog, "Jiaoqiu Sparkle Pearl")], node)
+    assert mixed.score > dot.score
+    assert any("叠层" in r for r in mixed.reasons)
+    assert dot.components["synergy"] < score_team(
+        [kafka, *pick(catalog, "BlackSwan Sparkle Pearl")], node).components["synergy"]
+
+
+def test_a05_eidolon_budget(catalog):
+    from module.team_builder.scoring import investment
+    small, large = [replace(x, trace_ratio=1, lc_score=1) for x in pick(catalog, "Herta TheHerta")]
+    assert investment(small) < investment(replace(small, eidolon=6)) <= investment(large)
+
+
+def _built(catalog, name="Himeko", **fields):
+    from module.team_builder.adapter import parse_roster
+    row = dict(name=name, level=80, **fields)
+    return parse_roster(dict(schema_version=1, characters=[row]), catalog).entries[0]
+
+
+def test_a06_panel_and_unknown_stats(catalog):
+    from module.team_builder.scoring import investment
+    low = _built(catalog, totals={"暴击率": 29.5, "暴击伤害": 73.3})
+    assert low == _built(catalog, stats={"advanced": {"crit_rate": 29.5, "crit_dmg": 73.3}})
+    assert investment(low) < investment(_built(catalog)) < investment(
+        _built(catalog, totals={"暴击率": 75, "暴击伤害": 160}))
+    for name in ("Kafka", "Himeko", "Bailu"):
+        assert investment(_built(catalog, name, totals={"速度": 145, "攻击力": 3300})) > investment(
+            _built(catalog, name, totals={"速度": 95, "攻击力": 1500}))
+    for name in ("Kafka", "Firefly"):
+        assert _built(catalog, name, totals={"暴击率": 10}) == _built(catalog, name)
+
+
+def test_a08_cone_quality(catalog):
+    from module.team_builder.scoring import investment
+
+    def value(**cone):
+        return investment(_built(catalog, light_cone=cone))
+
+    good = value(path="智识", level=80, superimposition=1)
+    assert max(value(path="巡猎", level=80), value(path="智识", level=1)) < good
+    assert good < value(path="智识", level=80, superimposition=5) <= good + 2
+    assert abs(value(equipped=True) - good) <= 2
+    assert value(equipped=False) < good
+    assert value(path=[], level=True, superimposition=999) == value(equipped=True)
+
+
+def test_a14_disjoint_against_all_legal_partitions(catalog):
+    from itertools import combinations
+    pool = pick(catalog, "Firefly Fugue RuanMei Lingsha Himeko Herta Sparkle Gallagher")
+    nodes = [EncounterConfig(Mode.AS, {w}) for w in ("Fire", "Ice")]
+    totals = []
+    for a in combinations(pool, 4):
+        b = [x for x in pool if x not in a]
+        if all(any("SUSTAIN" in x.spec.roles for x in team) for team in (a, b)):
+            totals.append(score_team(a, nodes[0]).score + score_team(b, nodes[1]).score)
+    assert DisjointTeamSolver().solve_nodes(pool, nodes)[0].total_score == pytest.approx(max(totals))

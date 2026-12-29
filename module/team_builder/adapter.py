@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from .catalog import INPUT_ERRORS, SKINS, load_catalog, read_json
-from .models import PATHS_ZH, RosterEntry
+from .models import PATHS_ZH, Path as GamePath, Role, RosterEntry, Tag
 
 PREFIX = {"MOC": "forgottenhall", "PF": "purefiction", "AS": "apocalyptic"}
 
@@ -29,6 +29,49 @@ def _durability(row):
         values.append(value)
     hp, defense = values
     return max(-5., min(5., (hp * (1 + defense / 1200) - 8000) / 1000))
+
+
+def _panel(row, spec):
+    """只对有效实测值做有界修正。详情页与完整导出的双暴均以百分点计。"""
+    totals, stats = row.get("totals"), row.get("stats")
+
+    def adjust(label, key, center, span, weight, upper, group="base"):
+        section = stats.get(group) if isinstance(stats, dict) else None
+        value = section.get(key) if isinstance(section, dict) else None
+        if isinstance(value, dict):
+            value = value.get("total")
+        if isinstance(totals, dict):
+            value = totals.get(label, value)
+        if type(value) not in (int, float) or not 0 < value <= upper:
+            return 0.
+        return weight * max(-1., min(1., (value - center) / span))
+
+    score = adjust("速度", "spd", 125, 30, 3, 300)
+    dot = Tag.DOT_DPS in spec.tags or Tag.DOT_DETONATOR in spec.tags
+    if dot or Role.HYPERCARRY_DPS in spec.roles or Role.SUB_DPS in spec.roles:
+        score += adjust("攻击力", "atk", 2600, 1000, 6 if dot else 3, 10000)
+        if spec.primary_break:
+            score += adjust("击破特攻", "break_effect", 150, 100, 6, 600, "advanced")
+        elif not dot:
+            score += adjust("暴击率", "crit_rate", 60, 35, 8, 150, "advanced")
+            score += adjust("暴击伤害", "crit_dmg", 120, 70, 8, 500, "advanced")
+    return score
+
+
+def _cone_quality(cone, spec):
+    if not cone:
+        return .8
+    level, rank, path = (cone.get(k) for k in ("level", "superimposition", "path"))
+    quality = 1.
+    if type(level) is int and 1 <= level <= 80:
+        quality = .3 + .7 * level / 80
+    if isinstance(path, str):
+        actual = PATHS_ZH.get(path, path)
+        if actual in GamePath and actual != spec.path:
+            return quality * .55
+    if type(rank) is int and 1 <= rank <= 5:
+        quality *= 1 + .02 * (rank - 1)
+    return quality
 
 
 def _entry(row, catalog, gender):
@@ -64,14 +107,16 @@ def _entry(row, catalog, gender):
     cone = row.get("light_cone")
     if cone is not None and not isinstance(cone, dict):
         raise ValueError("光锥格式错误")
+    if cone and cone.get("equipped") is False:
+        cone = None
     if not avatar and not hero and name.strip() and path in PATHS_ZH and name.strip() != "三月七":
         raise UnsupportedCharacter
     if not spec or (path and PATHS_ZH.get(path) != spec.path):
         raise ValueError("未知角色或命途不匹配")
     return RosterEntry(spec, level, sum(ratios) / len(ratios) if ratios else .8,
-                       eidolon, 1 if cone else .8, avatar, _durability(row) if "SUSTAIN" in spec.roles else 0.,
+                       eidolon, _cone_quality(cone, spec), avatar, _durability(row) if "SUSTAIN" in spec.roles else 0.,
                        "light_cone" in row and not cone,
-                       "light_cone" in row and not cone and row.get("cone_empty") is True)
+                       "light_cone" in row and not cone and row.get("cone_empty") is True, _panel(row, spec))
 
 
 @dataclass

@@ -14,14 +14,25 @@ RULES = (
     ("FUA_DPS", "FUA_SUB_DPS", 22, "追击副输出"),
     ("DOT_DPS", "DOT_DETONATOR", 35, "持续伤害引爆"),
     ("DEBUFF_DPS", "DEBUFFER", 25, "负面效果"),
-    ("HYPERCARRY_DPS", "ACTION_ADVANCE", 20, "主输出拉条"),
     ("MEMOSPRITE_DPS", "SUMMON_BUFFER", 28, "忆灵增益"),
 )
 
 
 def investment(c):
-    return min(100., 100 * (.35 * min(c.level, 80) / 80 + .35 * c.trace_ratio
-                  + .15 * min(1, c.eidolon / 2) + .15 * c.lc_score) + c.durability)
+    # 四星按六魂补齐基础差距，五星保留前两魂的关键机制预算。
+    stars = (c.eidolon - 6) * 5 / 6 if c.spec.rarity == 4 else 7.5 * min(2, c.eidolon)
+    base = 35 * min(c.level, 80) / 80 + 35 * c.trace_ratio + 15 * c.lc_score
+    return max(0., min(100., base + stars + c.durability + c.panel))
+
+
+def _advance(spec):
+    if Role.HYPERCARRY_DPS not in spec.roles:
+        return 0.
+    if spec.primary_break:
+        return .3
+    if Tag.DOT_DETONATOR in spec.tags or Tag.DOT_DPS in spec.tags:
+        return .5
+    return .7 if Tag.FUA_DPS in spec.tags else 1.
 
 
 _PARTNER_BONUS = 12
@@ -39,7 +50,8 @@ def _traits(spec):
 def _readiness(entry):
     # 只折算低练辅助提供的协同，不对星魂或缺失光锥再扣分。
     if Role.BUFFER in entry.spec.roles or Role.DEBUFFER in entry.spec.roles:
-        return min(1., entry.level / 60, entry.trace_ratio / .6)
+        # 等级和行迹同时不足时分别折算，任一达标后不再额外加分。
+        return min(1., entry.level / 60) * min(1., entry.trace_ratio / .6)
     return 1.
 
 
@@ -153,7 +165,11 @@ class SearchContext:
         self.carry = tuple("HYPERCARRY_DPS" in s.roles for s in specs)
         self.weight = tuple(1.4 if h else .8 if u else 1 for h, u in zip(self.carry, self.sustain))
         self.invested = tuple(investment(c) * w for c, w in zip(self.members, self.weight))
-        self.sp = tuple(s.sp_delta for s in specs)
+        self.sp = tuple(0. if c.id == "Firefly" and c.eidolon >= 1 else c.spec.sp_delta for c in self.members)
+        self.advance = tuple(map(_advance, specs))
+        self.primary_break = sum(1 << i for i, s in enumerate(specs) if s.primary_break)
+        self.jiaoqiu = next((i for i, s in enumerate(specs) if s.id == "Jiaoqiu"), None)
+        self.as_weakness = encounter.mode == "AS" and self.has_weakness
         self.mode = tuple(s.mode_scores.get(encounter.mode, 70) for s in specs)
         self.traits = tuple(map(_traits, specs))
         self.readiness = tuple(map(_readiness, self.members))
@@ -168,6 +184,8 @@ class SearchContext:
                               and not (self.fua_both & (1 << i)))
         self.acheron = next((i for i, s in enumerate(specs) if s.id == "Acheron"), None)
         self.herta = next((i for i, s in enumerate(specs) if s.id == "TheHerta"), None)
+        # 虚构持续刷新群怪，第二位智识能更频繁地为大黑塔叠层。
+        self.erudition_bonus = 35 if encounter.mode == "PF" else 30
         self.nihility = sum(1 << i for i, s in enumerate(specs) if s.path == Path.Nihility)
         self.erudition = sum(1 << i for i, s in enumerate(specs) if s.path == Path.Erudition)
         self.match = tuple(s.element in encounter.weaknesses for s in specs)
@@ -211,6 +229,13 @@ def _synergy(indices, ctx, reasons):
                     a, b = ctx.members[i].spec, ctx.members[j].spec
                     note = "（练度折算）" if bonus < _PARTNER_BONUS else ""
                     reasons.append(f"{a.name_zh}与{b.name_zh}搭档{note} +{bonus:g}")
+    if carries and traits & _TRAIT[Tag.ACTION_ADVANCE]:
+        # 单体拉条按可选的最佳受益主输出计算，只计一份。
+        ready = max(ctx.readiness[i] for i in indices if ctx.traits[i] & _TRAIT[Tag.ACTION_ADVANCE])
+        bonus = 20 * max(map(ctx.advance.__getitem__, indices)) * ready
+        score += bonus
+        if reasons is not None:
+            reasons.append(f"主输出拉条 +{bonus:g}")
     break_bonus = fua_bonus = 0
     for mask, provider, base, label in _RULE_MASKS:
         if traits & mask != mask:
@@ -240,11 +265,21 @@ def _synergy(indices, ctx, reasons):
                 and not seen & ctx.fua_single):
             bonus *= .5
             label += "（缺独立追击辅助，兼任折半）"
+        if provider == _TRAIT[Tag.DOT_DETONATOR]:
+            # 椒丘低魂以负面效果为主，二魂强化持续伤害。独立来源取最佳，避免重复引爆。
+            quality = max(ctx.readiness[i] * (.4 if i == ctx.jiaoqiu and ctx.members[i].eidolon < 2 else 1.)
+                          for i in indices if ctx.traits[i] & _TRAIT[Tag.DOT_DPS])
+            bonus *= quality
+            if quality < 1:
+                label += "（来源折算）"
         if (provider == _TRAIT[Tag.DOT_DETONATOR] and carries > 1
                 and traits & _TRAIT[Tag.DEBUFF_DPS] and not traits & _TRAIT[Tag.DUAL_DPS_SUPPORT]):
             bonus *= .5
             label += "（副体系折半）"
         if is_break or provider == _TRAIT[Tag.SUPER_BREAK_ENABLER]:
+            if not seen & ctx.primary_break:
+                bonus *= .35
+                label += "（兼任击破）"
             break_bonus += bonus
         elif provider == _TRAIT[Tag.FUA_BUFFER] or provider == _TRAIT[Tag.FUA_SUB_DPS]:
             fua_bonus += bonus
@@ -258,10 +293,22 @@ def _synergy(indices, ctx, reasons):
             reasons.append(f"追击与击破并存，次体系折半 -{reduction:g}")
     if ctx.herta in indices and (seen & ctx.erudition).bit_count() >= 2:
         # 已经计过的智识搭档分不再重复给。
-        bonus = max(0, 30 - _PARTNER_BONUS * (ctx.partners[ctx.herta] & ctx.erudition & seen).bit_count())
+        partners = (ctx.partners[ctx.herta] & ctx.erudition & seen).bit_count()
+        bonus = max(0, ctx.erudition_bonus - _PARTNER_BONUS * partners)
         score += bonus
         if reasons is not None:
             reasons.append(f"大黑塔双智识（扣除已有智识搭档分） +{bonus}")
+    has_acheron = ctx.acheron in indices
+    if has_acheron:
+        eidolon = ctx.members[ctx.acheron].eidolon
+        required = 1 if eidolon >= 2 else 2
+        other = (seen & ctx.nihility).bit_count() - 1
+        if ctx.jiaoqiu in indices:
+            # 除椒丘外已满足虚无门槛时，只保留一半额外叠层收益。
+            bonus = (5 if other > required else 10) * ctx.readiness[ctx.jiaoqiu]
+            score += bonus
+            if reasons is not None:
+                reasons.append(f"敌方行动施加负面效果，黄泉叠层 +{bonus:g}")
     if sustains > 1:
         cost = (sustains - 1) * 15
         score -= cost
@@ -275,8 +322,9 @@ def _synergy(indices, ctx, reasons):
     elif carries > 1 and reasons is not None:
         reasons.append("双核辅助在队，免主输出冲突扣分")
     # 单核队高分段压缩重复收益，给最后一位核心搭档留出区间。
-    if score > 90 and carries == 1 and len(indices) == 4:
-        reduction = (score - 90) * .5
+    if score > 80 and carries == 1 and len(indices) == 4:
+        # 基础 20 + 三对搭档 36 + 超击破 30 + 击破辅助 25 = 111，对应满分。
+        reduction = (score - 80) * 11 / 31
         score -= reduction
         if reasons is not None:
             reasons.append(f"单核协同递减 -{reduction:g}")
@@ -284,10 +332,7 @@ def _synergy(indices, ctx, reasons):
     if reasons is not None and score > 100:
         reasons.append(f"协同上限 -{score - 100:g}")
     score = min(100, score)
-    if len(indices) == 4 and ctx.acheron in indices:
-        eidolon = ctx.members[ctx.acheron].eidolon
-        required = 1 if eidolon >= 2 else 2
-        other = (seen & ctx.nihility).bit_count() - 1
+    if len(indices) == 4 and has_acheron:
         cost = max(0, required - other) * 18
         score -= cost
         if reasons is not None:
@@ -314,7 +359,10 @@ def synergy(specs):
 
 
 def _sp_score(net):
-    return max(0, 100 + net * 35) if net < 0 else max(80, 100 - net * 5)
+    if net < 0:
+        # 小额缺口可由初始战技点缓冲，持续每轮缺一点仍扣 35。
+        return max(0, 100 + net * 35 + 5 * max(0, min(-net, 1 + net)))
+    return 100 - min(.5, net) * 5
 
 
 def _sp_rating(net):
@@ -353,6 +401,22 @@ def _eval_score(indices, ctx, *, parts=None, reasons=None):
                             reasons.append("全队命中时，辅助和生存位不再叠加第四份弱点收益")
                 elif reasons is not None:
                     reasons.append("仅靠植弱或无视弱点命中，弱点分为65，同属性辅助不追加分数")
+        if ctx.as_weakness and any(map(ctx.carry.__getitem__, indices)):
+            # 末日保留队伍覆盖，同时单列主输出直接命中、植弱/无视和击破专精。
+            best = 0
+            for i in indices:
+                if ctx.carry[i] and ctx.hit[i]:
+                    points = 18 if ctx.match[i] else 11
+                    if ctx.primary_break & (1 << i):
+                        # 区分主输出单独削韧和队友共同削韧，兼任生存位只计一半。
+                        points += 4 + sum(1 if ctx.sustain[j] else 2 for j in indices
+                                          if ctx.traits[j] & _TRAIT[Tag.BREAK_SUPPORT])
+                    elif ctx.traits[i] & _TRAIT[Tag.BREAK_DPS]:
+                        points += 3
+                    best = max(best, points)
+            elem = min(100., .8 * elem + best)
+            if reasons is not None:
+                reasons.append(f"末日队伍覆盖按八成计，主输出削韧 +{best}")
     net = round(sum(map(ctx.sp.__getitem__, indices)), 8)
     sp = _sp_score(net)
     mode = sum(map(ctx.mode.__getitem__, indices)) / len(indices)
@@ -360,6 +424,8 @@ def _eval_score(indices, ctx, *, parts=None, reasons=None):
         elem, mode = ctx.enemy.adjust(indices, elem, ctx.has_weakness, reasons, mode)
     if parts is not None:
         for i in indices:
+            if ctx.members[i].panel:
+                reasons.append(f"{ctx.members[i].spec.name_zh}面板练度修正 {ctx.members[i].panel:+.1f}")
             if ctx.members[i].durability:
                 reasons.append(f"{ctx.members[i].spec.name_zh}生命防御练度修正 {ctx.members[i].durability:+.1f}（上限100）")
         parts.update(investment=inv, synergy=syn, weakness=elem, sp=sp, mode=mode, rating=_sp_rating(net))

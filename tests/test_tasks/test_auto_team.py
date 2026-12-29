@@ -722,8 +722,13 @@ def test_shared_candidates_leave_full_library_intact(world):
     store = RosterStore(world.uid, "cn")
     original = store.target.read_bytes()
     data = json.loads(original)
-    data.update(complete=False, walk_complete=True, scan_mode="candidates", multi_mode=True,
-                candidate_mode="MOC", candidate_nodes=2)
+    from module.team_builder.models import PATHS_ZH
+    catalog = load_catalog()
+    index = [dict(r, is_trailblazer=False, scan_status="detailed",
+                  path=next(k for k, v in PATHS_ZH.items() if v == catalog.specs[r["name"]].path))
+             for r in data["characters"]]
+    data.update(characters=index, roster_index=index, complete=False, walk_complete=True,
+                scan_mode="candidates", candidate_mode="MOC", candidate_nodes=2)
     store.publish(data, store.revision())
     assert store.target.read_bytes() == original
     assert store.select(load_catalog())[1].complete
@@ -731,7 +736,9 @@ def test_shared_candidates_leave_full_library_intact(world):
     assert challenge.start("purefiction") and challenge.start("apocalyptic")
     assert world.scans == 1
     assert not RosterStore(world.uid, "global").candidates.exists()
-    world.defaults["forgottenhall_stellar_enable"] = True
+    data["characters"] = index[:-1]
+    data["roster_index"] = [*index[:-1], dict(index[-1], scan_status="summary_only")]
+    store.publish(data, store.revision())
     assert challenge.start("memoryofchaos")
     assert world.scans == 2
 
@@ -1162,6 +1169,8 @@ def test_weakness_stop_during_wait(monkeypatch):
 @pytest.mark.parametrize("rows,code,outcome", [
     (None, "settlement_no_frame", None),
     (["挑战结束"], "settlement_unconfirmed", None),
+    (["挑战结束", "击败2个首领", "积分4000", "节点一2000", "节点二2000"], "settlement_as_cleared", True),
+    (["挑战结束", "击败2个首领", "积分4000", "节点一1999", "节点二2001"], "settlement_as_boss_undefeated", False),
     (["挑战胜利"], "settlement_success", True),
     (["挑战胜利", "挑战失败"], "settlement_conflict", None),
     (["积分8400", "节点一5600", "节点二2800", "通关目标", "获得30000分"], "settlement_low_score", False),
@@ -1427,13 +1436,37 @@ def test_as_split_scores_and_boss_target():
     from tasks.challenge.settlement import parse
     rows = ["挑战结束", "积分4030", "节点一", "3525", "节点二", "505",
             "对首领造成总伤害量：25%", "505", "通关目标", "击败2个首领", "星级目标", "获得4000分"]
-    assert parse(rows) == (None, 4030, (3525, 505), 4000)
+    assert parse(rows) == (False, 4030, (3525, 505), 4000)
     assert parse([*rows, "挑战成功"]) == (True, 4030, (3525, 505), 4000)
     assert parse([*rows, "挑战失败"])[0] is False
     assert parse([*rows, "挑战成功", "挑战失败"])[0] is None
     assert parse([*rows, "节点二510"])[2] is None
+    win = ["挑战结束", "积分7121", "节点一3382", "节点二3739", "击败2个首领"]
+    assert parse(win + ["获得4000分"])[0] is True
+    assert parse(win + ["获得7500分"])[0] is True
+    assert parse(win + ["挑战失败"])[0] is False
     rows[5] = "500"
     assert parse(rows)[2] is None
+
+
+@pytest.mark.parametrize("scores,cleared", [((2800, 2200), True), ((3525, 505), False), ((3382, 3739), True)])
+def test_as_boss_clear_independent_of_visible_star_tier(monkeypatch, scores, cleared):
+    from tasks.challenge import settlement
+
+    rows = ["挑战结束", f"积分{sum(scores)}", f"节点一{scores[0]}", f"节点二{scores[1]}",
+            "通关目标", "击败2个首领", "星级目标", "获得6000分"]
+    monkeypatch.setattr(settlement, "_ocr", lambda *args, **kwargs: ("\n".join(rows), ""))
+    monkeypatch.setattr(settlement.task_steps, "save_error_screenshot", Mock(return_value=None))
+    logger = Mock()
+    monkeypatch.setattr(settlement, "log", logger)
+    camera = Mock()
+    camera.take_screenshot.return_value = (_panel([]),)
+    game = Mock()
+    game._room_summary.return_value = "末日幻影"
+    assert settlement.capture(game, camera) == (cleared, scores)
+    assert game.settlement_target == 6000
+    code = "settlement_as_cleared" if cleared else "settlement_as_boss_undefeated"
+    assert code in (logger.info if cleared else logger.warning).call_args_list[0].args[0]
 
 
 def test_as_tight_rows_confirm_independently(monkeypatch):
@@ -1705,7 +1738,7 @@ def test_pf_retry_keeps_strong_side_and_both_settlements(world, monkeypatch, str
     game = world.games[-1]
     attempts = game.attempts(4)
     teams = []
-    rounds = [(5600, 2400), (16960, 800)]
+    rounds = [(16960, 800), (5600, 2400)]
     if strong:
         rounds = [pair[::-1] for pair in rounds]
     for scores in rounds:
@@ -1725,7 +1758,7 @@ def test_pf_retry_keeps_strong_side_and_both_settlements(world, monkeypatch, str
 
 
 @pytest.mark.parametrize("reserve", ["Acheron", None])
-def test_retry_prefers_new_carry_to_sustain_swap(reserve):
+def test_a09_moc_retry_prefers_new_carry_to_sustain_swap(reserve):
     from module.team_builder import DisjointTeamSolver, RosterEntry, load_catalog
     from tasks.challenge.auto_team import _choose
     catalog = load_catalog()
@@ -1768,3 +1801,131 @@ def test_feedback_history_cap_and_success(world, monkeypatch):
     assert data["history"][-1]["success"]
     assert data["history"][-1]["nodes"][0]["waves"] == [[["Fire"]]]
     assert data["history"][-1]["nodes"][0]["effects"] == ["追击"]
+
+
+def test_legacy_multi_mode_flag_cannot_prove_coverage(world):
+    def edit(data):
+        data.update(complete=False, walk_complete=True, scan_mode="candidates",
+                    candidate_mode="MOC", candidate_nodes=2, multi_mode=True)
+    world.edit = edit
+    assert challenge.start("memoryofchaos")
+    assert challenge.start("purefiction")
+    assert world.scans == 2
+
+
+@pytest.mark.parametrize("verified", [1, 9])
+def test_a07_robin_rechecked_traces_reach_roster(tmp_path, verified):
+    from tests.test_tasks.test_character_export import SectionReader
+    from module.team_builder import load_catalog
+    from module.team_builder.adapter import parse_roster
+
+    reader = SectionReader()
+    reader.read_cone_presence = Mock(return_value={"equipped": True})
+    reader.finish_light_cone = Mock(side_effect=character_export.parser.ParseError("光锥"))
+
+    def skills(n):
+        return [{"type": k, "level": n} for k in ("战技", "终结技", "天赋")]
+
+    reader.finish_traces = Mock(side_effect=[(skills(1), []), (skills(verified), [])])
+    job = character_export.CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.configure_smart()
+    job._read_smart(dict(job._current_summary(), name="知更鸟", path="同谐"))
+    entry, = parse_roster(dict(schema_version=1, characters=job.characters), load_catalog()).entries
+    assert reader.finish_traces.call_count == 2
+    assert entry.id == "Robin" and entry.trace_ratio == pytest.approx(verified / 10)
+
+
+def test_a10_a11_pf_target_and_joint_rebuild():
+    from module.team_builder import DisjointTeamSolver, Mode, RosterEntry, load_catalog
+    from tasks.challenge.auto_team import _choose, _weak_node
+    assert _weak_node((5600, 2400)) is None
+    assert _weak_node((16960, 800)) == 1
+    assert _weak_node((16960, 800), Mode.PF, 40000) is None
+    pool = [RosterEntry(load_catalog().resolve(k)) for k in
+            "Firefly Fugue RuanMei Lingsha Acheron Jiaoqiu Pela Gallagher".split()]
+    nodes = [EncounterConfig(Mode.PF, {w}) for w in ("Fire", "Lightning")]
+    solver = DisjointTeamSolver()
+    previous = [t.groups for t in solver.solve_nodes(pool, nodes)[0].teams]
+    result = _choose(pool, nodes, solver, (5600, 2400), previous, {})
+    assert all(t.groups not in previous for t in result.teams)
+
+
+@pytest.mark.parametrize("scores", [(3525, 505), (505, 3525), (2800, 2200)])
+def test_a12_as_score_retry_after_return(world, monkeypatch, scores):
+    from tasks.challenge import apocalyptic, weakness
+    from tasks.base import task_steps
+    from module.team_builder import Role, load_catalog
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(["Fire"]), frozenset(["Lightning"])))
+    monkeypatch.setattr(apocalyptic, "auto", Mock())
+    assert challenge.start("apocalyptic")
+    game = world.games[-1]
+    game.return_to_stage_list = Mock()
+    attempts = game.attempts(3)
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    before = game.last_groups
+    game.begin_room(2)
+    game.node_scores = scores
+    game.settlement_reason = "as_boss_undefeated" if min(scores) < 2000 else "low_score"
+    assert not game._failed_node()
+    record = json.loads(game.history_target.with_suffix(".AS.3.feedback.json").read_text(encoding="utf-8"))
+    assert record["history"][-1]["room"] == scores.index(min(scores)) + 1
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    strong = scores.index(max(scores))
+    assert game.last_groups[strong] == before[strong]
+    assert any(Role.HYPERCARRY_DPS in load_catalog().resolve(k).roles
+               for k in game.last_groups[1-strong] - before[1-strong])
+
+
+def test_as_early_room_one_failure_retries_team_one(world, monkeypatch):
+    from module.team_builder import Role, load_catalog
+    from tasks.base import task_steps
+    from tasks.challenge import apocalyptic, settlement, weakness
+
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(apocalyptic.time, "sleep", lambda _: None)
+    monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(["Fire"]), frozenset(["Lightning"])))
+    camera = Mock()
+    camera.find_element.side_effect = lambda image, *_: image.endswith("/back.png")
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+
+    def capture(game, _camera):
+        game.node_scores = (505, 0)
+        game.settlement_reason = "as_boss_undefeated"
+        return False, game.node_scores
+
+    monkeypatch.setattr(settlement, "capture", capture)
+    assert challenge.start("apocalyptic")
+    game = world.games[-1]
+    game.return_to_stage_list = Mock()
+    attempts = game.attempts(3)
+    assert next(attempts)
+    game.refresh_teams(game, Mock(), 2)
+    before = game.last_groups
+    game.begin_room(1)
+
+    assert game.check_fight(60) is False
+    game.return_to_stage_list.assert_called_once()
+    record = json.loads(game.history_target.with_suffix(".AS.3.feedback.json").read_text(encoding="utf-8"))
+    assert record["history"][-1]["room"] == 1
+    assert game.joint_retry is None
+    assert next(attempts)
+    assert game.retry_room == 1
+    game.refresh_teams(game, Mock(), 2)
+    assert game.last_groups[1] == before[1]
+    assert any(Role.HYPERCARRY_DPS in load_catalog().resolve(k).roles
+               for k in game.last_groups[0] - before[0])
+
+
+def test_a13_recent_failure_changes_core_when_close():
+    from module.team_builder import DisjointTeamSolver, RosterEntry, load_catalog
+    from tasks.challenge.auto_team import _choose
+    pool = [RosterEntry(load_catalog().resolve(k)) for k in
+            "Firefly Fugue RuanMei Lingsha Arlan Saber Asta Hanya Bailu Natasha".split()]
+    nodes = [EncounterConfig(locked_ids=frozenset(x.id for x in pool[:4])), EncounterConfig()]
+    solver = DisjointTeamSolver()
+    previous = solver.solve_nodes(pool, nodes)[0].teams[1].groups
+    new = _choose(pool, nodes, solver, None, (), {2: previous}).teams[1].groups
+    assert (new - previous) & {"Arlan", "Saber"}

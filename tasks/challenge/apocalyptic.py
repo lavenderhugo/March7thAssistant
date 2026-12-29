@@ -349,8 +349,17 @@ class Apocalyptic(BaseChallenge):
             if getattr(self, "room", None):
                 self.return_to_stage_list()
                 self.settled = True
+                failed_room = self.room
+                if self.room == 2 and self.node_scores and self.settlement_reason in (
+                    "as_boss_undefeated", "low_score", "failure"
+                ):
+                    from .auto_team import _weak_node
+                    from module.team_builder import Mode
+                    self.joint_retry = self.node_scores
+                    weak = _weak_node(self.node_scores, Mode.AS)
+                    failed_room = 0 if weak is None else weak + 1
                 if getattr(self, "remember_result", None):
-                    self.remember_result(self.room, False)
+                    self.remember_result(failed_room, False)
         return False
 
     def check_fight(self, timeout, *, final=False):

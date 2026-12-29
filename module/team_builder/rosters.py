@@ -164,6 +164,49 @@ class RosterStore:
         return data
 
 
+def character_key(row):
+    # 开拓者昵称可能读不到，按命途核对同一形态。
+    return (None if row.get("is_trailblazer") else row["name"], row.get("path", ""))
+
+
+def detail_targets(rows, catalog, mode, nodes):
+    from .candidates import shortlist
+    from .models import Role
+
+    pool = parse_roster(dict(schema_version=1, characters=rows), catalog)
+    chosen = shortlist(pool.entries, mode, nodes)
+    support = {Role.BUFFER, Role.DEBUFFER, Role.SUSTAIN}
+    chosen.update(e.id for e in pool.entries if e.level >= 70 and support.intersection(e.spec.roles))
+    targets = set()
+    for row in rows:
+        spec = catalog.resolve(row["name"], path=row["path"], trailblazer=row["is_trailblazer"])
+        if row["level"] == 80 or (spec and spec.id in chosen):
+            targets.add(character_key(row))
+    return targets
+
+
+def covers_candidates(data, catalog, mode, nodes):
+    # 旧 multi_mode 只表示预留了其他模式的少数名额，无法证明覆盖。
+    index = data.get("roster_index")
+    if (data.get("walk_complete") is not True or data.get("failed") != []
+            or not isinstance(index, list) or not 0 < len(index) <= 512):
+        return False
+    pool = parse_roster(dict(schema_version=1, characters=index), catalog)
+    if pool.invalid_count or any(not isinstance(r.get("name"), str) or not isinstance(r.get("path"), str)
+                                 or type(r.get("is_trailblazer")) is not bool for r in index):
+        return False
+    details = {character_key(r): r["level"] for r in data["characters"]}
+    for row in index:
+        statuses = ("detailed", "reused") if character_key(row) in details else ("summary_only",)
+        if row.get("scan_status") not in statuses:
+            return False
+    known = {character_key(r): r["level"] for r in index}
+    if len(known) != len(index) or not details.items() <= known.items():
+        return False
+    required = detail_targets(index, catalog, mode, nodes)
+    return bool(required) and required <= details.keys()
+
+
 def valid_time(report):
     try:
         return datetime.fromisoformat(report.exported_at) <= datetime.now(timezone.utc)
