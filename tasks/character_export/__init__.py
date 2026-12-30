@@ -175,8 +175,12 @@ class CharacterExport:
         self.interrupted_character = False
         self._backfill_previous = {}
         self._stat_validation = {}
+        self._owner = None
 
     def run(self):
+        from module.accounts.layers import current_owner
+
+        self._owner = current_owner()
         try:
             complete = self._walk_with_restarts()
             if self.backfill and self.characters:
@@ -473,6 +477,11 @@ class CharacterExport:
             "characters": self.characters,
             "failed": [{"name": item["name"], "path": item["path"]} for item in self.failed],
         }
+        if complete and self._owner:
+            from module.accounts.layers import current_owner, make_shared_state_claim
+
+            if current_owner() == self._owner:
+                data["owner"] = make_shared_state_claim(*self._owner)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         temporary = f"{path}.tmp"
         with open(temporary, "w", encoding="utf-8") as file:

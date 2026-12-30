@@ -21,7 +21,8 @@ class PureFiction(BaseChallenge):
 
     def run(self):
         '''执行挑战'''
-        self.stellar.validate_teams()
+        if self.auto_team is None:
+            self.stellar.validate_teams()
         log.hr(f"准备{self.name}", 0)
         self._prepare_skipped = False
         success = True
@@ -132,27 +133,26 @@ class PureFiction(BaseChallenge):
                 return False
 
             # 准备关卡
-            if not self.prepare_level(status):
-                log.error("配置队伍失败")
-                return False
-
-            if not self.start_level():
-                log.error("开始关卡失败")
+            if not self.start_regular_level(level, status):
                 return False
 
             # 开始战斗
-            if self.start_battle(status):
+            if self.run_regular_battle(status):
                 self.max_level = level
                 return True
             else:
                 log.error("战斗失败")
+                if self.auto_team and self.auto_team.outcome.state != "confirmed_loss":
+                    return False
 
         return False
 
     def prepare_level(self, status):
         '''配置队伍'''
         if auto.find_element("./assets/images/forgottenhall/team1.png", "image", 0.8, max_retries=10, crop=(592.0 / 1920, 556.0 / 1080, 256.0 / 1920, 424.0 / 1080)):
-            if status:
+            if self.auto_team and not self.configure_auto_teams(status):
+                return False
+            if status or self.auto_team:
                 auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
                 time.sleep(0.5)
                 self.character_list.begin(self.team1, self.team2)
@@ -191,6 +191,8 @@ class PureFiction(BaseChallenge):
         '''开始战斗'''
         for i in [1, 2]:
             log.info(f"进入第{i}间")
+            if self.auto_team:
+                self.auto_team.node = i
             self.use_technique_and_attack_monster(getattr(self, f"team{i if status else 3 - i}"))
 
             if self.check_fight(30 * 60, final=(i == 2)):
@@ -226,8 +228,9 @@ class PureFiction(BaseChallenge):
                     failed = bool(
                         auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True)
                         or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9))
+                    succeeded = self.auto_team.settle(auto, failed) if self.auto_team else not failed
                     self.return_to_stage_list()
-                    return not failed
+                    return succeeded
                 # 仅前一间可以等待下一间准备画面；最后一间必须等到结算返回按钮。
                 if not final and auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000,
                                                    crop=(0, 0, 300 / 1920, 300 / 1080)):

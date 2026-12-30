@@ -16067,3 +16067,11 @@ msgstr "The character export is incomplete ({failed_count} failed reads). Export
 #: app/team_builder_dialog.py:166
 msgid "无法确定开拓者性别，已跳过该角色。请先在当前配置中选择对应的开拓者头像。"
 msgstr "The Trailblazer was skipped because their gender could not be determined. Select the correct Trailblazer portrait in the current team settings first."
+
+#: app/challenge_config_dialog.py:80
+msgid "智能自动配队"
+msgstr "Automatic team building"
+
+#: app/challenge_config_dialog.py:327
+msgid "仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"
+msgstr "Regular mode on the local client only. Export the current account’s full character details first. The export is valid for 24 hours."

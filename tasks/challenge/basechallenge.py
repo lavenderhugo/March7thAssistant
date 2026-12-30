@@ -16,6 +16,7 @@ class BaseChallenge(ABC):
         self.hotkey_technique = hotkey_technique
         self.auto_battle_detect_enable = auto_battle_detect_enable
         self.max_level = 0
+        self.auto_team = None
         self.max_star = 3
         self.character_list = CharacterList(auto)
         self._prepare_skipped = False
@@ -40,6 +41,32 @@ class BaseChallenge(ABC):
     def prepare_level(self):
         '''配置队伍'''
         raise NotImplementedError
+
+    def start_regular_level(self, level, first):
+        if self.auto_team:
+            self.auto_team.level = level
+        if not self.prepare_level(first):
+            log.error("配置队伍失败")
+            return False
+        if self.auto_team and not self.auto_team.check_owner():
+            return False
+        if not self.start_level():
+            log.error("开始关卡失败")
+            return False
+        return True
+
+    def configure_auto_teams(self, first):
+        teams = self.auto_team.prepare(auto, first)
+        if not teams:
+            return False
+        self.team1, self.team2 = teams
+        return True
+
+    def run_regular_battle(self, first):
+        if self.auto_team is None:
+            return self.start_battle(first)
+        # 自动重试已重新选人，不能再交换两队。仅结算确认胜利才记为通关。
+        return self.start_battle(True) and self.auto_team.outcome.state == "confirmed_win"
 
     def start_level(self):
         '''开始关卡'''

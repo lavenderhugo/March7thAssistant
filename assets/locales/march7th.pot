@@ -14940,3 +14940,11 @@ msgstr ""
 #: app/team_builder_dialog.py:166
 msgid "无法确定开拓者性别，已跳过该角色。请先在当前配置中选择对应的开拓者头像。"
 msgstr ""
+
+#: app/challenge_config_dialog.py:80
+msgid "智能自动配队"
+msgstr ""
+
+#: app/challenge_config_dialog.py:327
+msgid "仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"
+msgstr ""

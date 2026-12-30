@@ -47,6 +47,24 @@ class ChallengeManager:
         game_mode = self.game_modes.get(mode)
         if mode == "memoryone":
             return game_mode.run(count)
+        prefix = "forgottenhall" if mode == "memoryofchaos" else mode
+        if cfg.get_value(f"{prefix}_team_source", "manual") == "auto":
+            from module.logger import log
+            if game_mode.stellar.enabled:
+                log.error("智能自动配队仅支持常规模式，请关闭星启模式或改用手动配队")
+                return False
+            try:
+                from .auto_team import AutoTeam
+                game_mode.auto_team = AutoTeam.create(mode)
+            except (ImportError, OSError, ValueError) as exc:
+                log.error(f"无法加载智能自动配队，请检查安装或改用手动配队：{exc}")
+                return False
+            manual = game_mode.team1, game_mode.team2
+            try:
+                return game_mode.run()
+            finally:
+                game_mode.team1, game_mode.team2 = manual
+                game_mode.auto_team = None
         return game_mode.run()
 
 

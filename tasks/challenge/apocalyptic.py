@@ -21,7 +21,8 @@ class Apocalyptic(BaseChallenge):
 
     def run(self):
         '''执行挑战'''
-        self.stellar.validate_teams()
+        if self.auto_team is None:
+            self.stellar.validate_teams()
         log.hr(f"准备{self.name}", 0)
         self._prepare_skipped = False
         success = True
@@ -153,21 +154,21 @@ class Apocalyptic(BaseChallenge):
                 return False
 
             # 准备关卡
-            if not self.prepare_level(status):
-                log.error("配置队伍失败")
-                return False
-
-            if not self.start_level():
-                log.error("开始关卡失败")
+            if not self.start_regular_level(level, status):
                 return False
 
             # 开始战斗
-            if self.start_battle(status):
+            if self.run_regular_battle(status):
                 self.max_level = level
                 log.info("战斗完成")
                 return True
             else:
                 log.error("战斗失败")
+                if self.auto_team:
+                    if self.auto_team.outcome.state != "confirmed_loss":
+                        return False
+                    if status:
+                        self.return_to_stage_list()
 
         return False
 
@@ -224,7 +225,9 @@ class Apocalyptic(BaseChallenge):
         '''配置队伍'''
         # if auto.find_element("./assets/images/forgottenhall/team1.png", "image", 0.8, max_retries=10, crop=(592.0 / 1920, 556.0 / 1080, 256.0 / 1920, 424.0 / 1080)):
         if auto.find_element("节点一", "text", max_retries=20, crop=(963.0 / 1920, 209.0 / 1080, 798.0 / 1920, 252.0 / 1080), include=True):
-            if status:
+            if self.auto_team and not self.configure_auto_teams(status):
+                return False
+            if status or self.auto_team:
                 auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(1280.0 / 1920, 115.0 / 1080, 215.0 / 1920, 59.0 / 1080))
                 time.sleep(0.5)
                 self.character_list.begin(self.team1, self.team2)
@@ -293,6 +296,8 @@ class Apocalyptic(BaseChallenge):
         '''开始战斗'''
         for i in [1, 2]:
             log.info(f"进入第{i}间")
+            if self.auto_team:
+                self.auto_team.node = i
             self.use_technique_and_attack_monster(getattr(self, f"team{i if status else 3 - i}"))
 
             if self.check_fight(30 * 60):
@@ -316,6 +321,8 @@ class Apocalyptic(BaseChallenge):
             if auto.find_element("./assets/images/apocalyptic/next_node.png", "image", 0.9):
                 # 挑战失败
                 if auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9):
+                    if self.auto_team:
+                        self.auto_team.settle(auto, True)
                     auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10)
                     return False
                 # 前往下一节点
@@ -324,14 +331,17 @@ class Apocalyptic(BaseChallenge):
                     return True
             elif auto.find_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
                 # 挑战失败
-                if auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9):
+                failed = auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9)
+                if self.auto_team:
+                    succeeded = self.auto_team.settle(auto, failed)
+                if failed:
                     auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10)
                     return False
                 else:
                     auto.click_element("挑战结束", "text", max_retries=10, crop=(0, 0, 1, 1), include=True)
                     time.sleep(2)
                     if auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
-                        return True
+                        return succeeded if self.auto_team else True
                     else:
                         return False
             elif self.auto_battle_detect_enable and auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.8, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)):

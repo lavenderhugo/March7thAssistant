@@ -149,6 +149,31 @@ def claim_matches(claim, uid, *, game_path=""):
     return True
 
 
+def current_owner():
+    """仅为可核对的本地客户端提供角色导出归属。"""
+    if sys.platform != "win32":
+        return None
+    from module.config import cfg
+    from module.config.platform import get_control_backend
+    from . import runtime
+    from .errors import AccountError
+
+    try:
+        if get_control_backend(cfg) != "local":
+            return None
+        path = cfg.game_path
+        server = server_for_path(path)
+        if cfg._account_layer and cfg._account_layer.row["server"] != server:
+            return None
+        runtime.check_client(path, require_running=True)
+        uid = runtime.current_login(path, strict=True)
+    except (AccountError, OSError, ValueError):
+        return None
+    if not uid or server not in ("cn", "global") or cfg.bound_account not in (None, str(uid)):
+        return None
+    return str(uid), server
+
+
 def verify_shared_state_claim(claim, game_path=""):
     """在单账号共享进度写入时核实当前登录身份，不符或无法确认时返回 False。"""
     if sys.platform != "win32" or parse_shared_state_claim(claim) is None:

@@ -23,7 +23,8 @@ class MemoryOfChaos(BaseChallenge):
 
     def run(self):
         '''执行挑战'''
-        self.stellar.validate_teams()
+        if self.auto_team is None:
+            self.stellar.validate_teams()
         log.hr(f"准备{self.name}", 0)
         self._prepare_skipped = False
         success = True
@@ -156,27 +157,26 @@ class MemoryOfChaos(BaseChallenge):
                 return False
 
             # 准备关卡
-            if not self.prepare_level(status):
-                log.error("配置队伍失败")
-                return False
-
-            if not self.start_level():
-                log.error("开始关卡失败")
+            if not self.start_regular_level(level, status):
                 return False
 
             # 开始战斗
-            if self.start_battle(status):
+            if self.run_regular_battle(status):
                 self.max_level = level
                 return True
             else:
                 log.error("战斗失败")
+                if self.auto_team and self.auto_team.outcome.state != "confirmed_loss":
+                    return False
 
         return False
 
     def prepare_level(self, status):
         '''配置队伍'''
         if auto.find_element("./assets/images/forgottenhall/team1.png", "image", 0.8, max_retries=10, crop=(592.0 / 1920, 556.0 / 1080, 256.0 / 1920, 424.0 / 1080)):
-            if status:
+            if self.auto_team and not self.configure_auto_teams(status):
+                return False
+            if status or self.auto_team:
                 auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
                 time.sleep(0.5)
                 self.character_list.begin(self.team1, self.team2)
@@ -202,6 +202,8 @@ class MemoryOfChaos(BaseChallenge):
         '''开始战斗'''
         for i in [1, 2]:
             log.info(f"进入第{i}间")
+            if self.auto_team:
+                self.auto_team.node = i
             self.use_technique_and_attack_monster(getattr(self, f"team{i if status else 3 - i}"))
 
             if not self.check_fight(30 * 60, first_room=(i == 1)):
@@ -230,6 +232,10 @@ class MemoryOfChaos(BaseChallenge):
 
                 failed = auto.find_element("./assets/images/forgottenhall/again.png", "image", 0.9)
                 paused = not failed and auto.find_element("./assets/images/forgottenhall/pause.png", "image", 0.9)
+                if self.auto_team and not paused:
+                    succeeded = self.auto_team.settle(auto, failed)
+                    self.return_to_stage_list()
+                    return succeeded
                 self.return_to_stage_list(confirm_exit=bool(paused))
                 # 第一间就退回列表时，不能在列表上执行第二队的开怪操作。
                 return not (first_room or failed or paused)

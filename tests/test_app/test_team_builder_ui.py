@@ -257,3 +257,22 @@ def test_preset_mode_disables_preview(editor):
     assert dialog.is_preset_mode() and not dialog.builder_button.isEnabled()
     dialog.team_mode.setCurrentIndex(dialog.team_mode.findData(False))
     assert dialog.builder_button.isEnabled()
+
+
+def test_auto_preserves_manual_drafts(editor, qtbot):
+    parent, dialog, config = editor
+    assert not dialog.auto_team.isChecked()
+    before = dialog.values()
+    for rows in dialog.team_rows:
+        for character, _ in rows:
+            character.setCurrentText("")
+    dialog.auto_team.setChecked(True)
+    assert not dialog.builder_button.isEnabled()
+    with qtbot.waitSignal(dialog.accepted, timeout=2000):
+        dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    changes = dialog.values()
+    assert changes["purefiction_team_source"] == "auto"
+    for i in range(1, 4):
+        key = f"purefiction_team{i}"
+        assert key not in changes and before[key]

@@ -77,6 +77,15 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
             self.stellar_enable.setChecked(bool(cfg.get_value(f"{prefix}_stellar_enable", False)))
             layout.addWidget(self.stellar_enable)
 
+        self.auto_team = CheckBox(tr("智能自动配队"), content)
+        self.auto_team.setChecked(cfg.get_value(f"{prefix}_team_source", "manual") == "auto")
+        layout.addWidget(self.auto_team)
+        if self.stellar_enable is not None:
+            self.auto_team.setEnabled(self.auto_team.isChecked() or not self.stellar_enable.isChecked())
+            self.stellar_enable.toggled.connect(self.auto_team.setDisabled)
+            self.stellar_enable.setDisabled(self.auto_team.isChecked())
+            self.auto_team.toggled.connect(self.stellar_enable.setDisabled)
+
         self._presets = normalize_preset_library(cfg.get_value("challenge_preset_teams", []))
         mode_row = QHBoxLayout()
         mode_row.addWidget(BodyLabel(tr("配队方式"), content))
@@ -195,6 +204,7 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         self.notice_label = BodyLabel(tr("每个队伍只允许一名角色配置为“秘技 / 开怪”"), content)
         self.notice_label.setWordWrap(True)
         layout.addWidget(self.notice_label)
+        self.auto_team.toggled.connect(self._update_team_mode)
         self._update_team_mode()
         self.select_team(0)
 
@@ -302,7 +312,10 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
 
     def _update_team_mode(self):
         preset_mode = self.is_preset_mode()
-        self.builder_button.setEnabled(not preset_mode)
+        automatic = self.auto_team.isChecked()
+        for widget in (self.team_mode, self.manage_presets_button, self.tabs, self.pages, self.swap):
+            widget.setDisabled(automatic)
+        self.builder_button.setEnabled(not preset_mode and not automatic)
         self.manage_presets_button.setVisible(preset_mode)
         for index, (char_widgets, header_widgets) in enumerate(zip(self._character_widgets, self._preset_header_widgets)):
             for widget in char_widgets:
@@ -310,6 +323,9 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
             for widget in header_widgets:
                 widget.setVisible(preset_mode)
             self._refresh_preset_preview(index)
+        if automatic:
+            self.notice_label.setText(tr("仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"))
+            return
         self.notice_label.setText(
             tr("选择游戏内预设编队后可直接调整各号位秘技顺序；每个队伍只允许一名角色配置为“秘技 / 开怪”")
             if preset_mode else tr("每个队伍只允许一名角色配置为“秘技 / 开怪”")
@@ -376,11 +392,15 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         values = {f"{self.prefix}_level": [self.first_level.value(), self.last_level.value()]}
         if self.stellar_enable is not None:
             values[f"{self.prefix}_stellar_enable"] = self.stellar_enable.isChecked()
+        values[f"{self.prefix}_team_source"] = "auto" if self.auto_team.isChecked() else "manual"
+        if self.auto_team.isChecked():
+            return values
         values[f"{self.prefix}_preset_enable"] = self.is_preset_mode()
         for index, combo in enumerate(self.preset_combos, 1):
             values[f"{self.prefix}_preset_team{index}"] = str(combo.currentData() or "").strip()
         if self.is_preset_mode():
             values["challenge_preset_teams"] = deepcopy(self._presets)
+            return values
         for index, rows in enumerate(self.team_rows, 1):
             team = [[reverse.get(character.text(), character.text()), technique.currentData()]
                     for character, technique in rows if character.text().strip()]
@@ -421,9 +441,14 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         return True
 
     def accept(self):
-        if self.validate_inputs():
-            _cleanup_infobars(self)
-            super().accept()
+        if self.auto_team.isChecked():
+            if self.first_level.value() > self.last_level.value():
+                show_input_warning(self, tr("关卡范围的起始值不能大于结束值。"))
+                return
+        elif not self.validate_inputs():
+            return
+        _cleanup_infobars(self)
+        super().accept()
 
     def reject(self):
         _cleanup_infobars(self)
@@ -448,7 +473,9 @@ class ChallengeConfigCard(SettingCard):
         if self.prefix in ("purefiction", "forgottenhall", "apocalyptic"):
             mode = tr("星启模式") if cfg.get_value(f"{self.prefix}_stellar_enable", False) else tr("常规模式")
             description += f" · {mode}"
-            if cfg.get_value(f"{self.prefix}_preset_enable", False):
+            if cfg.get_value(f"{self.prefix}_team_source", "manual") == "auto":
+                description += f" · {tr('智能自动配队')}"
+            elif cfg.get_value(f"{self.prefix}_preset_enable", False):
                 description += f" · {tr('预设编队')}"
         self.contentLabel.setText(description)
 

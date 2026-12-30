@@ -362,6 +362,7 @@ challenge_preset_sync_timestamp: 0 # 上次同步游戏内预设编队的时间�
 # 忘却之庭配置
 forgottenhall_enable: false # 是否启用混沌回忆功能。true 开启，false 关闭。
 forgottenhall_stellar_enable: false # 是否启用混沌回忆星启模式；默认使用常规模式。
+forgottenhall_team_source: "manual" # 常规模式配队来源，auto 启用智能自动配队。
 forgottenhall_preset_enable: false # 是否改用游戏内预设编队配队；默认关闭以兼容按角色选人。
 forgottenhall_preset_team1: "" # 混沌回忆队伍1使用的预设编队名称（来自 challenge_preset_teams）。
 forgottenhall_preset_team2: "" # 混沌回忆队伍2使用的预设编队名称。
@@ -398,6 +399,7 @@ forgottenhall_timestamp: 0 # 上次运行混沌回忆的时间戳，用于记录
 # 虚构叙事配置
 purefiction_enable: false # 是否启用虚构叙事功能。true 开启，false 关闭。
 purefiction_stellar_enable: false # 是否启用虚构叙事星启模式；默认使用常规模式。
+purefiction_team_source: "manual" # 常规模式配队来源，auto 启用智能自动配队。
 purefiction_preset_enable: false # 是否改用游戏内预设编队配队；默认关闭以兼容按角色选人。
 purefiction_preset_team1: "" # 虚构叙事队伍1使用的预设编队名称（来自 challenge_preset_teams）。
 purefiction_preset_team2: "" # 虚构叙事队伍2使用的预设编队名称。
@@ -434,6 +436,7 @@ purefiction_timestamp: 0 # 上次运行虚构叙事的时间戳，用于记录�
 # 末日幻影配置
 apocalyptic_enable: false # 是否启用末日幻影功能。true 开启，false 关闭。
 apocalyptic_stellar_enable: false # 是否启用末日幻影星启模式；默认使用常规模式。
+apocalyptic_team_source: "manual" # 常规模式配队来源，auto 启用智能自动配队。
 apocalyptic_preset_enable: false # 是否改用游戏内预设编队配队；默认关闭以兼容按角色选人。
 apocalyptic_preset_team1: "" # 末日幻影队伍1使用的预设编队名称（来自 challenge_preset_teams）。
 apocalyptic_preset_team2: "" # 末日幻影队伍2使用的预设编队名称。

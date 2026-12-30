@@ -15128,3 +15128,11 @@ msgstr "角色导出不完整（读取失败 {failed_count} 条）。可重新�
 #: app/team_builder_dialog.py:166
 msgid "无法确定开拓者性别，已跳过该角色。请先在当前配置中选择对应的开拓者头像。"
 msgstr "无法确定开拓者性别，已跳过该角色。请先在当前配置中选择对应的开拓者头像。"
+
+#: app/challenge_config_dialog.py:80
+msgid "智能自动配队"
+msgstr "智能自动配队"
+
+#: app/challenge_config_dialog.py:327
+msgid "仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"
+msgstr "仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"
