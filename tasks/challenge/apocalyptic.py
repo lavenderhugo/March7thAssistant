@@ -453,12 +453,7 @@ class Apocalyptic(BaseChallenge):
         raise RuntimeError("等待末日幻影星启最终结算超时")
 
     def click_message_box(self):
-        '''等待游戏加载并点击弹窗'''
-        if auto.find_element("处关闭", "text", max_retries=10, crop=(855.0 / 1920, 784.0 / 1080, 211.0 / 1920, 41.0 / 1080), include=True):            # 关闭弹窗
-            auto.press_key("esc")
-            time.sleep(1)
-        else:
-            log.error(f"click error")
+        self._wait_entry_dialog(auto, close_crop=(855/1920, 784/1080, 211/1920, 41/1080))
 
     @staticmethod
     def _on_stage_list():

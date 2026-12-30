@@ -3,7 +3,7 @@ from typing import Optional
 from PIL import Image, ImageChops, ImageStat
 from module.automation import auto
 from module.automation.input_base import GameWindowLost, InputInterrupted
-from module.automation.automation import screenshot_retry_timeout
+from module.automation.automation import _STALE_CLICK_SCREENSHOT_AGE, screenshot_retry_timeout
 from module.game.adb_transport import AdbError
 from module.logger import log
 from .character_list import CharacterList
@@ -162,7 +162,7 @@ class BaseChallenge:
     @staticmethod
     def _prepare_hud(camera, *, deadline=None):
         match = _probe(camera, "./assets/images/purefiction/prepare_fight.png", "image", 200000,
-                       crop=(0, 0, 300 / 1920, 300 / 1080), deadline=deadline)
+                       crop=(0, 0, 300 / 1920, 300 / 1080), max_retries=1, deadline=deadline)
         return match is True or isinstance(match, tuple)
 
     def _overworld(self, camera, *, deadline=None):
@@ -449,12 +449,78 @@ class BaseChallenge:
         return True
 
     def click_message_box(self):
-        '''等待游戏加载并点击弹窗'''
-        if auto.find_element("空白", "text", max_retries=120, crop=(12.0 / 1920, 731.0 / 1080, 1904.0 / 1920, 280.0 / 1080), include=True):
-            time.sleep(1)
-            # 关闭弹窗
-            auto.press_key("esc")
-            time.sleep(1)
+        self._wait_entry_dialog(auto)
+
+    def _wait_entry_dialog(self, camera, close_crop=None):
+        deadline = monotonic() + 40
+        world_frames = close_attempts = cancel_attempts = 0
+        close_clicked = False
+        dialog = (.25, .3, .5, .4)
+        find = partial(_probe, camera, max_retries=1, include=True)
+
+        def checkpoint():
+            nonlocal deadline
+            paused_at = monotonic()
+            pause_ctl.checkpoint()
+            deadline += monotonic() - paused_at
+
+        def can_click(pos, crop, paused_before):
+            checkpoint()
+            if monotonic() >= deadline:
+                return False
+            age = getattr(camera, "screenshot_age", None)
+            paused_after = pause_ctl.paused_seconds
+            if paused_after != paused_before or (isinstance(age, (int, float)) and age >= _STALE_CLICK_SCREENSHOT_AGE):
+                # 与 Automation.click_element 一致，慢 OCR 后只复核画面，不重复识别。
+                if camera._recheck_stale_text_click(pos, crop, False, None, True) is None:
+                    return False
+                return pause_ctl.paused_seconds == paused_after and monotonic() < deadline
+            return True
+
+        while monotonic() < deadline:
+            checkpoint()
+            delay = .3
+            try:
+                paused_before = pause_ctl.paused_seconds
+                crop = close_crop
+                pos = crop and find("处关闭", "text", crop=crop)
+                if not pos:
+                    crop = (12/1920, 731/1080, 1904/1920, 280/1080)
+                    pos = find("空白", "text", crop=crop)
+                if pos:
+                    world_frames = 0
+                    if close_attempts < 3 and can_click(pos, crop, paused_before):
+                        close_attempts += 1
+                        log.info("发现进关弹窗，点击关闭")
+                        close_clicked = camera.click_element_with_pos(pos) is not False
+                        delay = .9
+                elif find("是否终止挑战", "text", crop=dialog):
+                    world_frames = 0
+                    close_clicked = False
+                    if cancel_attempts < 3:
+                        cancel = find("取消", "text", crop=dialog, include=False)
+                        if cancel and can_click(cancel, dialog, paused_before):
+                            cancel_attempts += 1
+                            log.info("发现终止挑战提示，点击取消")
+                            camera.click_element_with_pos(cancel)
+                            delay = .9
+                elif close_clicked:
+                    return
+                elif self._prepare_hud(camera) or find("查看详情", "text", crop=(0, .16, .19, .15)):
+                    world_frames += 1
+                    if world_frames >= 2:
+                        log.info("已进入副本大世界，结束弹窗等待")
+                        return
+                else:
+                    world_frames = 0
+            except _FrameUnavailable as exc:
+                # 后台零秒取帧会将暂时不可见标为 frame_only，真正的输入中断必须上抛。
+                cause = exc.__cause__
+                if isinstance(cause, InputInterrupted) and not getattr(cause, "frame_only", False):
+                    raise cause
+                world_frames = 0
+            time.sleep(max(0, min(delay, deadline - monotonic())))
+        log.warning("等待进关弹窗超时")
 
     def use_technique_and_attack_monster(self, team):
         '''使用秘技并攻击怪物'''
