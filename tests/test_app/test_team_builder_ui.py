@@ -190,6 +190,7 @@ def apply_preview(dialog, accept):
         child = dialog.findChild(ui.TeamBuilderDialog)
         if child is not None and child.apply_button.isEnabled():
             selected.extend(child._preview)
+            timer.stop()
             if accept:
                 child.apply_button.click()
             else:
