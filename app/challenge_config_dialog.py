@@ -163,20 +163,26 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         return RosterStore(*identity(cfg))
 
     def ownership(self, report):
+        from module.accounts.layers import bound_client, parse_shared_state_claim
         from module.team_builder import roster_ownership
+        from module.team_builder.rosters import identity
 
-        uid = cfg.bound_account
-        game_path = cfg.get_value("game_path", "")
-        if not uid and game_path and report.account_claim:
-            from module.accounts import runtime
-            from module.config.platform import get_control_backend
-
-            try:
-                if get_control_backend(cfg) == "local":
-                    uid = runtime.current_login(game_path, strict=False)
-            except Exception:
-                return "unknown"
+        uid, server = identity(cfg)
+        client = bound_client(cfg)
+        game_path = client[1] if client else cfg.get_value("game_path", "")
+        claim = parse_shared_state_claim(report.account_claim)
+        if client and claim and claim[1] != server:
+            return "mismatch"
         return roster_ownership(report, uid, game_path=game_path)
+
+    def client_problem(self):
+        from module.accounts import runtime
+        from module.accounts.layers import bound_client
+
+        client = bound_client(cfg)
+        if client and runtime.server_for_path(client[1]) != client[0]:
+            return tr("游戏路径与绑定账号的区服不一致，请检查账号设置。")
+        return ""
 
     def save_problem(self):
         if reason := self.write_problem():

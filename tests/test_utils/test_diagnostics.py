@@ -553,3 +553,23 @@ def test_verified_single_login_and_private_salt(root, monkeypatch):
                 assert salt.name not in name and secret not in archive.read(name)
             if path == single:
                 assert json.loads(archive.read("manifest.json"))["account_fingerprint"] == key
+
+
+def test_run_keeps_separate_mode_scans(root, monkeypatch):
+    from utils import edition
+    from module.team_builder.rosters import record_scan
+    monkeypatch.setattr(edition, "SMART_TEAM", True)
+    run(root)
+    monkeypatch.setattr(runs, "_current_session", runs.RunSession(runs.load_run(RID)))
+    for mode, level in (("MOC", 80), ("PF", 70), ("AS", 60)):
+        record_scan(dict(characters=[dict(name="流萤", level=level)], complete=True), "cache", mode)
+    (root / "logs/runs" / f"{RID}.AS.scan").write_bytes(b"changed")
+    path, _ = data_backup.run_diagnostics(RID)
+    with zipfile.ZipFile(path) as z:
+        assert json.loads(z.read("manifest.json"))["scan"]
+        for mode, level in (("MOC", 80), ("PF", 70)):
+            assert json.loads(z.read(f"characters.{mode}.json"))["characters"][0]["level"] == level
+            assert json.loads(z.read(f"scan.{mode}.json"))["source"] == "cache"
+        assert "characters.AS.json" not in z.namelist()
+    runs.cleanup_old_runs(keep=0)
+    assert not list((root / "logs/runs").glob(f"{RID}.*.scan"))

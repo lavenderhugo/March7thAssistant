@@ -540,3 +540,75 @@ def test_smart_success_keeps_only_selected_challenge_frames(current, monkeypatch
         assert report["frames"][0]["screenshot"] in archive.namelist()
         assert "private-" not in str(report) and "node1" not in str(report)
         assert json.loads(archive.read("manifest.json"))["screenshots"] == 1
+
+
+@pytest.mark.parametrize("name", ["userdata", "userdata-smartteam", ""])
+def test_smart_import_layout(current, tmp_path, monkeypatch, name):
+    monkeypatch.setattr(paths.edition, "SMART_TEAM", True)
+    target = paths.select(current.install)
+    monkeypatch.setattr(paths, "_layout", target)
+    install = tmp_path / "March7thAssistant_full"
+    root = install / name
+    write(root, paths.CONFIG, NEW[paths.CONFIG])
+    write(root, "accounts/test" if name else "settings/accounts/test", b"account")
+    data.import_folder(install)
+    assert (target.root / "accounts/test").read_bytes() == b"account"
+    assert (target.root / paths.CONFIG).read_bytes() == NEW[paths.CONFIG]
+    assert not (target.install / "userdata").exists()
+
+
+def test_smart_rosters_roundtrip(current, tmp_path, monkeypatch):
+    from module.accounts.layers import make_shared_state_claim
+    from module.team_builder import load_catalog
+    from module.team_builder.rosters import RosterStore
+    monkeypatch.setattr(paths.edition, "SMART_TEAM", True)
+    monkeypatch.setattr(paths, "_layout", paths.select(current.install))
+    store = RosterStore("123456789", "global")
+    roster = dict(schema_version=1, complete=True, failed=[], characters=[dict(name="Firefly", level=80)],
+                  account_claim=make_shared_state_claim(store.uid, store.server))
+    for mode in ("smart", "candidates"):
+        store.publish(dict(roster, complete=False, scan_mode=mode), store.revision())
+    store.publish(roster, store.revision())
+    write(store.target.parent, "characters.other.json", b"private")
+    archive = tmp_path / "portable.zip"
+    data.backup(archive)
+    with zipfile.ZipFile(archive) as z:
+        assert set(z.namelist()) == {"exports/" + p.name for p in (store.target, store.incomplete, store.candidates)}
+    monkeypatch.setattr(paths, "_layout", paths.select(tmp_path / "second"))
+    data.restore(archive)
+    restored = RosterStore(store.uid, store.server)
+    assert restored.target != store.target
+    assert restored.select(load_catalog())[1].entries[0].id == "Firefly"
+    other = RosterStore(store.uid, "cn")
+    other.target.write_bytes(restored.target.read_bytes())
+    assert not other.select(load_catalog())[1].entries
+    for bad in ("other", "a" * 31, "a" * 32 + ".tmp", "../" + "a" * 32):
+        assert not data._managed(f"exports/characters.{bad}.json")
+    monkeypatch.setattr(paths.edition, "SMART_TEAM", False)
+    assert not data._managed("exports/" + store.target.name)
+
+
+@pytest.mark.parametrize("original", ["userdata/config.yaml", "config.yaml"])
+def test_smart_import_coexisting_sources(current, tmp_path, monkeypatch, original):
+    monkeypatch.setattr(paths.edition, "SMART_TEAM", True)
+    install = tmp_path / "shared"
+    write(install, original, OLD[paths.CONFIG])
+    write(install, "userdata-smartteam/config.yaml", NEW[paths.CONFIG])
+    data.import_folder(install)
+    assert current.path(paths.CONFIG).read_bytes() == OLD[paths.CONFIG]
+    data.import_folder(install / "userdata-smartteam")
+    assert current.path(paths.CONFIG).read_bytes() == NEW[paths.CONFIG]
+
+
+def test_gate_roster_scope(current, tmp_path, monkeypatch):
+    monkeypatch.setattr(paths.edition, "SMART_TEAM", True)
+    write(current.root, paths.CONFIG, NEW[paths.CONFIG])
+    empty = tmp_path / "empty-rosters.zip"
+    data.backup(empty)
+    files = [write(current.root, "exports/characters." + "a" * 32 + suffix, b"keep")
+             for suffix in (".json", ".incomplete.json", ".candidates.json")]
+    data.restore(package(tmp_path / "legacy.zip", {paths.CONFIG: OLD[paths.CONFIG]}))
+    assert current.path(paths.CONFIG).read_bytes() == OLD[paths.CONFIG]
+    assert all(file.read_bytes() == b"keep" for file in files)
+    data.restore(empty)
+    assert not any(file.exists() for file in files)

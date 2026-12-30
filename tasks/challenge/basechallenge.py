@@ -1,8 +1,9 @@
+import re
 from functools import partial
 from typing import Optional
 from PIL import Image, ImageChops, ImageStat
 from module.automation import auto
-from module.automation.input_base import GameWindowLost, InputInterrupted
+from module.automation.input_base import GameWindowLost, InputInterrupted, input_wait_limit
 from module.automation.automation import _STALE_CLICK_SCREENSHOT_AGE, screenshot_retry_timeout
 from module.game.adb_transport import AdbError
 from module.logger import log
@@ -16,9 +17,14 @@ class _FrameUnavailable(Exception):
     """结束短时探测，由 check_fight 按正常时限等待窗口恢复。"""
 
 
+def _active_time(clock):
+    # 两次读数的差只扣除这段时间内的暂停，包括截图和 OCR 内的暂停。
+    return clock() - pause_ctl.paused_seconds
+
+
 def _probe(camera, target=None, *args, deadline=None, **kwargs):
     # 补攻前只取即时帧，战斗控件的多次截图共用同一截止时间。
-    remaining = 0 if deadline is None else deadline - monotonic()
+    remaining = 0 if deadline is None else deadline - _active_time(monotonic)
     if deadline is not None and remaining <= 0:
         return False
     # 后台正超时会标记窗口等待已耗尽，导致后续正常截图无法等待恢复。
@@ -38,7 +44,11 @@ def _probe(camera, target=None, *args, deadline=None, **kwargs):
         if not str(exc).startswith("未找到游戏窗口"):
             raise
         raise _FrameUnavailable from exc
-    except (InputInterrupted, OSError) as exc:
+    except InputInterrupted as exc:
+        if not getattr(exc, "frame_only", False):
+            raise
+        raise _FrameUnavailable from exc
+    except OSError as exc:
         raise _FrameUnavailable from exc
     except RuntimeError as exc:
         if type(exc) is not RuntimeError:
@@ -59,11 +69,17 @@ def _roster_strip(camera):
 
 
 class BaseChallenge:
+    active_time = staticmethod(_active_time)
+
     def __init__(self, name: str, total_star: Optional[int], hotkey_technique: str, auto_battle_detect_enable: bool) -> None:
         self.name = name
         self.total_star = total_star
         self.hotkey_technique = hotkey_technique
         self.auto_battle_detect_enable = auto_battle_detect_enable
+        self.auto_attempts = self.auto_presses = 0
+        self.combat_seen = False
+        self.attack_roster = None
+        self.missing_frames = self.overworld_frames = self.reengagements = 0
         self.max_level = 0
         self.max_star = 3
         self.character_list = CharacterList(auto)
@@ -95,6 +111,23 @@ class BaseChallenge:
             log.hr("完成", 2)
         return result
 
+    prepare_auto_team = None
+
+    def ensure_auto_team(self, level, *, stellar=False):
+        if not self.prepare_auto_team:
+            return False
+        scanned = self.prepare_auto_team()
+        self.prepare_auto_team = None
+        self.stellar.validate_teams()
+        if scanned:
+            # 扫描结束停在手机菜单，不能继续使用扫描前的关卡位置。
+            if not self.prepare():
+                raise RuntimeError(f"扫描后未能重新进入{self.name}")
+            self.stellar.ensure_mode(stellar)
+            if not stellar and not self.find_level(level):
+                raise RuntimeError(f"扫描后未能重新定位第{level}层")
+        return scanned
+
     def reset_battle(self):
         self.room = self.outcome = self.failure_reason = None
         self.node_scores = self.joint_retry = self.settlement_reason = None
@@ -109,7 +142,9 @@ class BaseChallenge:
             return
         from .settlement import classify
         self.save_battle = None
-        if not self.outcome or (self.outcome == "confirmed_win" and not self.battle_complete):
+        # 中间节点完成后仍可能中断，只有最终结算胜利可独立于返回列表保存。
+        final_room = self.room and self.room == len(getattr(self, "last_groups", ()))
+        if not self.outcome or (self.outcome == "confirmed_win" and not (self.battle_complete or final_room)):
             self.outcome = "execution_error"
         self.failure_reason = classify(self)
         save()
@@ -132,18 +167,21 @@ class BaseChallenge:
                     or self.outcome in ("execution_error", "settlement_unconfirmed")):
                 return
             self.retry_room = self.joint_retry or self.room
-            if self.retry_cause in ("character_death", "cycle_timeout") and self.joint_retry and None in self.joint_retry:
+            if (self.joint_retry and None in self.joint_retry
+                    and self.retry_cause in ("character_death", "cycle_timeout")
+                    and getattr(self, "mode", None) != "AS"):
                 self.retry_room = self.room
 
     def begin_room(self, room):
         self.attack_roster = None
-        self.overworld_frames = self.reengagements = 0
+        self.auto_attempts = self.auto_presses = 0
+        self.combat_seen = False
+        self.missing_frames = self.overworld_frames = self.reengagements = 0
         if getattr(self, "refresh_teams", None):
             self.check_team_owner()
             self.room = room
             self.outcome = None
             self.room_started = monotonic()
-            self.auto_presses = 0
             self.manual_frames = 0
             self.before_failure = None
             self.next_capture = 0
@@ -153,7 +191,7 @@ class BaseChallenge:
 
     @staticmethod
     def _battle_controls(camera, *, deadline=None):
-        find = camera.find_element if deadline is None else partial(_probe, camera, deadline=deadline)
+        find = camera.find_element if deadline is None else partial(_probe, camera, deadline=deadline, max_retries=1)
         return find("./assets/images/purefiction/battle_pause.png", "image", 0.9,
                     crop=(.95, 0, .05, .08), scale_range=(.65, 1.05)) or find(
             "./assets/images/purefiction/battle_speed.png", "image", .9,
@@ -180,22 +218,41 @@ class BaseChallenge:
     @staticmethod
     def _matches_roster(camera, roster):
         current = _roster_strip(camera)
-        return current is not None and all(
+        if current is None:
+            return None
+        return all(
             max(ImageStat.Stat(ImageChops.difference(before, after)).mean) <= 8
             for before, after in zip(roster, current)
         )
 
-    def guard_engagement(self, camera, *, transition=False):
+    def transition_ready(self, camera):
+        if self.combat_seen:
+            return True
+        try:
+            return bool(self.attack_roster) and self._same_roster(camera) is False
+        except _FrameUnavailable:
+            return False
+
+    def guard_engagement(self, camera, *, transition=False, stellar=False):
         """返回 None 继续原轮询，True 等待下一帧，False 停止本间。"""
-        if not getattr(self, "room", None):
+        smart = getattr(self, "room", None)
+        if not smart and not stellar:
             return None
         try:
-            if not self._overworld(camera):
+            world = self._overworld(camera)
+            self.missing_frames = 0
+            if not world:
                 self.overworld_frames = 0
                 return None
             self.manual_frames = self.auto_clear = self.auto_highlight = 0
             # 两间共用地图图标，只有开怪前的头像仍吻合才能在第一间补攻。
             if transition and (not self.attack_roster or not self._same_roster(camera)):
+                # 缺少基线时只观察，不向可能已换队的地图补攻。
+                if not self.attack_roster and not self.combat_seen:
+                    self.overworld_frames += 1
+                    if self.overworld_frames >= 6:
+                        self.battle_failure("持续停留在准备地图，无法确认第一间接敌")
+                        return False
                 return None
             self.overworld_frames += 1
             if self.overworld_frames >= 2:
@@ -203,26 +260,45 @@ class BaseChallenge:
                     self.battle_failure("补攻后仍在挑战地图，未能进入战斗")
                     return False
                 pause_ctl.checkpoint()
-                self.check_team_owner()
+                if smart:
+                    self.check_team_owner()
                 self.reengagements += 1
                 self.overworld_frames = 0
                 log.warning(f"仍在挑战地图，第 {self.reengagements}/2 次前进补攻")
                 camera.press_key("w", .8)
                 pause_ctl.checkpoint()
-                self.check_team_owner()
+                if smart:
+                    self.check_team_owner()
                 if self._overworld(camera) and (not transition or self._same_roster(camera)):
                     camera.press_mouse()
         except _FrameUnavailable:
             self.overworld_frames = 0
+            self.missing_frames += 1
+            if self.missing_frames >= 3:
+                # 使用正常截图的窗口恢复时限，真实窗口错误继续上抛。
+                camera.take_screenshot()
+                self.missing_frames = 0
+                return None
         time.sleep(1)
         return True
+
+    def _enable_auto(self, camera, cfg):
+        if self.auto_attempts >= 5:
+            reason = "连续尝试后仍未开启自动战斗"
+            self.battle_failure(reason)
+            raise RuntimeError(reason)
+        self.auto_attempts += 1
+        log.info("尝试开启自动战斗")
+        if camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v")) is not False:
+            self.auto_presses += 1
 
     def observe_auto(self, camera, cfg, disabled, *, hud_checked=False):
         smart = getattr(self, "room", None)
         if not smart:
             if disabled:
-                log.info("尝试开启自动战斗")
-                camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+                self._enable_auto(camera, cfg)
+            else:
+                self.auto_attempts = 0
             return
         try:
             active = (hud_checked or not self._overworld(camera)) and self._battle_controls(camera)
@@ -234,6 +310,7 @@ class BaseChallenge:
             if self.auto_clear < 2:
                 self.auto_clear = 0
             return
+        self.combat_seen = True
         if monotonic() >= self.next_capture:
             self._remember_battle(camera)
         lit = camera.find_element("./assets/images/screen/currency_wars/s2_auto_button.png",
@@ -245,17 +322,16 @@ class BaseChallenge:
         if disabled:
             self.auto_clear = self.auto_highlight = 0
             self.manual_frames += 1
-            if self.manual_frames >= 2 and self.auto_presses < 2:
+            if self.manual_frames >= 2:
                 self.check_team_owner()
                 self.manual_frames = 0
-                self.auto_presses += 1
-                log.info("连续两次确认手动标志，尝试开启自动战斗")
-                camera.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+                self._enable_auto(camera, cfg)
             return
         self.manual_frames = 0
         if self.auto_clear < 2:
             self.auto_clear += 1
             if self.auto_clear == 2:
+                self.auto_attempts = 0
                 log.info("连续两次看到战斗界面且未见手动标志，推测已自动战斗")
         if not lit:
             self.auto_highlight = 0
@@ -267,19 +343,14 @@ class BaseChallenge:
 
     def _remember_battle(self, camera):
         # 每间只留最近一张战斗全帧在内存中。正常结束直接释放。
-        from PIL import Image
-        from module.automation.automation import screenshot_retry_timeout
         self.next_capture = monotonic() + 6
         self.check_team_owner()
         try:
-            with screenshot_retry_timeout(0):
-                result = camera.take_screenshot()
+            result = _probe(camera)
             frame = result[0] if isinstance(result, tuple) and result else None
             if isinstance(frame, Image.Image) and frame.width * frame.height <= 8_294_400:
                 self.before_failure = frame.copy()
-        except (OSError, RuntimeError) as exc:
-            if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
-                raise
+        except _FrameUnavailable as exc:
             log.debug(f"战斗诊断帧不可用：{exc}")
 
     def _room_summary(self):
@@ -379,18 +450,23 @@ class BaseChallenge:
 
     def check_star_in_ocr_results(self, ocr_results):
         '''根据星数判断是否刷新'''
-        target_format = f"/{self.total_star}"
-        for box in ocr_results:
-            text = box[1][0]
-            if target_format in text:
-                text = text.replace("*", "")
+        for _, (text, _) in ocr_results:
+            match = re.fullmatch(r"\*?\s*([0-9]{1,2})\s*/\s*" + str(self.total_star), text.strip())
+            if match and int(match[1]) <= self.total_star:
                 log.info(f"星数：{text}")
-                current_star, _ = text.split('/')
-                if current_star == str(self.total_star):
-                    log.info(f"{self.name}未刷新")
-                    return True
-                else:
-                    return False
+                return int(match[1]) == self.total_star
+        return False
+
+    @staticmethod
+    def quick_unlock(camera, sleep):
+        if not camera.find_element("选择最高解锁关卡", "text", include=True):
+            return True
+        if not camera.click_element("03", "text", include=False, max_retries=3):
+            return False
+        for _ in range(4):
+            sleep(.5)
+            if not camera.find_element("选择最高解锁关卡", "text", include=True):
+                return True
         return False
 
     def select_characters(self, team_config, team_image_path, *, switch_team=True):
@@ -444,41 +520,50 @@ class BaseChallenge:
     def buff_equipped(self, crop):
         """弹窗关闭后复查原节点，空槽加号仍在说明装配未生效。"""
         if auto.find_element("./assets/images/purefiction/plus.png", "image", 0.8, crop=crop):
-            log.warning("增益槽仍为空，停止本次挑战")
+            log.warning("增益槽仍为空")
             return False
         return True
 
-    def click_message_box(self):
-        self._wait_entry_dialog(auto)
+    def click_message_box(self) -> bool:
+        return self._wait_entry_dialog(auto)
 
-    def _wait_entry_dialog(self, camera, close_crop=None):
-        deadline = monotonic() + 40
-        world_frames = close_attempts = cancel_attempts = 0
-        close_clicked = False
+    @staticmethod
+    def fresh_position(camera, pos, crop, paused_before):
+        pause_ctl.checkpoint()
+        age = getattr(camera, "screenshot_age", None)
+        paused = pause_ctl.paused_seconds
+        if paused != paused_before or (isinstance(age, (int, float)) and age >= _STALE_CLICK_SCREENSHOT_AGE):
+            if camera._recheck_stale_text_click(pos, crop, False, None, True) is None:
+                return False
+        return pause_ctl.paused_seconds == paused
+
+    def _wait_entry_dialog(self, camera, close_crop=None, *, next_button=None, timeout=40, timer=None) -> bool:
+        clock = timer.monotonic if timer else monotonic
+        sleep = timer.sleep if timer else time.sleep
+        deadline = _active_time(clock) + timeout
+        world_frames = close_attempts = cancel_attempts = next_attempts = 0
         dialog = (.25, .3, .5, .4)
         find = partial(_probe, camera, max_retries=1, include=True)
 
-        def checkpoint():
-            nonlocal deadline
-            paused_at = monotonic()
-            pause_ctl.checkpoint()
-            deadline += monotonic() - paused_at
+        def remaining():
+            return deadline - _active_time(clock)
 
-        def can_click(pos, crop, paused_before):
-            checkpoint()
-            if monotonic() >= deadline:
+        def click(pos, crop, *, cancel=False):
+            nonlocal close_attempts, cancel_attempts
+            if remaining() <= 0 or not self.fresh_position(camera, pos, crop, paused_before):
                 return False
-            age = getattr(camera, "screenshot_age", None)
-            paused_after = pause_ctl.paused_seconds
-            if paused_after != paused_before or (isinstance(age, (int, float)) and age >= _STALE_CLICK_SCREENSHOT_AGE):
-                # 与 Automation.click_element 一致，慢 OCR 后只复核画面，不重复识别。
-                if camera._recheck_stale_text_click(pos, crop, False, None, True) is None:
-                    return False
-                return pause_ctl.paused_seconds == paused_after and monotonic() < deadline
-            return True
+            budget = min(1., remaining())
+            if budget <= 0:
+                return False
+            with input_wait_limit(budget, deadline=clock() + budget):
+                if cancel:
+                    cancel_attempts += 1
+                else:
+                    close_attempts += 1
+                return camera.click_element_with_pos(pos) is not False
 
-        while monotonic() < deadline:
-            checkpoint()
+        while remaining() > 0:
+            pause_ctl.checkpoint()
             delay = .3
             try:
                 paused_before = pause_ctl.paused_seconds
@@ -489,38 +574,39 @@ class BaseChallenge:
                     pos = find("空白", "text", crop=crop)
                 if pos:
                     world_frames = 0
-                    if close_attempts < 3 and can_click(pos, crop, paused_before):
-                        close_attempts += 1
-                        log.info("发现进关弹窗，点击关闭")
-                        close_clicked = camera.click_element_with_pos(pos) is not False
+                    if close_attempts >= 3:
+                        break
+                    if click(pos, crop):
                         delay = .9
                 elif find("是否终止挑战", "text", crop=dialog):
                     world_frames = 0
-                    close_clicked = False
-                    if cancel_attempts < 3:
-                        cancel = find("取消", "text", crop=dialog, include=False)
-                        if cancel and can_click(cancel, dialog, paused_before):
-                            cancel_attempts += 1
-                            log.info("发现终止挑战提示，点击取消")
-                            camera.click_element_with_pos(cancel)
-                            delay = .9
-                elif close_clicked:
-                    return
+                    if cancel_attempts >= 3:
+                        break
+                    cancel = find("取消", "text", crop=dialog, include=False)
+                    if cancel and click(cancel, dialog, cancel=True):
+                        delay = .9
+                elif next_button and find(next_button, "text", include=False):
+                    world_frames = 0
+                    if next_attempts >= 5 or remaining() <= 0:
+                        break
+                    next_attempts += 1
+                    with input_wait_limit(min(1, remaining()), deadline=clock() + remaining()):
+                        if camera.click_element(next_button, "text", include=False):
+                            delay = 2
                 elif self._prepare_hud(camera) or find("查看详情", "text", crop=(0, .16, .19, .15)):
                     world_frames += 1
-                    if world_frames >= 2:
-                        log.info("已进入副本大世界，结束弹窗等待")
-                        return
+                    if world_frames >= 2 and remaining() > 0:
+                        return True
                 else:
                     world_frames = 0
-            except _FrameUnavailable as exc:
-                # 后台零秒取帧会将暂时不可见标为 frame_only，真正的输入中断必须上抛。
-                cause = exc.__cause__
-                if isinstance(cause, InputInterrupted) and not getattr(cause, "frame_only", False):
-                    raise cause
+                    probe_until = _active_time(monotonic) + min(2, remaining())
+                    if self._battle_controls(camera, deadline=probe_until) and remaining() > 0:
+                        return True
+            except _FrameUnavailable:
                 world_frames = 0
-            time.sleep(max(0, min(delay, deadline - monotonic())))
-        log.warning("等待进关弹窗超时")
+            sleep(max(0, min(delay, remaining())))
+        log.warning("未确认进关画面，停止本次挑战")
+        return False
 
     def use_technique_and_attack_monster(self, team):
         '''使用秘技并攻击怪物'''
@@ -598,16 +684,17 @@ class BaseChallenge:
         return self._prepare_hud(auto) and self._matches_roster(auto, roster)
 
     def _wait_for_combat(self):
-        deadline = monotonic() + 4
+        deadline = _active_time(monotonic) + 4
         while True:
             pause_ctl.checkpoint()
             controls = self._battle_controls(auto, deadline=deadline) or _probe(
                 auto, "./assets/images/share/base/not_auto.png", "image", .9,
                 crop=(0, 903/1080, 144/1920, 120/1080), deadline=deadline)
             if controls and (not getattr(self, "room", None) or
-                             (not self._overworld(auto, deadline=deadline) and monotonic() < deadline)):
+                             (not self._overworld(auto, deadline=deadline) and _active_time(monotonic) < deadline)):
+                self.combat_seen = True
                 return True
-            remaining = deadline - monotonic()
+            remaining = deadline - _active_time(monotonic)
             if remaining <= 0:
                 return False
             time.sleep(min(.25, remaining))

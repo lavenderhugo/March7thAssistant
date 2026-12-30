@@ -94,20 +94,24 @@ def _panel(row, spec):
     return score, speed or 0., tuple(missing)
 
 
+def valid_cone_details(cone):
+    level, rank = cone.get("level"), cone.get("superimposition")
+    return (type(level) is int and 1 <= level <= 80
+            and type(rank) is int and 1 <= rank <= 5)
+
+
 def _cone_quality(cone, spec):
     if not cone:
         return .8
-    level, rank, path = (cone.get(k) for k in ("level", "superimposition", "path"))
-    quality = 1.
-    if type(level) is int and 1 <= level <= 80:
-        quality = .3 + .7 * level / 80
+    if not valid_cone_details(cone):
+        return .9
+    path = cone.get("path")
+    quality = .3 + .7 * cone["level"] / 80
     if isinstance(path, str):
         actual = PATHS_ZH.get(path, path)
         if actual in GamePath and actual != spec.path:
             return quality * .55
-    if type(rank) is int and 1 <= rank <= 5:
-        quality *= 1 + .02 * (rank - 1)
-    return quality
+    return quality * (1 + .02 * (cone["superimposition"] - 1))
 
 
 def _entry(row, catalog, gender):
@@ -150,7 +154,8 @@ def _entry(row, catalog, gender):
     if not spec or (path and PATHS_ZH.get(path) != spec.path):
         raise ValueError("未知角色或命途不匹配")
     passive = ""
-    if cone:
+    unknown_details = bool(cone) and not valid_cone_details(cone)
+    if cone and not unknown_details:
         name, cone_path = cone.get("name"), cone.get("path")
         known = CONE_PASSIVES.get(name) if isinstance(name, str) else None
         if (known and known[0] == spec.path and (cone_path is None or
@@ -162,7 +167,7 @@ def _entry(row, catalog, gender):
                        eidolon, _cone_quality(cone, spec), avatar, durability or 0.,
                        "light_cone" in row and not cone,
                        "light_cone" in row and not cone and row.get("cone_empty") is True, panel,
-                       passive, durability is not None, speed, missing)
+                       passive, durability is not None, speed, missing, unknown_details)
 
 
 @dataclass
@@ -232,7 +237,7 @@ def parse_roster(data, catalog, *, gender=None, newer_partial=False):
     report.complete = data.get("complete") is True and not report.candidates
     failed = data.get("failed", [])
     if isinstance(failed, list):
-        report.failed = failed
+        report.failed = list(failed)
     else:
         report.complete = False
     claim, masked = data.get("account_claim"), data.get("account_uid_masked")
@@ -251,8 +256,16 @@ def parse_roster(data, catalog, *, gender=None, newer_partial=False):
             entry = _entry(row, catalog, gender)
             if entry.id in entries:
                 report.skipped_count += 1
+            if entry.cone_details_unknown and not row.get("warnings"):
+                report.warning_count += 1
             entries.setdefault(entry.id, entry)
         except UnsupportedCharacter:
+            if data.get("scan_mode") in ("smart", "candidates") and row["level"] == 80:
+                report.complete = False
+                if not row.get("warnings"):
+                    report.warning_count += 1
+                report.failed.append(dict(name=row["name"], path=row["path"], level=80, reason="identity",
+                                          warnings=["满级角色身份未确认，请补扫核对姓名和命途。"]))
             unsupported.add((row["name"].strip().casefold(), row["path"]))
             report.unsupported_count = len(unsupported)
             report.skipped_count += 1

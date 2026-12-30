@@ -4,12 +4,13 @@ import os
 import sys
 import time
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
+from tempfile import NamedTemporaryFile
 
 from utils import paths
 from module.logger import log
 from module.screen import screen
-from module.team_builder.rosters import character_key as _character_key
+from module.team_builder.rosters import character_key as _character_key, recent_time
 
 from . import parser
 from .reader import CharacterReader, PageError
@@ -20,33 +21,41 @@ SCHEMA_VERSION = 1
 
 MAX_PAGES = 40
 MAX_RESTARTS = 8
+SMART_TIME_LIMIT = 3600
 MAX_BACK_DRAGS = 3
 TRAILBLAZER_NAME = "开拓者"
 # 同一个角色读取失败这么多次就跳过，不影响后面的角色
 MAX_ATTEMPTS = 2
 
 
-def _account_metadata():
-    """账号识别是可选信息，读取失败不影响已有导出流程。"""
+def _login_identity():
     if sys.platform != "win32":
-        return {}
-    try:
-        from module.config import cfg
-        from module.config.platform import get_control_backend
-        from module.accounts import runtime
-        from module.accounts.layers import make_shared_state_claim
-        from module.accounts.store import masked_uid
+        return None
+    from module.config import cfg
+    from module.accounts import runtime
+    from module.config.platform import get_control_backend
+    from module.team_builder.rosters import verified_login
 
-        if get_control_backend(cfg) != "local":
-            return {}
-        uid = cfg.bound_account or runtime.current_login(cfg.game_path, strict=False)
-        server = runtime.server_for_path(cfg.game_path)
-        claim = make_shared_state_claim(uid, server)
-        if claim:
-            return {"account_claim": claim, "account_uid_masked": masked_uid(uid)}
-    except Exception:
-        log.debug("无法核对导出账号，已省略归属信息")
-    return {}
+    if get_control_backend(cfg) != "local":
+        return None
+    uid = verified_login(cfg)
+    if uid is None and not cfg.bound_account:
+        return None
+    server = runtime.server_for_path(cfg.game_path)
+    if not uid or server not in ("cn", "global"):
+        raise RuntimeError("无法核对登录账号或区服，请重新登录后扫描。")
+    return uid, server
+
+
+def _account_metadata():
+    from module.accounts.layers import make_shared_state_claim
+    from module.accounts.store import masked_uid
+
+    identity = _login_identity()
+    if identity is None:
+        return {}
+    uid, server = identity
+    return {"account_claim": make_shared_state_claim(uid, server), "account_uid_masked": masked_uid(uid)}
 
 
 def _finish(pending, finish, retry):
@@ -68,12 +77,23 @@ def _public_piece(piece):
     return {key: value for key, value in piece.items() if key != "set_count"}
 
 
+class UnknownIdentity(parser.ParseError):
+    def __init__(self, row, *, stable=False):
+        super().__init__("角色身份未确认，请补扫核对头像、姓名和命途。")
+        self.row = row
+        self.stable = stable
+
+
 class CharacterExport:
     def __init__(self, reader=None, output=OUTPUT, partial=PARTIAL):
         self.reader = reader or CharacterReader()
         self.output = output
         self.partial = partial
         self.walk_complete = False
+        self.account = None
+        self.avatar_x = None
+        self.deadline = None
+        self.furthest_page = 0
         self.record_timing = False
         self.smart = False
         self.catalog = None
@@ -96,6 +116,7 @@ class CharacterExport:
 
     def configure_smart(self, previous=None):
         from module.team_builder import load_catalog
+        from module.team_builder.adapter import valid_cone_details
         self.smart = True
         self.catalog = load_catalog()
         if not self.catalog:
@@ -104,17 +125,15 @@ class CharacterExport:
         for row in (previous or {}).get("characters", []):
             if not isinstance(row, dict) or row.get("warnings") != [] or not row.get("skills"):
                 continue
-            try:
-                age = datetime.now().astimezone() - datetime.fromisoformat(row["checked_at"])
-                if (timedelta() <= age < timedelta(days=1) and "eidolon" in row and isinstance(row.get("light_cone"), dict)
-                        and {"name", "path", "level", "superimposition"} <= row["light_cone"].keys()
-                        and isinstance(row.get("name"), str) and isinstance(row.get("path"), str)):
-                    self.previous[_character_key(row)] = row
-            except (KeyError, ValueError, TypeError, OverflowError):
-                continue
+            cone = row.get("light_cone")
+            if (recent_time(row.get("checked_at")) and "eidolon" in row and isinstance(cone, dict)
+                    and {"name", "path"} <= cone.keys() and valid_cone_details(cone)
+                    and isinstance(row.get("name"), str) and isinstance(row.get("path"), str)):
+                self.previous[_character_key(row)] = row
 
     def run(self):
         try:
+            self.account = _account_metadata()
             complete = self.walk_complete = (self._candidate_walk() if self.candidate_request
                                              else self._walk_with_restarts())
             if not self.characters:
@@ -147,7 +166,8 @@ class CharacterExport:
             if not self.walk_complete and self.characters and store.target:
                 try:
                     if verified_login(cfg) == store.uid and runtime.server_for_path(cfg.game_path) == store.server:
-                        record_scan(dict(characters=self.characters, failed=self.failed, complete=False), "interrupted")
+                        record_scan(dict(characters=self.characters, failed=self.failed, complete=False),
+                                    "interrupted", self.candidate_request[0] if self.candidate_request else None)
                 except Exception:
                     log.warning("未能核对中断扫描的账号，跳过诊断快照。")
 
@@ -200,9 +220,16 @@ class CharacterExport:
     def _walk_with_restarts(self):
         attempt = 0
         restart = 0
-        while attempt <= MAX_RESTARTS and (not self.smart or restart <= MAX_RESTARTS):
+        if self.smart and self.deadline is None:
+            self.deadline = time.monotonic() + SMART_TIME_LIMIT
+        self.furthest_page = 0
+        while attempt <= MAX_RESTARTS and (not self.smart or restart <= MAX_PAGES * MAX_ATTEMPTS):
+            if self.deadline is not None and time.monotonic() >= self.deadline:
+                log.warning("智能扫描达到一小时时限，保留已读角色。")
+                return False
+            page_before = self.furthest_page
             progress = len(self.characters), len(self.seen)
-            failed_before = len(self.failed_keys)
+            failed_before = len(self.failed_keys) + len(self.failed_slots)
             try:
                 # 总是从手机重新进入：顶栏回到左端、页签回到详情，已读过的角色按身份跳过
                 screen.change_to("menu")
@@ -210,9 +237,10 @@ class CharacterExport:
                 self._walk()
                 return True
             except (PageError, parser.ParseError) as e:
-                # 全量导出中，读完或达到单人重试上限都算进展，避免坏角色耗尽后续机会。
+                # 重进时重复走到同一页不算进展。
                 if ((len(self.characters), len(self.seen)) > progress
-                        or (not self.smart and len(self.failed_keys) > failed_before)):
+                        or len(self.failed_keys) + len(self.failed_slots) > failed_before
+                        or self.furthest_page > page_before):
                     attempt = 0
                 attempt += 1
                 log.warning(f"读取中断 code=scan_restart restarts={restart} consecutive={attempt}：{e}")
@@ -230,6 +258,7 @@ class CharacterExport:
                 _, _, check_owner = self.candidate_request
                 check_owner()
             self.page = page
+            self.furthest_page = max(self.furthest_page, page)
             self._read_page(slots, page)
             if self.targets is not None and self.targets <= (self.succeeded | self.failed_keys):
                 return
@@ -245,7 +274,10 @@ class CharacterExport:
         for slot, x in enumerate(slots, 1 if page == 1 else 2):
             if self.targets is not None and self.targets <= (self.succeeded | self.failed_keys):
                 return
+            if self.deadline is not None and time.monotonic() >= self.deadline:
+                raise PageError("智能扫描超时")
             started = time.monotonic()
+            self.avatar_x = x
             self.reader.select_avatar(x, required=slot > 1)
             try:
                 summary = self._local_summary(page, slot, hints.get(x), smart=self.smart)
@@ -255,6 +287,12 @@ class CharacterExport:
                     raise
                 failure = dict(page=page, slot=slot, reason="identity", scan_status="failed",
                                seen_at=datetime.now().astimezone().isoformat(timespec="seconds"))
+                if isinstance(exc, UnknownIdentity):
+                    if exc.stable:
+                        # 仅用于翻页重叠定位，不写入候选摘要。
+                        self.seen.add(_character_key(exc.row))
+                    failure.update(name=exc.row["name"], level=exc.row["level"], path=exc.row["path"],
+                                   warnings=[str(exc)])
                 if (page, slot) not in self.failed_slots:
                     self.failed_slots[page, slot] = failure
                     self.failed.append(failure)
@@ -311,24 +349,36 @@ class CharacterExport:
 
     def _smart_summary(self, hint):
         from module.team_builder.catalog import SKINS
+        from module.team_builder.models import PATHS_ZH
         summary = self._current_summary()
         if summary["is_trailblazer"]:
             if hint and not hint.startswith(("Caelum", "Stelle")):
                 raise parser.ParseError("开拓者身份冲突")
             return summary
 
-        def matches(row):
-            avatar = self.catalog.identify(row["name"], row["path"])
-            return avatar and SKINS.get(avatar, avatar) == hint
+        def identity(row):
+            spec = self._spec(row)
+            return spec.id if spec and spec.path == PATHS_ZH.get(row["path"]) else None
 
-        if hint and matches(summary):
+        first = identity(summary)
+        if hint and first == SKINS.get(hint, hint):
             return summary
-        # 置信度低时用第二帧确认，不能仅凭头像猜测身份或等级。
         self.reader.grab()
+        if not first and self.avatar_x is not None:
+            new_hint = self.reader.batch_avatars([self.avatar_x]).get(self.avatar_x)
+            if hint and new_hint and hint != new_hint:
+                raise parser.ParseError("多帧头像冲突")
+            hint = new_hint or hint
         fresh = self._current_summary()
-        if (not fresh["is_trailblazer"] and summary["level"] == fresh["level"]
-                and (matches(fresh) if hint else _character_key(summary) == _character_key(fresh))):
-            return fresh
+        second = identity(fresh)
+        if not fresh["is_trailblazer"] and summary["level"] == fresh["level"]:
+            if not second:
+                stable = not hint and not first and bool(fresh["name"] and fresh["path"]) and (
+                    _character_key(summary) == _character_key(fresh))
+                raise UnknownIdentity(fresh, stable=stable)
+            expected = SKINS.get(hint, hint) if hint else first
+            if second == expected:
+                return fresh
         raise parser.ParseError("头像与角色摘要冲突")
 
     def _next_page(self):
@@ -400,6 +450,8 @@ class CharacterExport:
 
     def _reusable(self, summary):
         previous = self.previous.get(_character_key(summary))
+        if previous and not recent_time(previous.get("checked_at")):
+            return False
         if previous and "light_cone" in previous and not previous["light_cone"]:
             return False  # 不让旧空值阻止下一轮扫描复核
         if previous and previous.get("skipped_traces"):
@@ -518,6 +570,15 @@ class CharacterExport:
         light_cone, problems = _finish(light_cone, reader.finish_light_cone,
                                        lambda _: reader.finish_light_cone(reader.begin_light_cone()))
         warnings += problems
+        cone_empty = False
+        if light_cone is None:
+            try:
+                light_cone = reader.read_cone_presence()
+                cone_empty = light_cone is None
+                if light_cone:
+                    warnings.append("光锥详情读取失败，仅确认已装备")
+            except (parser.ParseError, PageError):
+                warnings.append("光锥状态未确认，按缺失折算")
         relics, problems = _finish(relics, reader.finish_relics,
                                    lambda first: reader.retry_relics(relics, first))
         warnings += problems
@@ -537,6 +598,8 @@ class CharacterExport:
             "relics": {"sets": relics["sets"], "pieces": [_public_piece(piece) for piece in relics["pieces"]]},
             "warnings": warnings,
         }
+        if cone_empty:
+            character["cone_empty"] = True
         if self.record_timing:
             character["scan_ms"] = round((time.monotonic() - started) * 1000)
         self.seen.add(_character_key(summary))
@@ -592,7 +655,7 @@ class CharacterExport:
     def _save(self, path, complete):
         data = {
             "schema_version": SCHEMA_VERSION,
-            **_account_metadata(),
+            **(self.account if self.account is not None else _account_metadata()),
             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "complete": complete,
             "walk_complete": self.walk_complete,
@@ -618,10 +681,21 @@ class CharacterExport:
                 mode, nodes, _ = self.candidate_request
                 data.update(complete=False, scan_mode="candidates", candidate_mode=mode, candidate_nodes=nodes)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        temporary = f"{path}.tmp"
-        with open(temporary, "w", encoding="utf-8") as file:
-            json.dump(data, file, ensure_ascii=False, indent=2)
-        os.replace(temporary, path)
+        temporary = NamedTemporaryFile("w", encoding="utf-8", dir=os.path.dirname(os.path.abspath(path)), delete=False)
+        try:
+            with temporary as file:
+                json.dump(data, file, ensure_ascii=False, indent=2)
+            if path == self.output:
+                from module.team_builder.rosters import RosterStore
+                identity = _login_identity()
+                claim = data.get("account_claim")
+                if (identity and not RosterStore(*identity).matches(claim)) or (
+                        not identity and sys.platform == "win32" and claim):
+                    raise RuntimeError("扫描期间登录账号或区服发生变化，原角色库已保留，请重新扫描。")
+            os.replace(temporary.name, path)
+        finally:
+            if os.path.exists(temporary.name):
+                os.remove(temporary.name)
 
 
 def run():
@@ -657,12 +731,20 @@ def smart_scan(token):
     if repair:
         if not old or report.error or report.invalid_count:
             raise RuntimeError("无法核对原角色数据，请重新扫描。")
-        issues = [row for row in old["characters"] if row.get("warnings")] + report.failed
-        if any(not isinstance(row, dict) or not row.get("name") or not row.get("path") for row in issues):
-            raise RuntimeError("异常角色缺少身份信息，请重新扫描。")
-        targets = {_character_key(row) for row in issues}
-        if not targets:
-            raise RuntimeError("没有需要补扫的角色。")
+        old = _repair_source(old)
+        # 错名不能作为替换键。重新遍历头像，只增量复用可核对的健康行。
+        if old.get("scan_mode") in ("smart", "candidates") and any(
+                isinstance(row, dict) and row.get("reason") == "identity" for row in report.failed):
+            log.warning("存在身份未确认的角色，重新核对全部头像并补读异常角色。")
+        else:
+            issues = [row for row in old["characters"] if row.get("warnings")] + report.failed
+            if any(not isinstance(row, dict) or type(row.get("is_trailblazer", False)) is not bool
+                   or not all(isinstance(row.get(k), str) and row[k].strip() for k in ("name", "path"))
+                   for row in issues):
+                raise RuntimeError("异常角色缺少身份信息，请重新扫描。")
+            targets = {_character_key(row) for row in issues}
+            if not targets:
+                raise RuntimeError("没有需要补扫的角色。")
 
     store.target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=store.target.parent) as directory:
@@ -670,7 +752,7 @@ def smart_scan(token):
         job = CharacterExport(output=str(output), partial=str(output.with_name(paths.CHARACTERS_PARTIAL_FILENAME)))
         job.targets = targets
         if not full and (not repair or old.get("scan_mode") in ("smart", "candidates")):
-            reuse = (old and not repair and valid_time(report)
+            reuse = (old and targets is None and valid_time(report)
                      and not (report.error or report.invalid_count or report.has_newer_partial))
             job.configure_smart(old if reuse else None)
         success = job.run_scoped(store, cfg)
@@ -682,7 +764,10 @@ def smart_scan(token):
             raise RuntimeError("扫描期间账号或区服变化，旧角色数据已保留。")
         if repair:
             record_scan(data, "repair")
-            data = _merge_repair(old, data, targets)
+            if targets is not None:
+                data = _merge_repair(old, data, targets)
+            elif not success:
+                raise RuntimeError("仍有角色身份或详情未确认，原数据已保留，请重新扫描。")
             success = data["complete"]
         if not success and job.smart and not repair:
             from module.team_builder.adapter import parse_roster
@@ -701,6 +786,25 @@ def smart_scan(token):
     return True
 
 
+def _repair_source(old):
+    failed = old.get("failed", [])
+    index = old.get("roster_index", [])
+    if (not isinstance(failed, list) or not isinstance(index, list) or len(index) > 512
+            or old.get("scan_mode") not in (None, "smart", "candidates")):
+        raise RuntimeError("原角色文件格式异常，请重新扫描。")
+    seen = set()
+    for row in index:
+        if (not isinstance(row, dict) or type(row.get("is_trailblazer", False)) is not bool
+                or not isinstance(row.get("path"), str) or not row["path"].strip()
+                or not isinstance(row.get("name"), str) or not (row["name"].strip() or row.get("is_trailblazer"))
+                or _character_key(row) in seen):
+            raise RuntimeError("原角色索引无法核对身份，请重新扫描。")
+        seen.add(_character_key(row))
+    if "failed" not in old or "complete" not in old:
+        return dict(old, failed=failed, complete=False, walk_complete=False)
+    return old
+
+
 def _merge_repair(old, fresh, targets):
     # 只用无警告的完整新行替代原行，避免不同时间的装备、属性混在一起。
     recovered = {_character_key(row): row for row in fresh["characters"]
@@ -708,15 +812,18 @@ def _merge_repair(old, fresh, targets):
     if not recovered:
         raise RuntimeError("没有完整读回异常角色，原数据已保留。")
     rows = [recovered.get(_character_key(row), row) for row in old["characters"]]
+    existing = {_character_key(row) for row in rows}
     failed = []
-    for row in old["failed"]:
+    for row in old.get("failed", []):
         key = _character_key(row)
         if key in recovered:
-            rows.append(recovered[key])
+            if key not in existing:
+                rows.append(recovered[key])
+                existing.add(key)
         else:
             failed.append(row)
     complete = (old.get("scan_mode") != "candidates" and not failed
-                and (old["complete"] or old.get("walk_complete") is True))
+                and (old.get("complete") is True or old.get("walk_complete") is True))
     result = dict(old, characters=rows, failed=failed, complete=complete, repaired_at=fresh["exported_at"])
     if "roster_index" in old and "roster_index" in fresh:
         updated = {_character_key(r): r for r in fresh["roster_index"] if _character_key(r) in recovered}

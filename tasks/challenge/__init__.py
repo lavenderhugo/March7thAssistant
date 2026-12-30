@@ -1,3 +1,5 @@
+from functools import partial
+
 from utils.game_options import game_option_enabled
 from .memoryofchaos import MemoryOfChaos
 from .memoryone import MemoryOne
@@ -45,7 +47,8 @@ class ChallengeManager:
             log.info(f"SmartTeam {edition.BUILD} {game_mode.name} 配队来源：{label}，设置={source}")
             if automatic:
                 from .auto_team import prepare
-                prepare(game_mode, mode, cfg)
+                # 星启混跑会临时缩短常规关范围，扫描仍需覆盖原计划的三队。
+                game_mode.prepare_auto_team = partial(prepare, game_mode, mode, cfg, levels=game_mode.level_range)
         return game_mode.run()
 
 

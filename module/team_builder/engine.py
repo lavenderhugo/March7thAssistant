@@ -64,6 +64,17 @@ def spread(items, groups):
     return selected + rest
 
 
+def representatives(teams, limit=8):
+    """优先尝试能覆盖更多不同互斥组的首队，同分保持原排名。"""
+    remaining = list(teams)
+    seen = set()
+    for _ in range(min(limit, len(remaining))):
+        team = max(remaining, key=lambda t: len(t.groups - seen))
+        remaining.remove(team)
+        seen.update(team.groups)
+        yield team
+
+
 def beam(ctx, size, width, fixed, min_sustain):
     # 锁定者排在索引前缀，spread 只比较自由位置，避免所有组合因锁定角色重叠。
     states = [()]

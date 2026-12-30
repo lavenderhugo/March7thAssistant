@@ -79,6 +79,14 @@ def walk_files(path):
 
 def critical_items(layout, *, external=False):
     members = list(paths.CRITICAL)
+    exports = layout.root / "exports"
+    if paths.edition.SMART_TEAM and exports.is_dir():
+        if linked(exports):
+            raise ValueError(f"数据中包含链接：{exports}")
+        for file in sorted(exports.iterdir()):
+            member = f"exports/{file.name}"
+            if paths.is_roster_member(member):
+                members.append(member)
     members.extend(p.name for p in sorted(layout.root.glob(paths.CONFIG + ".bak-*")))
     old = layout.path(paths.OLD_GACHA)
     members.extend(f"{paths.GACHA}/{p.name}" for p in sorted(old.parent.glob(old.name + ".*.bak")))
@@ -125,6 +133,7 @@ def file_hash(path):
 
 
 BACKUP_FORMAT = b"March7thAssistant data backup 1"
+ROSTER_BACKUP_FORMAT = b"March7thAssistant data backup 2 includes_account_rosters"
 DIAGNOSTIC_FORMAT = b"March7thAssistant diagnostics 1"
 
 
@@ -134,7 +143,7 @@ def write_zip(destination, items, *, kind=BACKUP_FORMAT):
         tmp = Path(stream.name)
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
-            archive.comment = kind
+            archive.comment = ROSTER_BACKUP_FORMAT if kind == BACKUP_FORMAT and paths.edition.SMART_TEAM else kind
             for name, file in members_of(items):
                 archive.write(file, name)
         verify_zip(tmp, items)

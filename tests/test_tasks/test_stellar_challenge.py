@@ -394,6 +394,7 @@ def test_stellar_configures_three_teams_then_buffs_for_modes_that_need_them(stel
     controls = Mock()
     monkeypatch.setattr(stellar.runner, '_click_node_control', controls)
     select = Mock(return_value=True)
+    stellar.runner.challenge.buff_equipped = Mock(return_value=True)
     stellar.runner.challenge.select_buff_effect = Mock(return_value=True)
     monkeypatch.setattr(stellar.globals['BaseChallenge'], 'select_characters', select)
     stellar.auto.find_element.side_effect = None
@@ -421,6 +422,7 @@ def test_apocalyptic_equips_three_buffs_before_confirming_and_starting(stellar, 
     monkeypatch.setattr(stellar.runner, '_click_node_control',
                         lambda number, *, buff=False: events.append(('buff' if buff else 'team', number)))
     monkeypatch.setattr(stellar.globals['BaseChallenge'], 'select_characters', Mock(return_value=True))
+    owner.buff_equipped = Mock(return_value=True)
     owner.select_buff_effect = Mock(side_effect=lambda: events.append('equipped') or True)
     owner.use_technique_and_attack_monster = Mock()
     monkeypatch.setattr(stellar.runner, '_confirm_apocalyptic_teams', lambda: events.append('confirm'))
@@ -448,6 +450,7 @@ def test_apocalyptic_buff_failure_stops_before_confirming_or_starting(stellar, m
     for name in ('ensure_mode', '_open_highest_level', '_click_node_control', '_confirm_apocalyptic_teams'):
         monkeypatch.setattr(stellar.runner, name, Mock())
     monkeypatch.setattr(stellar.globals['BaseChallenge'], 'select_characters', Mock(return_value=True))
+    owner.buff_equipped = Mock(return_value=True)
     owner.select_buff_effect = Mock(side_effect=[True] * (failed_node - 1) + [False])
     owner.use_technique_and_attack_monster = Mock()
     stellar.auto.find_element.side_effect = None
@@ -473,15 +476,21 @@ def test_chaos_stellar_starts_with_button_label_from_screenshot(stellar, monkeyp
     assert owner.use_technique_and_attack_monster.call_count == 3
 
 
-def test_chaos_closes_each_node_popup_three_times_before_using_techniques(stellar, monkeypatch):
+def test_chaos_checks_each_node_popup_before_using_techniques(stellar, monkeypatch):
     owner = stellar.runner.challenge
     owner.name = '混沌回忆'
+    monkeypatch.setattr(stellar.runner, '_window_region', lambda: (0, 0, 1920, 1080))
     events = []
     for name in ('ensure_mode', '_open_highest_level', '_prepare_teams'):
         monkeypatch.setattr(stellar.runner, name, Mock())
-    monkeypatch.setattr(stellar.runner, '_ready', Mock(return_value=True))
-    clicks = Mock(side_effect=lambda *args: events.append('dismiss') or True)
-    monkeypatch.setattr(stellar.runner, '_click_ratio', clicks)
+    def find(target, *args, **kwargs):
+        if target == '空白':
+            return not events or events[-1] not in ('dismiss', 'blank')
+        return target.endswith('prepare_fight.png')
+
+    stellar.auto.find_element.side_effect = find
+    stellar.auto.click_element_with_pos.side_effect = lambda pos: events.append(
+        'blank' if pos == ((960, 1047), (960, 1047)) else 'dismiss') or True
     owner.use_technique_and_attack_monster = Mock(side_effect=lambda team: events.append(team))
 
     def finish_node(number):
@@ -495,11 +504,11 @@ def test_chaos_closes_each_node_popup_three_times_before_using_techniques(stella
     stellar.auto.click_element.return_value = True
     stellar.runner.run()
     assert events == [
-        'dismiss', 'dismiss', 'dismiss', owner.team1,
-        'dismiss', 'dismiss', 'dismiss', owner.team2,
-        'dismiss', 'dismiss', 'dismiss', stellar.runner.team3,
+        'dismiss', 'blank', owner.team1,
+        'dismiss', 'blank', owner.team2,
+        'dismiss', 'blank', stellar.runner.team3,
     ]
-    assert clicks.call_args_list == [call(0.5, 0.97)] * 9
+    stellar.auto.press_key.assert_not_called()
 
 
 @pytest.mark.parametrize('switch_team', [False, True])
@@ -524,8 +533,8 @@ def test_stellar_character_search_scrolls_list_instead_of_enemy_level(stellar, m
 @pytest.mark.parametrize('number,button', [(1, '前往节点二'), (2, '前往节点三')])
 def test_node_results_click_only_expected_next_button_and_wait_for_ready(stellar, monkeypatch, number, button):
     state = {'ready': False, 'clicks': 0}
-    monkeypatch.setattr(stellar.runner, '_ready', lambda: state['ready'])
-    stellar.auto.find_element.side_effect = lambda target, *args, **kwargs: target == button
+    stellar.auto.find_element.side_effect = lambda target, *args, **kwargs: (
+        target.endswith('prepare_fight.png') if state['ready'] else target == button)
 
     def click(target, *args, **kwargs):
         assert target == button
@@ -627,7 +636,8 @@ def test_chaos_final_settlement_returns_then_uses_existing_rewards_and_timestamp
     original_click = auto.click_element.side_effect
 
     def find(target, kind, *args, **kwargs):
-        # 没有“挑战成功”或满星标识，准备图片即使命中也不能提前结束。
+        if target == '挑战成功':
+            return game.page != 'stages'
         if target == '返回忘却之庭':
             return return_kind == 'text' and game.page != 'stages'
         return target.endswith('/prepare_fight.png') or (
@@ -734,6 +744,9 @@ def regular_chaos(chaos):
         return (100, 200)
 
     def find(target, *args, **kwargs):
+        if target.endswith('/battle_pause.png') and owner.use_technique_and_attack_monster.call_count == 1:
+            if not owner.combat_seen:
+                return True
         # 准备图标在第二间误命中时，仍须等到真正的结算返回入口。
         if target.endswith('/prepare_fight.png'):
             return True
@@ -1032,3 +1045,38 @@ def test_invalid_range_is_rejected_before_ui_actions(stellar, levels):
     with pytest.raises(ValueError, match='关卡范围'):
         stellar.runner.run_selected_levels()
     stellar.auto.click_element.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["虚构叙事", "末日幻影"])
+def test_empty_stellar_buff_slot_stops_after_three_attempts(stellar, monkeypatch, mode):
+    owner = stellar.runner.challenge
+    owner.name = mode
+    owner.select_buff_effect = Mock(return_value=True)
+    crop = (.90, .25, .10, .13)
+    monkeypatch.setattr(stellar.runner, "_click_node_control", Mock(return_value=crop))
+    monkeypatch.setattr(stellar.globals["BaseChallenge"], "select_characters", Mock(return_value=True))
+    stellar.auto.click_element.side_effect = None
+    stellar.auto.click_element.return_value = True
+    stellar.auto.find_element.side_effect = lambda key, *a, **kw: (
+        key == "角色列表" or key.endswith("plus.png") and kw["crop"] == crop)
+    with pytest.raises(RuntimeError, match="节点1增益槽仍为空"):
+        stellar.runner._prepare_teams()
+    assert owner.select_buff_effect.call_count == 3
+
+
+def test_gate_chaos_hidden_prompt(stellar, monkeypatch):
+    runner = stellar.runner
+    runner.challenge.name = '混沌回忆'
+    clicks = []
+    monkeypatch.setattr(runner, '_click_ratio', lambda x, y: clicks.append((x, y)) or True)
+
+    def find(target, *args, **kwargs):
+        if target == '空白':
+            return bool(clicks) and not stellar.auto.click_element_with_pos.called
+        return target.endswith('prepare_fight.png')
+
+    stellar.auto.find_element.side_effect = find
+    runner._wait_ready(1)
+    assert clicks == [(.5, .97)]
+    stellar.auto.click_element_with_pos.assert_called_once()
+    stellar.auto.press_key.assert_not_called()

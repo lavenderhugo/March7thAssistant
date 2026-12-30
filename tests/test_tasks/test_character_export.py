@@ -822,6 +822,8 @@ class SectionReader(reader_module.CharacterReader):
         return self.switchable
 
     def _submit(self, frame, box):
+        if box == reader_module.CONE_BOX:
+            return Done([L("未装备", 1550, 198)])
         assert self.tab == "info" and box == reader_module.INTRO_BOX
         self.calls.append(("intro",))
         return Done(self.intro_lines)
@@ -887,7 +889,7 @@ def test_character_structure(tmp_path):
     character = read_one(reader, tmp_path)
     assert character == {
         "name": "火花", "is_trailblazer": False, "path_switchable": False, "path": "欢愉", "element": "火",
-        "level": 80, "max_level": 80, "eidolon": 2, "stats": {"base": {}}, "light_cone": None,
+        "level": 80, "max_level": 80, "eidolon": 2, "stats": {"base": {}}, "light_cone": None, "cone_empty": True,
         "skills": [{"type": "普攻", "level": 6, "max_level": 6}],
         "relics": {"sets": [], "pieces": []}, "warnings": [],
     }
@@ -895,6 +897,7 @@ def test_character_structure(tmp_path):
 
 def test_characters_are_read_back_and_forth_to_skip_one_tab_click(tmp_path):
     reader = SectionReader()
+    reader.finish_light_cone = Mock(return_value=(dict(level=80, superimposition=1), []))
     job = CharacterExport(reader, output=str(tmp_path / "out.json"), partial=str(tmp_path / "part.json"))
     job.read_character()
     assert [call[0] for call in reader.calls] == ["detail", "traces", "light_cone", "relics", "eidolon"]
@@ -1108,6 +1111,7 @@ def test_intro_disambiguates_a_misread_switchable_character_name(tmp_path):
 
 def test_confirmed_trailblazer_is_exported_when_nickname_reread_cannot_open_details(tmp_path, monkeypatch):
     reader = SectionReader()
+    reader.finish_light_cone = Mock(return_value=(dict(level=80, superimposition=1), []))
     reader.avatar = Path("StelleElation.png")
     reader.switchable = True
     open_details = Mock(side_effect=reader_module.PageError("详情页未稳定"))
@@ -1122,6 +1126,7 @@ def test_confirmed_trailblazer_is_exported_when_nickname_reread_cannot_open_deta
 
 def test_intro_identifies_trailblazer_without_an_avatar_asset(tmp_path):
     reader = SectionReader()
+    reader.finish_light_cone = Mock(return_value=(dict(level=80, superimposition=1), []))
     reader.switchable = True
     reader.first_summary = full_summary_lines("", path="同谐")
     reader.begin_summary = lambda: (Done(reader.first_summary), reader.avatar)
@@ -2031,7 +2036,9 @@ def test_candidate_short_trace_cache_never_replaces_full_scan():
                is_trailblazer=False)
     job = CharacterExport()
     job.catalog = load_catalog()
-    job.previous = {("流萤", "毁灭"): dict(row, skipped_traces=["普攻"])}
+    from datetime import datetime, timezone
+    job.previous = {("流萤", "毁灭"): dict(row, checked_at=datetime.now(timezone.utc).isoformat(),
+                                         skipped_traces=["普攻"])}
     job.detail_ids = {"Firefly"}
     assert job._reusable(row)
     job.detail_ids = None
@@ -2160,3 +2167,209 @@ def test_smart_incremental_index_preserves_checked_at(tmp_path, monkeypatch):
             assert previous["characters"][0]["checked_at"] == item["checked_at"]
         previous = data
     reader.finish_light_cone.assert_called_once()
+
+
+@pytest.mark.parametrize("change", ["bound", "uid", "server", "stable", "missing"])
+def test_audit_export_owner(export, monkeypatch, tmp_path, change):
+    from tasks import character_export
+    from module import config
+    from module.config import platform
+    from module.accounts import runtime
+    from module.team_builder.rosters import RosterStore
+
+    job = export([["甲"]])
+    path = Path(job.output)
+    path.write_text("original", encoding="utf-8")
+    uid = 123456789
+    monkeypatch.setattr(character_export, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(config, "cfg", SimpleNamespace(game_path="game", bound_account=uid if change == "bound" else None))
+    monkeypatch.setattr(platform, "get_control_backend", lambda _: "local")
+    monkeypatch.setattr(runtime, "check_client", Mock())
+    monkeypatch.setattr(runtime, "current_login", lambda *a, **kw: uid + int(change == "bound" or (change == "uid" and bool(job.read))))
+    monkeypatch.setattr(runtime, "server_for_path", lambda _: "global" if change == "server" and job.read else "cn")
+    if change == "missing":
+        monkeypatch.setattr(runtime, "current_login", lambda *a, **kw: None)
+        assert job.run()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["complete"] and data["characters"]
+        assert "account_claim" not in data and "account_uid_masked" not in data
+    elif change == "stable":
+        assert job.run()
+        assert RosterStore(uid, "cn").matches(json.loads(path.read_text(encoding="utf-8"))["account_claim"])
+    else:
+        with pytest.raises(RuntimeError, match="账号|区服"):
+            job.run()
+        assert path.read_text(encoding="utf-8") == "original"
+        assert bool(job.read) == (change != "bound")
+
+
+def test_audit_smart_restart_progress(export):
+    names = [str(i) for i in range(17)]
+    job = export([names[:9], names[8:]])
+    job.smart = True
+    job.reader.batch_avatars = lambda _: {}
+    job._smart_summary = lambda hint: dict(name=job.reader.selected, level=80, path="欢愉", is_trailblazer=False)
+
+    def read(summary, started):
+        if summary["name"] in names[8:13]:
+            raise PageError("行迹")
+        job.read_character()
+
+    job._read_smart = read
+    assert job._walk_with_restarts()
+    assert job.read == names[:8] + names[13:]
+    assert [r["attempts"] for r in job.failed] == [2] * 5
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_audit_full_cone(tmp_path, empty):
+    reader = SectionReader()
+    reader.read_cone_presence = Mock(return_value=None, side_effect=None if empty else parser.ParseError())
+    row = read_one(reader, tmp_path)
+    reader.read_cone_presence.assert_called_once()
+    assert row.get("cone_empty", False) == empty
+    assert bool(row["warnings"]) != empty
+
+
+def test_audit_identity(tmp_path):
+    from module.team_builder.adapter import parse_roster
+    reader = SectionReader()
+    reader.batch_avatars = Mock(return_value={})
+    reader.select_avatar = Mock()
+    job = CharacterExport(reader, partial=str(tmp_path / "partial.json"))
+    job.configure_smart()
+    wrong = dict(name="流萤一", path="毁灭", level=80, max_level=80, totals=TOTALS,
+                 is_trailblazer=False, switchable=False)
+    job._current_summary = Mock(return_value=wrong)
+    job._read_page([1])
+    assert not job.characters and job.failed[0]["reason"] == "identity"
+    assert job.failed[0]["level"] == 80 and job.failed[0]["warnings"]
+    assert reader.batch_avatars.call_count >= 2
+    report = parse_roster(dict(schema_version=1, scan_mode="smart", complete=True, characters=[wrong]), job.catalog)
+    assert report.failed and report.warning_count and not report.complete
+    reader.batch_avatars.return_value = {1: "Firefly"}
+    job._current_summary = Mock(side_effect=[wrong, dict(wrong, name="流萤")])
+    job._read_smart = Mock()
+    job._read_page([1])
+    assert job._read_smart.call_args.args[0]["name"] == "流萤"
+
+
+def test_audit_repair_defaults():
+    from tasks.character_export import _merge_repair
+    row = dict(name="流萤", path="毁灭")
+    old = dict(characters=[dict(row, warnings=["装备"])])
+    fresh = dict(characters=[row], exported_at="now")
+    result = _merge_repair(old, fresh, {("流萤", "毁灭")})
+    assert result["failed"] == [] and not result["complete"]
+    assert result["characters"] == [row]
+
+
+@pytest.mark.parametrize("bad_index", [True, False])
+def test_audit_repair_identity_before_scan(monkeypatch, tmp_path, bad_index):
+    from module import config
+    from module.accounts.layers import make_shared_state_claim
+    from module.team_builder import rosters
+    from tasks import character_export
+    from utils import paths
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr(config, "cfg", SimpleNamespace(game_path="game"))
+    monkeypatch.setattr(rosters, "verified_login", lambda _: 123456789)
+    monkeypatch.setattr(rosters.runtime, "server_for_path", lambda _: "cn")
+    monkeypatch.setattr(paths, "characters_path", lambda partial=False: str(tmp_path / f"{partial}.json"))
+    store = rosters.RosterStore(123456789, "cn")
+    row = dict(name="流萤一", path="毁灭", level=80, is_trailblazer=False)
+    old = dict(schema_version=1, characters=[row], scan_mode="smart", roster_index=[None if bad_index else row],
+               exported_at=datetime.now(timezone.utc).isoformat(), account_claim=make_shared_state_claim(store.uid, "cn"))
+    store.publish(old, store.revision())
+    token = rosters.scan_token(store, store.revision(), True)
+    reader = Mock()
+    monkeypatch.setattr(character_export, "CharacterReader", reader)
+
+    def scan(job, *args):
+        assert job.targets is None and job.smart
+        job.walk_complete = True
+        fixed = dict(row, name="流萤", warnings=[])
+        Path(job.output).write_text(json.dumps(dict(old, characters=[fixed], roster_index=[fixed],
+                                                   complete=True, failed=[])), encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(CharacterExport, "run_scoped", scan)
+    if bad_index:
+        with pytest.raises(RuntimeError, match="索引.*重新扫描"):
+            character_export.smart_scan(token)
+        reader.assert_not_called()
+        assert json.loads(store.incomplete.read_text(encoding="utf-8")) == old
+    else:
+        assert character_export.smart_scan(token)
+        assert json.loads(store.target.read_text(encoding="utf-8"))["characters"][0]["name"] == "流萤"
+
+
+def test_audit_mixed_cache_challenge(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from module.accounts.layers import make_shared_state_claim
+    from module.team_builder import Mode, load_catalog, rosters
+    from tasks.challenge import auto_team
+    from utils import paths
+
+    monkeypatch.setattr(paths, "characters_path", lambda partial=False: str(tmp_path / f"{partial}.json"))
+    monkeypatch.setattr(auto_team, "_check_owner", Mock())
+    monkeypatch.setattr("tasks.character_export.CharacterReader", Mock())
+    store = rosters.RosterStore(123456789, "cn")
+    now = datetime.now(timezone.utc)
+    rows = [dict(name=name, path=path, level=80, checked_at=now.isoformat(), warnings=[], eidolon=0,
+                 skills=[dict(level=6)], light_cone=dict(name="测试", level=80, path=path, superimposition=1),
+                 scan_status="reused", is_trailblazer=False) for name, path in (
+                     ("流萤", "毁灭"), ("阮·梅", "同谐"), ("忘归人", "虚无"), ("灵砂", "丰饶"),
+                     ("景元", "智识"), ("停云", "同谐"), ("知更鸟", "同谐"), ("白露", "丰饶"))]
+    data = dict(schema_version=1, complete=True, walk_complete=True, scan_mode="smart", failed=[],
+                characters=rows, exported_at=now.isoformat(), account_claim=make_shared_state_claim(store.uid, "cn"))
+    store.publish(data, store.revision())
+    args = SimpleNamespace(), store, load_catalog(), 2, Mode.MOC
+    report, scanned = auto_team._roster(*args)
+    assert not scanned and len(report.entries) == 8
+
+    def scan(job, *_):
+        assert ("流萤", "毁灭") not in job.previous
+        assert len(job.previous) == 7
+        raise RuntimeError("已触发精读")
+
+    monkeypatch.setattr(CharacterExport, "run_scoped", scan)
+    rows[0]["checked_at"] = (now - timedelta(hours=25)).isoformat()
+    store.publish(data, store.revision())
+    with pytest.raises(RuntimeError, match="已触发精读"):
+        auto_team._roster(*args)
+
+
+def test_audit_interrupted_cache_and_deadline(export):
+    from datetime import datetime, timezone
+    from module.team_builder.rosters import cache_fresh
+
+    now = datetime.now(timezone.utc).isoformat()
+    data = dict(scan_mode="smart", walk_complete=False, exported_at=now, characters=[dict(checked_at=now)])
+    assert not cache_fresh(data, SimpleNamespace(failed=[]))
+    job = export([["甲"]])
+    job.smart = True
+    job.deadline = 0
+    assert not job._walk_with_restarts()
+    assert job.reader.resets == 0
+
+
+def test_gate_unknown_anchor():
+    reader = Mock()
+    reader.batch_avatars.return_value = {}
+    reader.avatar_slots.return_value = [1, 2]
+    job = CharacterExport(reader)
+    job.configure_smart()
+    unknown = dict(name="未收录", path="毁灭", level=80, is_trailblazer=False)
+    known = dict(unknown, name="流萤")
+    job._current_summary = Mock(return_value=unknown)
+    job._read_smart = Mock()
+    job._read_page([1])
+    assert job.failed[0]["warnings"] and not job.summaries
+    assert job._next_page()
+    reader.previous_avatars.assert_not_called()
+    job._current_summary.return_value = known
+    job._read_page([2], page=2)
+    job._read_smart.assert_called_once()
+    assert job._read_smart.call_args.args[0]["name"] == "流萤"

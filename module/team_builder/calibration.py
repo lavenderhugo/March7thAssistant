@@ -4,6 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 
+from .feedback import recent_records
 from .models import Element, EnemyIntel, Mode
 
 _ELEMENTS = frozenset(Element)
@@ -33,7 +34,7 @@ def adjustments(records, context, encounters):
         return {}
     fingerprint = intel_fingerprint(encounters)
     totals = defaultdict(float)
-    for row in records:
+    for row in recent_records(records, context.get("account_fingerprint")):
         if row.get("intel_fingerprint") != fingerprint or any(row.get(k) != v for k, v in context.items()):
             continue
         status = row.get("outcome_status")
@@ -50,6 +51,10 @@ def adjustments(records, context, encounters):
         if scores is not None and (not isinstance(scores, list) or len(scores) != len(teams)
                                    or any(type(s) is not int or not 0 <= s <= limit for s in scores)):
             continue
+        joint = mode in (Mode.PF, Mode.AS)
+        if (status == "confirmed_loss" and joint and scores is None
+                and row.get("failure_reason") != "character_death"):
+            continue
         for i, team in enumerate(teams):
             ids = team.get("members") if isinstance(team, dict) else None
             if not isinstance(ids, list) or len(ids) != 4 or not all(isinstance(k, str) for k in ids):
@@ -63,12 +68,12 @@ def adjustments(records, context, encounters):
                 delta = 2 if strong or row.get("stars") == 3 else 1
                 if scores and scores[i] < (2000 if mode == Mode.AS else 10000):
                     continue
-            elif scores and mode in (Mode.PF, Mode.AS):
+            elif scores and joint:
                 # 不把总分失败归给高分队。末日击败首领的节点也不扣分。
                 if scores[i] > min(scores) or (mode == Mode.AS and scores[i] >= 2000):
                     continue
                 delta = -2
-            elif row.get("room") == i + 1 and not (mode == Mode.PF and i == 1):
+            elif row.get("room") == i + 1:
                 delta = -2
             else:
                 continue

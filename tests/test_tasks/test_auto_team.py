@@ -48,6 +48,9 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(character_export.CharacterExport, 'run', scan)
     monkeypatch.setattr(character_export, 'CharacterReader', Mock())
     def play(game):
+        if game.prepare_auto_team:
+            game.prepare_auto_team()
+            game.prepare_auto_team = None
         env.games.append(game)
         return True
     for cls in (challenge.MemoryOfChaos, challenge.PureFiction, challenge.Apocalyptic):
@@ -189,8 +192,8 @@ def test_real_export_writer_then_verified_reuse(world, monkeypatch, tmp_path):
 
     def walk(export):
         world.scans += 1
-        export.characters = [dict(name=n, level=80, warnings=[]) for n in
-                             'Asta Himeko Herta Gallagher Firefly RuanMei Robin Kafka Bailu'.split()]
+        export.characters = [dict(name=n, level=80, warnings=[], checked_at=datetime.now(timezone.utc).isoformat())
+                             for n in 'Asta Himeko Herta Gallagher Firefly RuanMei Robin Kafka Bailu'.split()]
         export._save(export.partial, False)
         return True
 
@@ -450,7 +453,7 @@ def test_run_scan_trace_stays_with_its_account_after_switch(world, monkeypatch, 
         session = runs.RunSession(dict(run_id=rid, status="running"))
         monkeypatch.setattr(runs, "_current_session", session)
         assert challenge.start("memoryofchaos")
-        snapshot = tmp_path / (rid + ".scan")
+        snapshot = tmp_path / (rid + ".MOC.scan")
         data = json.loads(snapshot.read_bytes())
         assert data["scan"]["source"] == source
         assert "account_claim" not in data["replay"]
@@ -480,7 +483,7 @@ def test_interrupted_scan_only_keeps_verified_diagnostic(world, tmp_path, monkey
     with pytest.raises(RuntimeError, match="模拟中断"):
         challenge.start("memoryofchaos")
     assert not store.target.exists()
-    snapshot = tmp_path / (rid + ".scan")
+    snapshot = tmp_path / (rid + ".MOC.scan")
     assert snapshot.exists() is not switch
     if not switch:
         assert json.loads(snapshot.read_bytes())["scan"]["source"] == "interrupted"
@@ -600,15 +603,21 @@ def test_partial_scan_requires_account_and_enough_usable_roles(world, fault):
         assert not world.games
 
 
-def test_recent_partial_cache_reused_without_replacing_complete(world):
+@pytest.mark.parametrize("walked", [False, True])
+def test_recent_partial_cache_requires_finished_walk(world, walked):
     assert challenge.start("memoryofchaos")
     store = RosterStore(world.uid, "cn")
     original = store.target.read_bytes()
     data = json.loads(original)
-    data.update(complete=False, walk_complete=False, scan_mode="smart")
+    for row in data["characters"]:
+        row["checked_at"] = data["exported_at"]
+    data.update(complete=False, walk_complete=walked, scan_mode="smart")
     store.publish(data, store.revision())
+    assert store.target.read_bytes() == original
     assert challenge.start("purefiction")
-    assert world.scans == 1 and store.target.read_bytes() == original
+    assert world.scans == (1 if walked else 2)
+    if walked:
+        assert store.target.read_bytes() == original
 
 
 def test_practice_is_single_floor_even_when_full_stars(world, monkeypatch):
@@ -724,7 +733,7 @@ def test_shared_candidates_leave_full_library_intact(world):
     data = json.loads(original)
     from module.team_builder.models import PATHS_ZH
     catalog = load_catalog()
-    index = [dict(r, is_trailblazer=False, scan_status="detailed",
+    index = [dict(r, is_trailblazer=False, scan_status="detailed", checked_at=data["exported_at"],
                   path=next(k for k, v in PATHS_ZH.items() if v == catalog.specs[r["name"]].path))
              for r in data["characters"]]
     data.update(characters=index, roster_index=index, complete=False, walk_complete=True,
@@ -1254,7 +1263,8 @@ def test_practice_lower_floor_ignores_stars_and_quick_unlock(world, monkeypatch,
     module = apocalyptic if mode == "apocalyptic" else purefiction
     camera = Mock()
     camera.ocr_result = [(None, ("12/12", 1))]
-    camera.find_element.return_value = ((10, 20), (30, 40))
+    camera.find_element.side_effect = lambda key, *a, **kw: (
+        key != "选择最高解锁关卡" or camera.click_element.call_args.args[0] != "03")
     monkeypatch.setattr(module, "auto", camera)
     monkeypatch.setattr(module, "screen", Mock())
     monkeypatch.setattr(module, "time", Mock())
@@ -1276,7 +1286,8 @@ def apocalyptic_level_bar(monkeypatch):
     from module.automation.automation import Automation
     from tasks.challenge import apocalyptic
 
-    camera = Automation(apocalyptic.cfg.game_title_name, apocalyptic.log)
+    # 只借用坐标换算与新鲜度判断，避免单例遗留的截图时间影响本组模拟帧。
+    camera = object.__new__(Automation)
     origin = (60, 40)
     rows = {}
 
@@ -1558,6 +1569,8 @@ def test_engagement_probe_interruption(monkeypatch, kind):
     }[kind]
     camera = Mock()
     camera.input_handler.is_background = True
+    if kind == "minimized":
+        error.frame_only = True
     camera.take_screenshot.return_value = _roster_frame()
     budgets = []
 
@@ -1889,7 +1902,7 @@ def test_as_early_room_one_failure_retries_team_one(world, monkeypatch):
     monkeypatch.setattr(apocalyptic.time, "sleep", lambda _: None)
     monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(["Fire"]), frozenset(["Lightning"])))
     camera = Mock()
-    camera.find_element.side_effect = lambda image, *_: image.endswith("/back.png")
+    camera.find_element.side_effect = lambda image, *_, **kw: image.endswith("/back.png")
     monkeypatch.setattr(apocalyptic, "auto", camera)
 
     def capture(game, _camera):
@@ -2019,3 +2032,86 @@ def test_wave3_real_assignment_persists_once_and_calibrates(world, monkeypatch):
         "execution_error", "settlement_unconfirmed", None, "character_death"]
     assert all(row["run_id"] and len(row["chosen_teams"]) == 2 for row in records)
     assert any("本地实战校准 +2.0" in str(call) for call in log.info.call_args_list)
+
+
+@pytest.mark.parametrize("mode", ["memoryofchaos", "purefiction", "apocalyptic"])
+def test_full_stars_skip_before_auto_team(world, monkeypatch, mode):
+    from tasks.challenge.basechallenge import BaseChallenge
+    from tasks.challenge import auto_team
+    manager = challenge.ChallengeManager()
+    game = manager.game_modes[mode]
+    game.run = BaseChallenge.run.__get__(game)
+    game.save_timestamp_into_config = Mock()
+    game.check_star_in_ocr_results = Mock(return_value=True)
+    for key in ("auto", "screen", "time"):
+        monkeypatch.setitem(game.prepare.__globals__, key, Mock())
+    monkeypatch.setattr(auto_team, "load_catalog", Mock(side_effect=AssertionError("不应读角色库")))
+    assert manager.run(mode) is None
+    game.save_timestamp_into_config.assert_called_once()
+    assert not world.scans
+
+
+@pytest.mark.parametrize("stars", [0, 3])
+def test_stellar_skip_before_auto_team(world, stars, monkeypatch):
+    from tasks.challenge import stellar
+    monkeypatch.setattr(stellar, "auto", Mock(click_element=Mock(return_value=False)))
+    from tasks.challenge.basechallenge import BaseChallenge
+    world.defaults["forgottenhall_stellar_enable"] = True
+    manager = challenge.ChallengeManager()
+    game = manager.game_modes["memoryofchaos"]
+    game.run = BaseChallenge.run.__get__(game)
+    game.level_range = (12, 12)
+    game.prepare = Mock(return_value=True)
+    game.stellar.ensure_mode = Mock()
+    game.find_level = Mock(return_value=(10, 20))
+    game.judge_stars = Mock(side_effect=[stars, 3])
+    game.save_timestamp_into_config = game.collect_rewards = Mock()
+    assert manager.run("memoryofchaos") is None
+    assert world.scans == int(stars == 0)
+    assert game.prepare.call_count == game.find_level.call_count == 1 + world.scans
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_regular_auto_team_resumes_only_after_scan(world, cached):
+    from tasks.challenge.basechallenge import BaseChallenge
+    if cached:
+        assert challenge.start("purefiction")
+    manager = challenge.ChallengeManager()
+    game = manager.game_modes["memoryofchaos"]
+    game.run = BaseChallenge.run.__get__(game)
+    game.level_range = (1, 3)
+    game.prepare = Mock(return_value=True)
+    game.stellar.ensure_mode = Mock()
+    game.find_level = Mock(return_value=(10, 20))
+    game.judge_stars = Mock(side_effect=[3, 0, 0])
+    game.start_challenge = Mock(return_value=True)
+    game.collect_rewards = Mock()
+    assert manager.run("memoryofchaos")
+    assert world.scans == 1
+    assert game.prepare.call_count == game.stellar.ensure_mode.call_count == (1 if cached else 2)
+    assert [c.args[0] for c in game.find_level.call_args_list] == ([1, 2, 3] if cached else [1, 2, 2, 3])
+    assert [c.args[0] for c in game.start_challenge.call_args_list] == [2, 3]
+
+
+def test_full_run_missing_timestamps_skips_all_modes(world, monkeypatch):
+    from tasks.challenge.basechallenge import BaseChallenge
+    from tasks.daily import daily
+    from tasks.base import task_steps
+    modes = ("forgottenhall", "purefiction", "apocalyptic")
+    monkeypatch.setattr(daily, "cfg", challenge.cfg)
+    monkeypatch.setattr(daily.plan, "main_order", lambda cfg: modes)
+    monkeypatch.setattr(task_steps, "screen", Mock())
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    for prefix in modes:
+        setattr(challenge.cfg, prefix + "_enable", True)
+        setattr(challenge.cfg, prefix + "_timestamp", 0)
+    challenge.cfg.save_timestamp = Mock()
+    for cls in (challenge.MemoryOfChaos, challenge.PureFiction, challenge.Apocalyptic):
+        monkeypatch.setattr(cls, "run", BaseChallenge.run)
+        monkeypatch.setattr(cls, "check_star_in_ocr_results", Mock(return_value=True))
+        for key in ("auto", "screen", "time"):
+            monkeypatch.setitem(cls.prepare.__globals__, key, Mock())
+        monkeypatch.setitem(cls.prepare.__globals__, "cfg", challenge.cfg)
+    assert daily.Daily.start()
+    assert [c.args[0] for c in challenge.cfg.save_timestamp.call_args_list] == [p + "_timestamp" for p in modes]
+    assert world.scans == 0

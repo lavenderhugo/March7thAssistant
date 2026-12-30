@@ -36,7 +36,7 @@ class MemoryOfChaos(BaseChallenge):
             self.save_timestamp_into_config()
             return None
 
-        if not auto.click_element("传送", "text", max_retries=10, need_ocr=False):
+        if not auto.click_element("传送", "text", max_retries=10):
             return False
 
         time.sleep(4)
@@ -66,6 +66,7 @@ class MemoryOfChaos(BaseChallenge):
             if stars == self.max_star and not getattr(self, "practice", False):
                 continue
 
+            self.ensure_auto_team(level)
             if not self.start_challenge(level):
                 log.error(f"第{level}层挑战失败")
                 return False
@@ -161,7 +162,8 @@ class MemoryOfChaos(BaseChallenge):
             if status:
                 if refresh := getattr(self, "refresh_teams", None):
                     refresh(self, auto, 2)
-                auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
+                if not auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080)):
+                    return False
                 time.sleep(0.5)
                 self.character_list.begin(self.team1, self.team2)
                 if not self.select_characters(self.team1, "./assets/images/forgottenhall/team1.png"):
@@ -170,7 +172,8 @@ class MemoryOfChaos(BaseChallenge):
                     return False
                 return True
             else:
-                auto.click_element("./assets/images/forgottenhall/switch.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
+                if not auto.click_element("./assets/images/forgottenhall/switch.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080)):
+                    return False
                 time.sleep(0.5)
                 return True
         return False
@@ -178,8 +181,7 @@ class MemoryOfChaos(BaseChallenge):
     def start_level(self):
         '''开始关卡'''
         if auto.click_element("./assets/images/forgottenhall/start.png", "image", 0.8, max_retries=10, crop=(1546 / 1920, 962 / 1080, 343 / 1920, 62 / 1080)):
-            self.click_message_box()
-            return True
+            return self.click_message_box()
         return False
 
     def start_battle(self, status=True):
@@ -200,23 +202,42 @@ class MemoryOfChaos(BaseChallenge):
         log.info("等待战斗或结算界面")
         time.sleep(5)
 
-        start_time = time.monotonic()
-        while time.monotonic() - start_time < timeout:
-            guard = self.guard_engagement(auto, transition=first_room)
-            if guard is False:
-                return False
-            if guard:
-                continue
-            if first_room and auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000,
-                                                crop=(0, 0, 300 / 1920, 300 / 1080)):
-                return True
-            # 常规战斗沿用图片轮询，进入结算后再用 OCR 和模板重试返回。
-            if ((final and auto.find_element("返回忘却之庭", "text", crop=(0.25, 0.75, 0.5, 0.25), include=True))
-                    or auto.find_element("./assets/images/forgottenhall/back.png", "image", 0.9)):
+        start_time = self.active_time(time.monotonic)
+        ready_frames = 0
+        while self.active_time(time.monotonic) - start_time < timeout:
+            stellar_back = final and (
+                auto.find_element("返回忘却之庭", "text", crop=(.25, .75, .5, .25), include=True)
+                or auto.find_element("./assets/images/forgottenhall/back.png", "image", .9))
+            if not stellar_back:
+                guard = self.guard_engagement(auto, transition=first_room)
+                if guard is False:
+                    if final:
+                        raise RuntimeError("混沌回忆星启最终节点未能接敌")
+                    return False
+                if guard:
+                    ready_frames = 0
+                    continue
+            if first_room:
+                if self._battle_controls(auto):
+                    self.combat_seen = True
+                    ready_frames = 0
+                elif self.transition_ready(auto) and auto.find_element(
+                        "./assets/images/purefiction/prepare_fight.png", "image", 200000,
+                        crop=(0, 0, 300 / 1920, 300 / 1080)):
+                    ready_frames += 1
+                    if ready_frames >= 2:
+                        return True
+                else:
+                    ready_frames = 0
+            if stellar_back or (not final and auto.find_element("./assets/images/forgottenhall/back.png", "image", .9)):
                 time.sleep(2)
                 if final:
                     # 星启第三节点由 _finish_settlement 统一确认返回并记录结果。
-                    return not auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True)
+                    crop = (.3, .15, .4, .3)
+                    failed = bool(auto.find_element("失败", "text", crop=crop, include=True))
+                    won = any(auto.find_element(title, "text", crop=crop, include=False)
+                              for title in ("挑战成功", "挑战胜利", "战斗胜利", "挑战达成"))
+                    return won if won != failed else None
 
                 failed = auto.find_element("./assets/images/forgottenhall/again.png", "image", 0.9)
                 paused = not failed and auto.find_element("./assets/images/forgottenhall/pause.png", "image", 0.9)

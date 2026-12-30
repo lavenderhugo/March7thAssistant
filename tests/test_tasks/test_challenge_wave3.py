@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from tasks.challenge import apocalyptic, basechallenge, memoryofchaos, settlement, stellar
+from tasks.challenge import apocalyptic, basechallenge, memoryofchaos, memoryone, purefiction, settlement, stellar
 from tasks.base import task_steps
 
 
@@ -59,7 +59,7 @@ def test_attribution(mode, lines, scores, expected):
     (1, None, "confirmed_loss", "星启节点失败"),
     (2, None, "confirmed_loss", "星启节点失败"),
     (3, "识别到失败结算", "confirmed_loss", "识别到失败结算"),
-    (3, None, "execution_error", "星启最终结算未成功"),
+    (3, None, "confirmed_loss", "星启节点失败"),
 ])
 def test_stellar_preserves_confirmed_node_failure(monkeypatch, node, confirmed_signal,
                                                  expected_outcome, expected_signal):
@@ -137,10 +137,11 @@ def entry(monkeypatch):
         monkeypatch.setattr(module, "auto", camera)
         monkeypatch.setattr(module, "time", SimpleNamespace(sleep=sleep))
     monkeypatch.setattr(basechallenge, "monotonic", lambda: clock.now)
-    monkeypatch.setattr(basechallenge, "pause_ctl", Mock())
+    monkeypatch.setattr(basechallenge, "pause_ctl", Mock(paused_seconds=0.))
     yield camera, clock
     camera.press_key.assert_not_called()
-    assert all(c.kwargs.get("max_retries") == 1 for c in camera.find_element.call_args_list)
+    assert all(c.kwargs.get("max_retries") == 1 for c in camera.find_element.call_args_list
+               if not c.args[0].endswith("warning.png"))
 
 
 @pytest.mark.parametrize("mode,prompt", [
@@ -158,12 +159,13 @@ def test_entry_closes_prompt_and_rechecks(entry, mode, prompt):
             checks.append(clock.now)
             if not camera.click_element_with_pos.called:
                 return pos
+        return target == "查看详情" and clock.now >= 2
 
     camera.find_element.side_effect = find
-    mode([], []).click_message_box()
+    assert mode([], []).click_message_box() is True
     camera.click_element_with_pos.assert_called_once_with(pos)
-    assert len(checks) == 2 and .8 <= checks[1] <= 1
-    assert clock.now < 2
+    assert len(checks) >= 3 and .8 <= checks[1] <= 1
+    assert 2.3 <= clock.now < 3
 
 
 @pytest.mark.parametrize("hud", ["prepare_fight.png", "查看详情"])
@@ -178,6 +180,26 @@ def test_entry_requires_two_consecutive_world_frames(entry, hud):
     assert frames.call_count == 4 and clock.now < 3
     assert basechallenge.pause_ctl.checkpoint.call_count >= 4
     camera.click_element_with_pos.assert_not_called()
+
+
+@pytest.mark.parametrize("prompt", ["空白", "取消"])
+def test_entry_stale_rechecks_preserve_click_budget(entry, prompt):
+    camera, _ = entry
+    pos = ((680, 640), (780, 690))
+    camera.screenshot_age = 60
+    camera._recheck_stale_text_click.side_effect = [None, None, None, pos]
+
+    def find(target, *args, **kwargs):
+        if camera.click_element_with_pos.called:
+            return target == "查看详情"
+        if target == prompt:
+            return pos
+        return prompt == "取消" and target == "是否终止挑战"
+
+    camera.find_element.side_effect = find
+    assert memoryofchaos.MemoryOfChaos([], []).click_message_box()
+    assert camera._recheck_stale_text_click.call_count == 4
+    camera.click_element_with_pos.assert_called_once_with(pos)
 
 
 def test_entry_cancels_exit_and_waits_for_world(entry):
@@ -207,7 +229,7 @@ def test_entry_bounded_wait_and_clicks(entry, stuck):
     camera, clock = entry
     camera.find_element.side_effect = lambda target, *a, **kw: stuck and target == "空白" and ((1, 2), (3, 4))
     memoryofchaos.MemoryOfChaos([], []).click_message_box()
-    assert 35 <= clock.now <= 40.01
+    assert clock.now == pytest.approx(2.7 if stuck else 40)
     assert camera.click_element_with_pos.call_count == (3 if stuck else 0)
 
 
@@ -236,12 +258,12 @@ def test_entry_resumes_after_long_pause(entry):
 
     def checkpoint():
         if not clock.paused:
-            clock.paused = 45
+            clock.paused = basechallenge.pause_ctl.paused_seconds = 45
             clock.now += clock.paused
 
     basechallenge.pause_ctl.checkpoint.side_effect = checkpoint
     camera.find_element.side_effect = lambda target, *a, **kw: (
-        target == "空白" and not camera.click_element_with_pos.called and pos
+        (target == "空白" and not camera.click_element_with_pos.called and pos) or target == "查看详情"
     )
     memoryofchaos.MemoryOfChaos([], []).click_message_box()
     camera.click_element_with_pos.assert_called_once_with(pos)
@@ -286,3 +308,369 @@ def test_entry_rechecks_frame_after_slow_ocr(entry, prompt, crop, changed):
         camera.click_element_with_pos.assert_called_once_with(((10, 10), (50, 30)))
     camera.take_screenshot.assert_called_once_with(crop, None, True)
     assert 16 < clock.now < 18
+
+
+@pytest.mark.parametrize("mode", [memoryofchaos.MemoryOfChaos, purefiction.PureFiction,
+                                  apocalyptic.Apocalyptic, memoryone.MemoryOne])
+def test_no_attack_after_unconfirmed_entry(entry, mode, monkeypatch):
+    camera, _ = entry
+    camera.find_element.side_effect = lambda target, *a, **kw: target == "空白" and not camera.click_element_with_pos.called
+    camera.click_element.side_effect = lambda target, *a, **kw: target != "确认"
+    monkeypatch.setitem(mode.start_level.__globals__, "auto", camera)
+    game = mode([]) if mode is memoryone.MemoryOne else mode([], [])
+    assert game.start_level() is False
+    camera.press_mouse.assert_not_called()
+
+
+@pytest.mark.parametrize("text,full", [("2026/12/31", False), ("12/120", False),
+                                       ("13/12", False), ("*12/12", True)])
+def test_star_fraction(text, full):
+    assert purefiction.PureFiction([], []).check_star_in_ocr_results([(None, (text, 1))]) is full
+
+
+def test_diagnostic_frame_interruption():
+    camera = Mock()
+    game = memoryofchaos.MemoryOfChaos([], [])
+    game.refresh_teams = game.check_team_owner = Mock()
+    game.begin_room(1)
+    previous = game.before_failure = object()
+    missing = basechallenge.InputInterrupted()
+    missing.frame_only = True
+    camera.take_screenshot.side_effect = [missing, basechallenge.InputInterrupted(), basechallenge.GameWindowLost()]
+    game._remember_battle(camera)
+    assert game.before_failure is previous
+    for error in (basechallenge.InputInterrupted, basechallenge.GameWindowLost):
+        with pytest.raises(error):
+            game._remember_battle(camera)
+
+
+def test_confirmed_final_survives_navigation_failure():
+    game = purefiction.PureFiction([], [])
+    game.reset_battle()
+    game.room, game.last_groups = 2, [(), ()]
+    game.outcome = "confirmed_win"
+    saved = game.save_battle = Mock()
+    game.finish_battle()
+    assert game.outcome == "confirmed_win"
+    saved.assert_called_once()
+
+
+def test_entry_input_deadline_and_fresh_retry(entry):
+    from module.automation.input_base import _input_wait_limit, input_deadline
+    camera, clock = entry
+    points = [((1, 2), (3, 4)), ((4, 5), (6, 7))]
+
+    def find(target, *args, **kw):
+        if camera.click_element_with_pos.call_count == 2:
+            return target.endswith("battle_pause.png")
+        if target == "空白":
+            if not clock.paused:
+                clock.paused = basechallenge.pause_ctl.paused_seconds = 61
+                clock.now = 99
+            return points[camera.click_element_with_pos.call_count]
+
+    def click(pos):
+        assert 0 < _input_wait_limit.get() <= 1
+        assert clock.now < input_deadline.get() <= 101
+        clock.now += .3
+        return pos == points[1]
+
+    camera.find_element.side_effect = find
+    camera.click_element_with_pos.side_effect = click
+    assert memoryofchaos.MemoryOfChaos([], []).click_message_box() is True
+    assert [c.args[0] for c in camera.click_element_with_pos.call_args_list] == points
+
+
+def test_as_transition_failure_stops_second_team(monkeypatch):
+    game = apocalyptic.Apocalyptic([], [])
+    game.use_technique_and_attack_monster = Mock()
+    game.click_message_box = Mock(return_value=False)
+    game.check_fight = Mock(return_value=True)
+    monkeypatch.setattr(apocalyptic, "time", Mock())
+    assert not game.start_battle()
+    game.use_technique_and_attack_monster.assert_called_once()
+
+
+@pytest.mark.parametrize("module,mode,flags", [
+    (memoryofchaos, memoryofchaos.MemoryOfChaos, {"first_room": True}),
+    (purefiction, purefiction.PureFiction, {}),
+    (memoryone, memoryone.MemoryOne, {}),
+])
+@pytest.mark.parametrize("engaged", [False, True])
+def test_preparation_requires_combat_without_baseline(monkeypatch, module, mode, flags, engaged):
+    game = mode([]) if mode is memoryone.MemoryOne else mode([], [])
+    game.begin_room(1)
+    camera = Mock()
+    clock = SimpleNamespace(now=0, sleep=Mock())
+    clock.monotonic = lambda: clock.now
+    pause = Mock(paused_seconds=7)
+    monkeypatch.setattr(basechallenge, "pause_ctl", pause)
+
+    def find(target, *a, **kw):
+        if target.endswith("battle_pause.png"):
+            clock.now += 1
+            if clock.now == 1:
+                pause.paused_seconds += 300
+                clock.now += 300
+                return engaged
+        return target.endswith("prepare_fight.png")
+
+    camera.find_element.side_effect = find
+    monkeypatch.setattr(module, "time", clock)
+    monkeypatch.setattr(module, "auto", camera)
+    assert game.check_fight(6, **flags) is engaged
+    game.begin_room(2)
+    assert not game.combat_seen
+
+
+def smart_game(mode, room):
+    game = mode([], [])
+    game.refresh_teams = game.check_team_owner = Mock()
+    game.reset_battle()
+    game.attempt, game.floor = 1, 4
+    game.remember_result = Mock()
+    game.return_to_stage_list = Mock()
+    game.begin_room(room)
+    return game
+
+
+def test_missing_frames_return_to_normal_window_wait(monkeypatch):
+    from module.automation.automation import _screenshot_retry_timeout
+    game = smart_game(memoryofchaos.MemoryOfChaos, 1)
+    camera = Mock()
+    missing = basechallenge.InputInterrupted("最小化")
+    missing.frame_only = True
+    camera.find_element.side_effect = missing
+    monkeypatch.setattr(basechallenge, "time", Mock())
+
+    def recover():
+        assert _screenshot_retry_timeout.get() != 0
+        raise basechallenge.InputInterrupted("窗口恢复超时")
+
+    camera.take_screenshot.side_effect = recover
+    assert game.guard_engagement(camera) and game.guard_engagement(camera)
+    with pytest.raises(basechallenge.InputInterrupted, match="窗口恢复超时"):
+        game.guard_engagement(camera)
+
+
+def test_auto_delivery_and_bounded_recovery(monkeypatch):
+    game = smart_game(memoryofchaos.MemoryOfChaos, 1)
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith("battle_pause.png")
+    camera.press_key.side_effect = [False, False, True, True, True]
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    with pytest.raises(RuntimeError, match="自动战斗"):
+        for _ in range(12):
+            game.observe_auto(camera, Mock(), True)
+    assert game.auto_attempts == camera.press_key.call_count == 5
+    assert game.auto_presses == 3 and game.outcome == "execution_error"
+
+
+@pytest.mark.parametrize("node", [1, 2, 3])
+def test_stellar_guard_limits_attacks(monkeypatch, node):
+    game = apocalyptic.Apocalyptic([], [])
+    game.begin_room(node)
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: str(key).endswith("prepare_fight.png")
+    for module in (stellar, apocalyptic, basechallenge):
+        monkeypatch.setattr(module, "auto", camera)
+        monkeypatch.setattr(module, "time", Mock(monotonic=Mock(side_effect=range(30))))
+    with pytest.raises(RuntimeError, match="未能接敌"):
+        game.stellar._wait_node_end(node)
+    assert camera.press_mouse.call_count == 2
+
+
+@pytest.mark.parametrize("mode,module", [(apocalyptic.Apocalyptic, apocalyptic), (purefiction.PureFiction, purefiction)])
+def test_conflicting_failure_template_never_penalizes_team(monkeypatch, mode, module):
+    from PIL import Image
+    game = smart_game(mode, 2)
+    camera = Mock()
+    camera.take_screenshot.return_value = (Image.new("RGB", (16, 9)),)
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith(("back.png", "fail.png"))
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(settlement, "_ocr", lambda *a, **kw: ("挑战成功\n挑战失败", ""))
+    monkeypatch.setattr(settlement, "time", Mock())
+    monkeypatch.setattr(module, "time", Mock(monotonic=Mock(side_effect=range(10))))
+    monkeypatch.setattr(module, "auto", camera)
+    assert not game.check_fight(5, final=module is purefiction)
+    assert game.outcome == "settlement_unconfirmed" and game.joint_retry is None
+    game.remember_result.assert_not_called()
+    assert camera.take_screenshot.call_count == 3
+    if module is apocalyptic:
+        back, = [c for c in camera.find_element.call_args_list if c.args[0].endswith("back.png")]
+        assert back.kwargs["max_retries"] == 1
+
+
+def test_as_missing_node_scores_retry_jointly(monkeypatch):
+    game = smart_game(apocalyptic.Apocalyptic, 2)
+    monkeypatch.setattr(apocalyptic, "auto", Mock())
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    assert not game._failed_node()
+    assert game.joint_retry == (None, None)
+    game.remember_result.assert_called_once_with(0, False)
+
+
+@pytest.mark.parametrize("module,mode", [(memoryofchaos, memoryofchaos.MemoryOfChaos),
+                                         (purefiction, purefiction.PureFiction),
+                                         (apocalyptic, apocalyptic.Apocalyptic)])
+@pytest.mark.parametrize("reset", [False, True])
+def test_rejected_reset_or_swap_stops_setup(monkeypatch, module, mode, reset):
+    game = mode([], [])
+    camera = Mock()
+    camera.click_element.return_value = False
+    monkeypatch.setattr(module, "auto", camera)
+    game.select_characters = Mock()
+    assert not game.prepare_level(reset)
+    game.select_characters.assert_not_called()
+
+
+def test_template_cache_and_filtered_score_gap(monkeypatch):
+    from PIL import Image
+    from module.ocr import ocr
+    from tasks.challenge import weakness
+    frame = Image.new("RGB", (160, 90))
+    icons = weakness.templates()
+    assert isinstance(icons, tuple)
+    size = len(icons)
+    weakness.detect(frame, weakness.Mode.AS, 3)
+    assert len(weakness.templates()) == size
+    lines = ["节点一", "低置信", "3500", "节点二3500", "挑战结束", "击败2个首领", "总积分7000"]
+    monkeypatch.setattr(ocr, "recognize_multi_lines", lambda _: [
+        (None, (line, .5 if i == 1 else .95)) for i, line in enumerate(lines)])
+    text, _ = weakness._ocr(frame, (0, 0, 100, 100), separator="\n")
+    assert settlement.parse(text.splitlines())[:3] == (None, 7000, None)
+
+
+@pytest.mark.parametrize("module,mode", [(memoryofchaos, memoryofchaos.MemoryOfChaos),
+                                         (apocalyptic, apocalyptic.Apocalyptic)])
+@pytest.mark.parametrize("title,expected", [("", "settlement_unconfirmed"), ("挑战失败", "confirmed_loss"),
+                                             ("挑战成功", "confirmed_win")])
+def test_stellar_final_requires_explicit_title(monkeypatch, module, mode, title, expected):
+    game = smart_game(mode, 3)
+    camera = Mock()
+    camera.matched_text = title
+
+    def find(key, *args, **kwargs):
+        if isinstance(key, list):
+            return title in key
+        return key in ("返回", "返回忘却之庭", title) or key == "失败" and title == "挑战失败"
+
+    camera.find_element.side_effect = find
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(module, "auto", camera)
+    monkeypatch.setattr(module, "time", Mock(monotonic=Mock(side_effect=range(10))))
+    assert game.stellar._wait_node_end(3) is (expected == "confirmed_win")
+    assert game.outcome == expected
+    assert game.max_level == (game.stellar.highest_level if expected == "confirmed_win" else 0)
+
+
+@pytest.mark.parametrize("width,height", [(1920, 1080), (2560, 1440), (3840, 2160)])
+def test_as_node_position_scales(monkeypatch, width, height):
+    camera = Mock()
+    camera.find_element.return_value = ((325 * width / 1920, 97 * height / 1080), (0, 0))
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+    monkeypatch.setattr(apocalyptic, "Screenshot", Mock(get_window_region=Mock(return_value=(20, 30, width, height))))
+    assert apocalyptic.Apocalyptic([], []).find_node("节点一") == pytest.approx((1080/1920, 300/1080))
+
+
+@pytest.mark.parametrize("mode", [purefiction.PureFiction, apocalyptic.Apocalyptic])
+def test_missing_quick_unlock_stops_without_cached_teleport(monkeypatch, mode):
+    camera = Mock(ocr_result=[])
+    camera.click_element.side_effect = lambda key, *args, **kw: key != "03"
+    for name, obj in (("auto", camera), ("screen", Mock()), ("time", Mock())):
+        monkeypatch.setitem(mode.prepare.__globals__, name, obj)
+    game = mode([], [], (1, 2))
+    assert game.prepare() is False and game.level_range == (1, 2)
+    camera.click_element.assert_any_call("传送", "text", max_retries=10)
+    camera.click_element_with_pos.assert_not_called()
+
+
+def test_stale_stellar_node_never_clicked(monkeypatch):
+    camera = Mock(screenshot_age=80)
+    camera.find_element.return_value = ((800, 350), (880, 390))
+    camera._recheck_stale_text_click.return_value = None
+    monkeypatch.setattr(stellar, "auto", camera)
+    with pytest.raises(RuntimeError, match="位置已变化"):
+        purefiction.PureFiction([], []).stellar._click_node_control(1)
+    camera.click_element_with_pos.assert_not_called()
+
+
+def test_smart_win_saved_once_when_return_raises(monkeypatch):
+    from PIL import Image
+    game = smart_game(purefiction.PureFiction, 2)
+    game.last_groups = [(), ()]
+    results = []
+    game.save_battle = lambda: results.append(game.outcome)
+    game.return_to_stage_list.side_effect = RuntimeError("未能返回列表")
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: key == "返回虚构叙事"
+    camera.take_screenshot.return_value = (Image.new("RGB", (16, 9)),)
+    monkeypatch.setattr(purefiction, "auto", camera)
+    monkeypatch.setattr(purefiction, "time", Mock(monotonic=Mock(side_effect=range(10))))
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(settlement, "_ocr", lambda *a, **kw: ("挑战成功", ""))
+    game._run_challenge = lambda: game.check_fight(5, final=True)
+    with pytest.raises(RuntimeError, match="未能返回列表"):
+        game.run()
+    game.finish_battle()
+    assert results == ["confirmed_win"]
+
+
+def test_stellar_pause_inside_probe_preserves_node_budget(monkeypatch):
+    game = purefiction.PureFiction([], [])
+    game.stellar._wait_ready = Mock()
+    camera, clock = Mock(), Mock()
+    pause = Mock(paused_seconds=12)
+    clock.monotonic.side_effect = [0, 1, 2002]
+    monkeypatch.setattr(basechallenge, "pause_ctl", pause)
+    monkeypatch.setattr(basechallenge, "time", Mock())
+    monkeypatch.setattr(stellar, "time", clock)
+    monkeypatch.setattr(stellar, "auto", camera)
+
+    def find(target, *a, **kw):
+        if target == "前往节点二":
+            if pause.paused_seconds == 12:
+                pause.paused_seconds += 2000
+            else:
+                return True
+        return False
+
+    camera.find_element.side_effect = find
+    game.stellar._wait_node_end(1)
+    game.stellar._wait_ready.assert_called_once_with(2, "前往节点二")
+
+
+@pytest.mark.parametrize("mode,module", [(apocalyptic.Apocalyptic, apocalyptic), (purefiction.PureFiction, purefiction)])
+def test_gate_transient_failure(monkeypatch, mode, module):
+    from PIL import Image
+    game = smart_game(mode, 2)
+    camera = Mock()
+    camera.take_screenshot.return_value = (Image.new("RGB", (16, 9)),)
+
+    def find(key, *args, **kwargs):
+        if key.endswith("fail.png"):
+            return camera.take_screenshot.call_count < 2
+        return key.endswith("back.png")
+
+    camera.find_element.side_effect = find
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    monkeypatch.setattr(settlement, "_ocr", lambda *a, **kw: ("挑战成功", ""))
+    monkeypatch.setattr(settlement, "time", Mock())
+    monkeypatch.setattr(module, "time", Mock(monotonic=Mock(side_effect=range(10))))
+    monkeypatch.setattr(module, "auto", camera)
+    assert game.check_fight(5, final=module is purefiction)
+    assert game.outcome == "confirmed_win" and camera.take_screenshot.call_count == 2
+    assert any(c.args[0].endswith("fail.png") and c.kwargs.get("take_screenshot") is False
+               for c in camera.find_element.call_args_list)
+
+
+@pytest.mark.parametrize("marker", [None, "again.png", "fail.png", "失败"])
+def test_gate_memoryone_fast_win(monkeypatch, marker):
+    game = memoryone.MemoryOne([])
+    game.begin_room(1)
+    camera = Mock()
+    camera.find_element.side_effect = lambda key, *a, **kw: key.endswith("back.png") or (marker and key.endswith(marker))
+    monkeypatch.setattr(memoryone, "auto", camera)
+    monkeypatch.setattr(memoryone, "time", Mock(monotonic=Mock(side_effect=range(10))))
+    assert game.check_fight(5) is (marker is None)
+    assert not game.combat_seen

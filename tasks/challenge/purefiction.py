@@ -36,7 +36,7 @@ class PureFiction(BaseChallenge):
             self.save_timestamp_into_config()
             return None
 
-        if not auto.click_element("传送", "text", max_retries=10, need_ocr=False):
+        if not auto.click_element("传送", "text", max_retries=10):
             return False
 
         if not auto.click_element(self.name, "text", max_retries=20, include=True, action="move", crop=(0.0 / 1920, 1.0 / 1080, 552.0 / 1920, 212.0 / 1080)):
@@ -49,11 +49,7 @@ class PureFiction(BaseChallenge):
 
         # 刷新后打开会出现快速解锁弹窗
         time.sleep(2)
-        if auto.find_element("选择最高解锁关卡", "text", include=True):
-            result = auto.find_element("03", "text")
-            auto.click_element_with_pos((result[0], result[0]))
-
-        return True
+        return self.quick_unlock(auto, time.sleep)
 
     def save_timestamp_into_config(self):
         cfg.save_timestamp("purefiction_timestamp")
@@ -73,6 +69,7 @@ class PureFiction(BaseChallenge):
             if stars == self.max_star and not getattr(self, "practice", False):
                 continue
 
+            self.ensure_auto_team(level)
             if not self.start_challenge(level):
                 log.error(f"第{level}层挑战失败")
                 return False
@@ -143,7 +140,8 @@ class PureFiction(BaseChallenge):
             if status:
                 if refresh := getattr(self, "refresh_teams", None):
                     refresh(self, auto, 2)
-                auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
+                if not auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080)):
+                    return False
                 time.sleep(0.5)
                 self.character_list.begin(self.team1, self.team2)
                 if not self.select_characters(self.team1, "./assets/images/forgottenhall/team1.png"):
@@ -155,7 +153,8 @@ class PureFiction(BaseChallenge):
                     return False
                 return True
             else:
-                auto.click_element("./assets/images/forgottenhall/switch.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
+                if not auto.click_element("./assets/images/forgottenhall/switch.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080)):
+                    return False
                 time.sleep(0.5)
                 return True
         return False
@@ -179,8 +178,7 @@ class PureFiction(BaseChallenge):
     def start_level(self):
         '''开始关卡'''
         if auto.click_element("./assets/images/purefiction/start.png", "image", 0.8, max_retries=10, crop=(1546 / 1920, 962 / 1080, 343 / 1920, 62 / 1080)):
-            self.click_message_box()
-            return True
+            return self.click_message_box()
         return False
 
     def start_battle(self, status=True):
@@ -207,15 +205,17 @@ class PureFiction(BaseChallenge):
         log.info("等待战斗或结算界面")
         time.sleep(5)
 
-        start_time = time.monotonic()
+        start_time = self.active_time(time.monotonic)
         ready_frames = 0
-        while time.monotonic() - start_time < timeout:
+        while self.active_time(time.monotonic) - start_time < timeout:
             guard = self.guard_engagement(auto, transition=not final)
             if guard is False:
                 return False
             if guard:
+                ready_frames = 0
                 continue
             if self.is_battle_active():
+                self.combat_seen = True
                 ready_frames = 0
             else:
                 # 新版普通关结算的返回按钮带有图标，优先识别文字并兼容原图片。
@@ -225,17 +225,24 @@ class PureFiction(BaseChallenge):
                         auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True)
                         or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9))
                     if getattr(self, "room", None):
-                        from .settlement import capture
-                        outcome, scores = capture(self, auto)
-                        if not failed and outcome is None:
+                        from .settlement import resolve
+
+                        def failed_check():
+                            return bool(
+                                auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9,
+                                                  take_screenshot=False)
+                                or auto.find_element("失败", "text", include=False, take_screenshot=False))
+
+                        outcome, scores = resolve(self, auto, failed, failed_check=failed_check)
+                        if outcome is None:
                             log.warning("无法确认虚构叙事结算，停止本层，不记录败队")
                             self.return_to_stage_list()
                             return False
-                        if not final and not failed and outcome is True:
+                        if not final and outcome is True:
                             self.outcome = "settlement_unconfirmed"
                             self.return_to_stage_list()
                             return False
-                        failed = failed or not outcome
+                        failed = not outcome
                         if failed and final:
                             self.joint_retry = scores or (None, None)
                     if failed:
@@ -243,8 +250,9 @@ class PureFiction(BaseChallenge):
                     self.return_to_stage_list()
                     return not failed
                 # 仅前一间可以等待下一间准备画面；最后一间必须等到结算返回按钮。
-                if not final and auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000,
-                                                   crop=(0, 0, 300 / 1920, 300 / 1080)):
+                if not final and self.transition_ready(auto) and auto.find_element(
+                        "./assets/images/purefiction/prepare_fight.png", "image", 200000,
+                        crop=(0, 0, 300 / 1920, 300 / 1080)):
                     ready_frames += 1
                     if ready_frames >= 2:
                         return True

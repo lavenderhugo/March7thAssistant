@@ -73,7 +73,8 @@ def test_local_history_and_rank(pool, tmp_path, monkeypatch):
     assert adjust(rows, context, nodes) == {key: -6}
     early = dict(rows[0], room=1, node_scores=[505, 0])
     assert key not in adjust([early], context, nodes)
-    wins = [dict(rows[0], outcome_status="confirmed_win", failure_reason=None, node_scores=[3525, 3500])] * 6
+    wins = [dict(rows[0], outcome_status="confirmed_win", failure_reason=None, node_scores=[3525, 3500],
+                 attempt=i) for i in range(6)]
     deltas = adjust(wins, context, nodes)
     assert deltas[key] == 6
     calibrated = _choose(entries, nodes, solver, None, (), {}, deltas=deltas)
@@ -126,6 +127,7 @@ def test_calibration_requires_matching_floor_and_verified_intel(pool, difference
         nodes[0] = replace(nodes[0], weaknesses=weaknesses)
     context = dict(feedback.context("a", entries, nodes), floor=3)
     row = dict(context, intel_fingerprint=calibration.intel_fingerprint(nodes), outcome_status="confirmed_win", stars=3,
+               run_id=feedback.runs.new_run_id(), attempt=1, timestamp=feedback.time(),
                intel={"weaknesses": [sorted(node.weaknesses) for node in nodes]},
                chosen_teams=[{"members": sorted(team)} for team in teams])
     if difference == "floor":
@@ -144,3 +146,65 @@ def test_calibration_requires_matching_floor_and_verified_intel(pool, difference
         nodes[0] = replace(nodes[0], weaknesses=frozenset({"Ice"}))
     expected = {} if difference else {(i, team): 2 for i, team in enumerate(teams)}
     assert calibration.adjustments([row], context, nodes) == expected
+
+
+@pytest.mark.parametrize("mode", [Mode.PF, Mode.AS])
+@pytest.mark.parametrize("room", [1, 2])
+def test_audit_joint_loss(pool, mode, room):
+    entries, nodes, teams = pool
+    nodes = [replace(n, mode=mode) for n in nodes]
+    context = dict(feedback.context("a", entries, nodes), floor=3)
+    row = dict(context, intel_fingerprint=calibration.intel_fingerprint(nodes), outcome_status="confirmed_loss",
+               failure_reason="unknown", room=room, node_scores=None, timestamp=feedback.time(),
+               run_id=feedback.runs.new_run_id(), attempt=1,
+               intel={"weaknesses": [sorted(node.weaknesses) for node in nodes]},
+               chosen_teams=[{"members": sorted(team)} for team in teams])
+    assert not calibration.adjustments([row], context, nodes)
+    row["failure_reason"] = "character_death"
+    key = room - 1, teams[room - 1]
+    assert calibration.adjustments([row, row], context, nodes) == {key: -2}
+    assert not calibration.adjustments([dict(row, timestamp=0)], context, nodes)
+
+
+def test_audit_history(pool, tmp_path, monkeypatch):
+    entries, nodes, _ = pool
+    path = tmp_path / "history.json"
+    game = SimpleNamespace(floor=3, attempt=1, room=2, outcome="confirmed_loss", failure_reason="unknown",
+                           check_team_owner=lambda: None, node_scores=(1500, 2400), cycles=None, stars=None)
+    context = feedback.context("a", entries, nodes)
+    result = DisjointTeamSolver().solve_nodes(entries, nodes)[0]
+    record = feedback.decision(context, game, nodes, result, [1, 1])
+    record["intel_fingerprint"] = calibration.intel_fingerprint(nodes)
+    feedback.save(path, record, game)
+    game.stars = 1
+    feedback.save(path, record, game)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    row, = data["records"]
+    assert row["stars"] == 1
+    for version in (None, True, 0, 2):
+        path.write_text(json.dumps(dict(data, schema_version=version)), encoding="utf-8")
+        assert not feedback.history(path, "a")
+    data["records"] = [row, dict(row, extra="ignored"), dict(row, attempt=2, extra="\ud800"),
+                       dict(row, attempt=3, timestamp=feedback.time()-86400),
+                       dict(row, attempt=4, timestamp=feedback.time()+3600)]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert feedback.history(path, "a") == [row]
+    assert calibration.adjustments([row], context, nodes) == {
+        (0, frozenset(row["chosen_teams"][0]["members"])): -2}
+    feedback.save(path, dict(record, attempt=2), game)
+    assert len(feedback.history(path, "a")) == 2
+    from unittest.mock import Mock
+    warning = Mock()
+    monkeypatch.setattr(feedback.log, "warning", warning)
+    monkeypatch.setattr(feedback, "atomic_json", Mock(side_effect=ValueError("bad JSON")))
+    feedback.save(path, record, game)
+    warning.assert_called_once()
+    feedback.save(path, dict(record, build_sha="\ud800"), game)
+    assert warning.call_count == 2
+    from utils.pause import RunStopRequested
+    game.check_team_owner = Mock(side_effect=RunStopRequested())
+    with pytest.raises(RunStopRequested):
+        feedback.save(path, record, game)
+    game.check_team_owner = Mock(side_effect=ValueError("conflict"))
+    with pytest.raises(ValueError, match="conflict"):
+        feedback.save(path, record, game)

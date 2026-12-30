@@ -40,7 +40,7 @@ class Apocalyptic(BaseChallenge):
             self.save_timestamp_into_config()
             return None
         time.sleep(1)
-        if not auto.click_element("传送", "text", max_retries=10, need_ocr=False):
+        if not auto.click_element("传送", "text", max_retries=10):
             return False
         # 刷新后打开会出现本期buff的弹窗
         time.sleep(2)
@@ -49,14 +49,8 @@ class Apocalyptic(BaseChallenge):
             # log.info("当期buff页面,进入游戏 text")
             time.sleep(2)
 
-        if auto.find_element("选择最高解锁关卡", "text", include=True):
-            # log.info(f"之前打过，最高记录部分")
-            result = auto.find_element("03", "text")
-            if result:
-                if not getattr(self, "practice", False):
-                    self.level_range[0] = 3
-                auto.click_element_with_pos((result[0], result[0]))
-            time.sleep(2)
+        if not self.quick_unlock(auto, time.sleep):
+            return False
         if not auto.click_element("日幻影", "text", max_retries=20, include=True, action="move", crop=(0.0 / 1920, 1.0 / 1080, 552.0 / 1920, 212.0 / 1080)):
             return False
         return True
@@ -82,6 +76,7 @@ class Apocalyptic(BaseChallenge):
                 time.sleep(0.5)
                 continue
 
+            self.ensure_auto_team(level)
             if not self.start_challenge(level):
                 log.error(f"第{level}层挑战失败")
                 return False
@@ -158,7 +153,7 @@ class Apocalyptic(BaseChallenge):
         for _ in range(max_retries):
             result = auto.find_element(f"{string}", "text", max_retries=4, crop=crop, relative=True, include=True)
             if result:
-                return (result[0][0] + width * crop[0], result[0][1] + height * crop[1])
+                return (result[0][0] / width + crop[0], result[0][1] / height + crop[1])
 
         return False
 
@@ -244,7 +239,7 @@ class Apocalyptic(BaseChallenge):
                         brief = boss_brief(auto.screenshot)
                         if brief:
                             self.boss_hints[brief[0]] = brief[1]
-                    auto.click_element_with_pos(button)
+                    auto.click_element(["下一步", "前往编队"], "text", include=False)
                 elif (auto.find_element("角色列表", "text", need_ocr=False, include=False)
                       or (auto.find_element(["角色编队", "编队"], "text", need_ocr=False, include=False)
                           and auto.find_element(["节点一", "节点—"], "text", need_ocr=False, include=True)
@@ -261,7 +256,8 @@ class Apocalyptic(BaseChallenge):
             if status:
                 if refresh := getattr(self, "refresh_teams", None):
                     refresh(self, auto, 2)
-                auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(1280.0 / 1920, 115.0 / 1080, 215.0 / 1920, 59.0 / 1080))
+                if not auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(1280.0 / 1920, 115.0 / 1080, 215.0 / 1920, 59.0 / 1080)):
+                    return False
                 time.sleep(0.5)
                 self.character_list.begin(self.team1, self.team2)
                 if not self.select_characters(self.team1, "team1"):
@@ -274,7 +270,8 @@ class Apocalyptic(BaseChallenge):
                     return False
                 return True
             else:
-                auto.click_element("./assets/images/forgottenhall/switch.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
+                if not auto.click_element("./assets/images/forgottenhall/switch.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080)):
+                    return False
                 time.sleep(0.5)
                 return True
         return False
@@ -291,7 +288,7 @@ class Apocalyptic(BaseChallenge):
             return False
         # log.info(top_left)
         time.sleep(0.5)
-        if auto.click_element('./assets/images/apocalyptic/team.png', "image", 0.5, max_retries=20, crop=(top_left[0] / 1920, top_left[1] / 1080, 792.0 / 1920, 254.0 / 1080)):
+        if auto.click_element('./assets/images/apocalyptic/team.png', "image", 0.5, max_retries=20, crop=(*top_left, 792.0 / 1920, 254.0 / 1080)):
             # 列表已打开，复用局部识别、刷新截图和列表内滚动，避免定位到敌人等级。
             if not BaseChallenge.select_characters(self, team_config, None, switch_team=False):
                 return False
@@ -305,7 +302,7 @@ class Apocalyptic(BaseChallenge):
             top_left = self.find_node(label)
             if not top_left:
                 return False
-            crop = (top_left[0] / 1920, top_left[1] / 1080, 792 / 1920, 254 / 1080)
+            crop = (*top_left, 792 / 1920, 254 / 1080)
             if not auto.click_element("./assets/images/purefiction/plus.png", "image", 0.8,
                                       max_retries=10, crop=crop):
                 return False
@@ -334,8 +331,7 @@ class Apocalyptic(BaseChallenge):
             if auto.find_element("./assets/images/apocalyptic/warning.png", "image", max_retries=10, threshold=0.9):
                 auto.click_element(f"确认", "text", max_retries=20, crop=(0, 0, 1, 1), include=True)
             log.info(f"开始挑战")
-            self.click_message_box()
-            return True
+            return self.click_message_box()
         return False
 
     def start_battle(self, status=True):
@@ -348,8 +344,8 @@ class Apocalyptic(BaseChallenge):
             if self.check_fight(30 * 60):
                 self.room_completed()
                 time.sleep(0.5)
-                if i == 1:
-                    self.click_message_box()
+                if i == 1 and not self.click_message_box():
+                    return False
                 continue
             else:
                 return False
@@ -371,6 +367,9 @@ class Apocalyptic(BaseChallenge):
                     self.joint_retry = self.node_scores
                     weak = _weak_node(self.node_scores, Mode.AS)
                     failed_room = 0 if weak is None else weak + 1
+                elif self.room == 2 and not self.downed:
+                    self.joint_retry = (None, None)
+                    failed_room = 0
                 if self.outcome == "confirmed_loss" and getattr(self, "remember_result", None):
                     self.remember_result(failed_room, False)
         return False
@@ -380,8 +379,8 @@ class Apocalyptic(BaseChallenge):
         if final:
             return self.check_stellar_settlement(timeout)
         time.sleep(5)
-        start_time = time.monotonic()
-        while time.monotonic() - start_time < timeout:
+        start_time = self.active_time(time.monotonic)
+        while self.active_time(time.monotonic) - start_time < timeout:
             # 一节点完成
             if auto.find_element("./assets/images/apocalyptic/next_node.png", "image", 0.9):
                 # 挑战失败
@@ -394,18 +393,24 @@ class Apocalyptic(BaseChallenge):
                         log.warning("第二间仍显示下一节点，未确认最终结算")
                         return False
                     return bool(auto.click_element("./assets/images/apocalyptic/next_node.png", "image", 0.9))
-            elif auto.find_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
-                outcome = None
+            elif auto.find_element("./assets/images/apocalyptic/back.png", "image", 0.8, max_retries=1):
+                failed = bool(auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9))
+                outcome = False if failed else None
                 if getattr(self, "room", None):
-                    from .settlement import capture
-                    outcome, _ = capture(self, auto)
-                if outcome is False or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9):
+                    from .settlement import resolve
+
+                    def failed_check():
+                        return bool(auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9,
+                                                      take_screenshot=False))
+
+                    outcome, _ = resolve(self, auto, failed, failed_check=failed_check)
+                if outcome is False:
                     return self._failed_node()
                 else:
                     expanded = auto.click_element("挑战结束", "text", max_retries=10, crop=(0, 0, 1, 1), include=True)
                     time.sleep(2)
-                    if getattr(self, "room", None) and expanded and outcome is None:
-                        outcome, _ = capture(self, auto)
+                    if getattr(self, "room", None) and expanded and outcome is None and self.settlement_reason != "conflict":
+                        outcome, _ = resolve(self, auto, False, failed_check=failed_check)
                         if outcome is False:
                             return self._failed_node()
                     if auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
@@ -436,13 +441,21 @@ class Apocalyptic(BaseChallenge):
         '''星启最后一个节点：按结算标题判定结果，返回主页由星启流程统一处理'''
         time.sleep(5)
         title_crop = (0.3, 0.15, 0.4, 0.3)
-        start_time = time.monotonic()
-        while time.monotonic() - start_time < timeout:
-            if auto.find_element("失败", "text", crop=title_crop, include=True):
-                return False
-            # 零分结算的标题是“挑战结束”，同样不能记为通关。
-            if auto.find_element(["挑战结束", "挑战成功", "挑战失败"], "text", crop=title_crop, include=False):
-                return auto.matched_text == "挑战成功"
+        start_time = self.active_time(time.monotonic)
+        while self.active_time(time.monotonic) - start_time < timeout:
+            failed = auto.find_element("失败", "text", crop=title_crop, include=True)
+            title = auto.find_element(["挑战结束", "挑战成功", "挑战失败"], "text", crop=title_crop, include=False)
+            if failed or title or auto.find_element("返回", "text", crop=(.2, .75, .6, .25), include=True):
+                if title and auto.matched_text == "挑战成功":
+                    return None if failed else True
+                if failed or (title and auto.matched_text == "挑战失败"):
+                    return False
+                return None
+            guard = self.guard_engagement(auto, stellar=True)
+            if guard is False:
+                raise RuntimeError("末日幻影星启最终节点未能接敌")
+            if guard:
+                continue
             if self.auto_battle_detect_enable:
                 self.observe_auto(auto, cfg, auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.8, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)))
 
@@ -452,8 +465,8 @@ class Apocalyptic(BaseChallenge):
         log.error("战斗超时")
         raise RuntimeError("等待末日幻影星启最终结算超时")
 
-    def click_message_box(self):
-        self._wait_entry_dialog(auto, close_crop=(855/1920, 784/1080, 211/1920, 41/1080))
+    def click_message_box(self) -> bool:
+        return self._wait_entry_dialog(auto, close_crop=(855/1920, 784/1080, 211/1920, 41/1080))
 
     @staticmethod
     def _on_stage_list():

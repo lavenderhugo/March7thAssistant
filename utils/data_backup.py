@@ -24,7 +24,7 @@ from utils.desktop_twin_diagnostics import LOG_NAME as TWIN_LOG_NAME
 from utils.privacy import scrub_text
 from utils.tasks import AVAILABLE_TASKS, CLI_ONLY_TASKS
 from utils.gacha_transaction import PENDING, recover_import
-from utils.data_files import (BACKUP_FORMAT, DIAGNOSTIC_FORMAT, atomic_json, critical_items, data_lock, file_hash, linked, members_of,
+from utils.data_files import (BACKUP_FORMAT, DIAGNOSTIC_FORMAT, ROSTER_BACKUP_FORMAT, atomic_json, critical_items, data_lock, file_hash, linked, members_of,
                               digest, install_stream as _install_file, stamp, walk_files, write_zip)
 
 RESTORE_RECORD = paths.RESTORE_RECORD
@@ -51,7 +51,8 @@ def _managed(name):
                 re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", part, re.I)):
             return False
     return (name in paths.CRITICAL and name not in ("accounts", "workflows") or
-            paths.is_uid_member(name) or paths.is_extra_backup(name) or parts[0] in ("accounts", "workflows") and len(parts) > 1 or
+            paths.is_roster_member(name) or paths.is_uid_member(name) or paths.is_extra_backup(name) or
+            parts[0] in ("accounts", "workflows") and len(parts) > 1 or
             len(parts) == 3 and parts[0] == "external" and parts[2] in paths.EXTERNAL.get(parts[1], ()))
 
 
@@ -145,17 +146,11 @@ def _extract(archive, stage):
             file.parent.mkdir(parents=True, exist_ok=True)
             with source.open(entry) as src, file.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
-        return source.comment == BACKUP_FORMAT
+        return source.comment
 
 
 def _import(folder, stage):
-    source = paths.select(folder)
-    if not (folder / paths.USERDATA / paths.CONFIG).is_file():
-        if folder.name == paths.USERDATA or any((folder / key).is_dir()
-                for key in ("accounts", "workflows", "gacha", "exports", "external")):
-            source = paths.Layout(folder, folder, "userdata")
-        elif not source.root.is_dir() or (folder / paths.LEGACY_GACHA).is_dir():
-            source = paths.Layout(folder, folder, "legacy")
+    source = paths.import_layout(folder)
     if (source.path(paths.GACHA) / PENDING).exists():
         raise ValueError(tr("所选目录的抽卡导入尚未完成，请先在原安装中打开抽卡页。"))
     items = _items(source, confined=True)
@@ -231,13 +226,13 @@ def _restore(source, importing):
         write_zip(archive, items)
         with tempfile.TemporaryDirectory(prefix=".restore-", dir=current.storage) as temp:
             stage = Path(temp)
-            empty_snapshot = False
+            backup_format = None
             if importing:
                 _import(source, stage)
             else:
-                empty_snapshot = _extract(source, stage)
+                backup_format = _extract(source, stage)
             incoming = {p.relative_to(stage).as_posix(): p for p in walk_files(stage)}
-            if not incoming and not empty_snapshot:
+            if not incoming and backup_format not in (BACKUP_FORMAT, ROSTER_BACKUP_FORMAT):
                 raise ValueError(tr("没有找到可以恢复的数据文件"))
             if paths.CONFIG in incoming and not isinstance(YAML(typ="safe").load(incoming[paths.CONFIG]), dict):
                 raise ValueError(tr("备份中的设置文件无效"))
@@ -248,7 +243,11 @@ def _restore(source, importing):
             # Preserve the current on-disk spelling on case-insensitive filesystems, including for undo.
             spellings = {os.path.normcase(name): name for name in previous}
             incoming = {spellings.get(os.path.normcase(name), name): file for name, file in incoming.items()}
-            names = set(incoming) if importing else set(incoming) | set(previous)
+            names = set(incoming)
+            if not importing:
+                # 旧版备份未收录按账号保存的角色库，缺失不能视为删除。
+                includes_rosters = backup_format == ROSTER_BACKUP_FORMAT or any(map(paths.is_roster_member, incoming))
+                names.update(name for name in previous if includes_rosters or not paths.is_roster_member(name))
             journal = {"archive": archive.name, "legacy": current.mode == "legacy", "started": [], "parents": {}}
             _check_idle(current)
             try:
@@ -797,8 +796,13 @@ def run_diagnostics(run_id):
             path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             items[name] = path
 
-        snapshot = base / f"{run_id}.scan"
-        if record.get("scan_sha256"):
+        has_scan = False
+        for mode in (None, *runs.SCAN_MODES):
+            suffix = f".{mode}" if mode else ""
+            expected = record.get(f"scan_{mode}_sha256" if mode else "scan_sha256")
+            if not expected:
+                continue
+            snapshot = base / f"{run_id}{suffix}.scan"
             raw = b""
             try:
                 if snapshot.is_file() and not linked(snapshot):
@@ -806,18 +810,28 @@ def run_diagnostics(run_id):
                         raw = stream.read(8_388_609)
             except OSError:
                 skipped += 1
-            if raw and len(raw) <= 8_388_608 and sha256(raw).hexdigest() == record["scan_sha256"]:
+                continue
+            if not raw or len(raw) > 8_388_608 or sha256(raw).hexdigest() != expected:
+                skipped += 1
+                continue
+            try:
                 data = json.loads(raw)
-                if data["run_id"] == run_id:
-                    add("scan.json", data["scan"])
-                    add(paths.CHARACTERS_FILENAME, data["replay"])
+                if data["run_id"] != run_id or data.get("mode") != mode:
+                    raise ValueError
+                scan, replay = data["scan"], data["replay"]
+            except (ValueError, KeyError, TypeError, RecursionError):
+                skipped += 1
+                continue
+            add(f"scan{suffix}.json", scan)
+            add(f"characters{suffix}.json", replay)
+            has_scan = True
         version = selected.get("version")
         if not isinstance(version, str) or not re.fullmatch(r"v?[0-9]{1,4}(?:[.][0-9]{1,4}){1,3}", version):
             version = None
         add("manifest.json", dict(run_id=run_id, version=version, **_run_identity(selected),
-                                  scan="scan.json" in items, log=bool(log),
+                                  scan=has_scan, log=bool(log),
                                   screenshots=sum(n.endswith(".png") for n in items), skipped=skipped,
                                   note="仅含本次记录。角色数据为脱敏配队输入，不能用于账号导入。"
-                                       if "scan.json" in items else "本次没有可核对的角色扫描快照。"))
+                                       if has_scan else "本次没有可核对的角色扫描快照。"))
         write_zip(destination, items, kind=DIAGNOSTIC_FORMAT)
     return destination, skipped

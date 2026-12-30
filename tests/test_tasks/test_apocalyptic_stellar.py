@@ -319,17 +319,17 @@ def test_return_falls_back_to_failure_return_button(apocalyptic):
     assert auto.click_element.call_args_list[1].kwargs['include'] is True
 
 
-def test_quick_unlock_starts_regular_stages_from_three(apocalyptic):
+def test_quick_unlock_preserves_selected_stages(apocalyptic):
     auto = apocalyptic.test_module.auto
     auto.ocr_result = []
     auto.click_element.side_effect = None
     auto.click_element.return_value = True
     auto.find_element.side_effect = lambda target, *args, **kwargs: (
-        ((10, 20), (30, 40)) if target == '03' else target in ('日幻影', '选择最高解锁关卡'))
+        target == '日幻影' or target == '选择最高解锁关卡' and auto.click_element.call_args.args[0] != '03')
     apocalyptic.level_range = [1, 4]
     assert apocalyptic.prepare() is True
-    assert apocalyptic.level_range == [3, 4]
-    auto.click_element_with_pos.assert_called_once_with(((10, 20), (10, 20)))
+    assert apocalyptic.level_range == [1, 4]
+    auto.click_element.assert_any_call('03', 'text', include=False, max_retries=3)
 
 
 def test_return_timeout_is_reported_instead_of_collecting_on_result_screen(apocalyptic):
@@ -386,6 +386,8 @@ def test_regular_stage_opens_updated_entry_then_next_and_team_setup(apocalyptic,
         return True
 
     def click(target, *args, **kwargs):
+        if target == ['下一步', '前往编队']:
+            return click_button(find(target))
         if target == '03':
             assert kwargs['crop'] == (384 / 1920, 939 / 1080, 1152 / 1920, 65 / 1080)
             state['selected'] = True
@@ -434,6 +436,8 @@ def test_unplayed_regular_stage_can_open_teams_with_or_without_intro(apocalyptic
         return state['page'] == 'teams' and target in (['角色编队', '编队'], ['节点一', '节点—'], '节点二')
 
     def click(target, *args, **kwargs):
+        if target == ['下一步', '前往编队']:
+            return click_button(find(target))
         clicks.append(target)
         if target == '03':
             return True
@@ -461,6 +465,8 @@ def test_stuck_regular_entry_stops_before_selecting_characters(apocalyptic, fail
     state = {'page': 'overview'}
 
     def click(target, *args, **kwargs):
+        if target == ['下一步', '前往编队']:
+            return click_button(find(target))
         if target == '前往挑战':
             state['page'] = 'intro'
         return target in ('03', '前往挑战')

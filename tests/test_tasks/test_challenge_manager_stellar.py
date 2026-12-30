@@ -60,13 +60,24 @@ def test_smart_team_auto_by_default_for_saved_pairs(monkeypatch, mode, prefix):
     game.run = Mock(return_value=True)
     monkeypatch.setattr(challenge.edition, 'SMART_TEAM', False)
     assert challenge.start(mode)
+    assert game.prepare_auto_team is None
     monkeypatch.setattr(challenge.edition, 'SMART_TEAM', True)
-    with patch('tasks.challenge.auto_team.prepare') as prepare:
-        assert challenge.start(mode)
-        prepare.assert_called_once_with(game, mode, challenge.cfg)
-        game.team1 = [['Firefly', -1], ['Fugue', 1], ['RuanMei', 1], ['Lingsha', 1]]
-        assert challenge.start(mode)
-        assert prepare.call_count == 2
+    game.level_range = [1, 1]
+    game.find_level = Mock(return_value=(100, 100))
+    game.judge_stars = Mock(return_value=0)
+    game.stellar.validate_teams = Mock()
+    saved = [['Firefly', -1], ['Fugue', 1], ['RuanMei', 1], ['Lingsha', 1]]
+    for game.team1 in (game.team1, saved):
+        with patch('tasks.challenge.auto_team.prepare', return_value=False) as prepare:
+            assert challenge.start(mode)
+            assert callable(game.prepare_auto_team)
+            prepare.assert_not_called()
+            # 在进入战斗时停止，保留真实的关卡判断和配队流程。
+            game.start_challenge = Mock(return_value=False)
+            assert game.start_challenges() is False
+            game.start_challenge.assert_called_once_with(1)
+            prepare.assert_called_once_with(game, mode, challenge.cfg, levels=game.level_range)
+            assert game.prepare_auto_team is None
 
 
 @pytest.mark.parametrize('ready', [False, None])

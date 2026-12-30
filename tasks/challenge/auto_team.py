@@ -58,9 +58,9 @@ def _roster(cfg, store, catalog, nodes, kind):
                           and covers_candidates(data, catalog, kind, nodes))
             if recent and usable:
                 _check_owner(cfg, store, revision)
-                record_scan(data, "cache")
+                record_scan(data, "cache", kind)
                 log.info(f"智能配队：复用当前账号的角色扫描结果，导出时间 {report.exported_at}")
-                return report
+                return report, False
 
     cache = store.manual
     log.info("智能配队：正在自动扫描当前游戏角色，请保持游戏窗口可见，期间请勿操作。")
@@ -93,14 +93,14 @@ def _roster(cfg, store, catalog, nodes, kind):
             _check_owner(cfg, store, revision)
             store.publish(data, revision)
             source = "candidates" if data.get("scan_mode") == "candidates" else "scan" if report.complete else "incomplete"
-            record_scan(data, source)
-        return report
+            record_scan(data, source, kind)
+        return report, True
 
 
-def prepare(game, mode, cfg, *, practice_token=None):
+def prepare(game, mode, cfg, *, practice_token=None, levels=None):
     kind = _MODES[mode]
     stellar = game.stellar
-    third = stellar.enabled and game.level_range[-1] == stellar.highest_level
+    third = stellar.enabled and (levels or game.level_range)[-1] == stellar.highest_level
     nodes = 3 if third else 2
     uid = verified_login(cfg)
     catalog = load_catalog()
@@ -112,7 +112,7 @@ def prepare(game, mode, cfg, *, practice_token=None):
         if not store.target or scan_token(store, store.revision(), False) != practice_token:
             raise RuntimeError("账号、区服或角色库已变化，取消实战验证。")
         log.info(f"单层实战验证：第{game.level_range[0]}层，满星仍挑战一次，不领奖、不写挑战时间")
-    report = _roster(cfg, store, catalog, nodes, kind)
+    report, scanned = _roster(cfg, store, catalog, nodes, kind)
     if report.candidates:
         log.info(f"本次使用精读候选 {len(report.entries)} 人，未精读的角色不参与求解。")
     elif not report.complete:
@@ -126,6 +126,7 @@ def prepare(game, mode, cfg, *, practice_token=None):
     refresh = partial(_assign, catalog, report, kind)
     refresh(game, None, nodes)
     game.refresh_teams = refresh
+    return scanned
 
 
 def _check_owner(cfg, store, revision):

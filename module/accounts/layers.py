@@ -289,6 +289,13 @@ def own_game_path(row, state):
     return own
 
 
+def bound_client(config):
+    """界面层保留共享设置，配队读写和任务启动使用账号的实际客户端。"""
+    layer = getattr(config, "_account_layer", None)
+    if layer is not None:
+        return layer.row["server"], own_game_path(layer.row, layer.state) or config.get_value("game_path", "")
+
+
 class AccountLayer:
     def __init__(self, store, row, runtime, defaults):
         self.store, self.row, self.runtime = store, row, runtime

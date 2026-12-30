@@ -98,6 +98,7 @@ class RosterEntry:
     panel_known: bool = False
     speed: float = 0.
     missing_stats: tuple[str, ...] = ()
+    cone_details_unknown: bool = False
 
     @property
     def fragile(self):

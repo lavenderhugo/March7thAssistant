@@ -121,6 +121,7 @@ def test_last_retry_is_verified(challenge):
 
 
 def test_next_room_does_not_trigger_settlement_return(challenge):
+    challenge.instance.combat_seen = True
     challenge.automation.find_element.side_effect = (
         lambda target, *args, **kwargs: target.endswith('/prepare_fight.png')
     )

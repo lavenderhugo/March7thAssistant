@@ -27,15 +27,96 @@ def context(account, entries, encounters):
                 algo_version=ALGO_VERSION, catalog_version=catalog, roster_fingerprint=roster_fingerprint(entries))
 
 
+def _battle_key(row):
+    return row["run_id"], row["mode"], row["floor"], row["attempt"]
+
+
+def _strings(value):
+    return isinstance(value, list) and all(isinstance(x, str) for x in value)
+
+
+def _standard_record(row):
+    # 即使代理字符位于将被移除的扩展字段，也不保留这条损坏记录。
+    json.dumps(row, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    clean = {k: row[k] for k in (
+        "schema_version", "run_id", "account_fingerprint", "mode", "algo_version", "catalog_version",
+        "roster_fingerprint", "intel_fingerprint", "floor", "attempt", "timestamp", "outcome_status")}
+    for key in ("build_sha", "failure_reason", "room", "cycles", "stars", "node_scores"):
+        if key in row:
+            clean[key] = row[key]
+    if any(not isinstance(clean[k], str) for k in ("account_fingerprint", "algo_version", "catalog_version",
+                                                   "roster_fingerprint", "intel_fingerprint", "outcome_status")):
+        return None
+    if any(clean.get(k) is not None and not isinstance(clean[k], str) for k in ("build_sha", "failure_reason")):
+        return None
+    if any(clean.get(k) is not None and type(clean[k]) is not int for k in ("room", "cycles", "stars")):
+        return None
+    scores = clean.get("node_scores")
+    if scores is not None and (not isinstance(scores, (list, tuple)) or len(scores) > 3
+                               or any(s is not None and type(s) is not int for s in scores)):
+        return None
+    if scores is not None:
+        clean["node_scores"] = list(scores)
+    intel, teams = row["intel"], row["chosen_teams"]
+    if not isinstance(intel, dict) or not isinstance(teams, list) or not 2 <= len(teams) <= 3:
+        return None
+    if "weaknesses" not in intel:
+        return None
+    clean["intel"] = {}
+    for key in ("weaknesses", "buffs", "selected_buffs"):
+        if key in intel:
+            values = intel[key]
+            if not isinstance(values, list) or len(values) != len(teams):
+                return None
+            if not (_strings(values) if key == "selected_buffs" else all(map(_strings, values))):
+                return None
+            clean["intel"][key] = values
+    clean["chosen_teams"] = []
+    for team in teams:
+        if not isinstance(team, dict) or not _strings(team.get("members")) or not 1 <= len(team["members"]) <= 4:
+            return None
+        item = {"members": team["members"]}
+        for key in ("display_score", "rank_score", "rank"):
+            if key in team:
+                if type(team[key]) not in (int, float):
+                    return None
+                item[key] = team[key]
+        clean["chosen_teams"].append(item)
+    return clean
+
+
+def recent_records(records, account):
+    """暂无可靠赛季编号，只接受 24 小时内同一场战斗的最后一次有效结算。"""
+    latest = {}
+    now = time()
+    for row in records:
+        if not isinstance(row, dict) or row.get("account_fingerprint") != account:
+            continue
+        stamp = row.get("timestamp")
+        if (type(row.get("schema_version")) is not int or row["schema_version"] != 1
+                or not runs.is_valid_run_id(row.get("run_id")) or row.get("mode") not in ("MOC", "AS", "PF")
+                or any(type(row.get(k)) is not int or row[k] < 0 for k in ("floor", "attempt"))
+                or type(stamp) not in (float, int) or not now - 86400 < stamp <= now):
+            continue
+        try:
+            clean = _standard_record(row)
+        except (KeyError, TypeError, ValueError, RecursionError):
+            continue
+        if clean:
+            key = _battle_key(clean)
+            latest.pop(key, None)
+            latest[key] = clean
+    return list(latest.values())[-HISTORY_LIMIT:]
+
+
 def history(path, account):
     try:
         if path.is_file() and not path.is_symlink():
             data = read_json(path)
-            if isinstance(data, dict) and data.get("account_fingerprint") == account:
-                rows = data.get("records")
-                if isinstance(rows, list):
-                    return [r for r in rows[-HISTORY_LIMIT:] if isinstance(r, dict)
-                            and r.get("account_fingerprint") == account]
+            if (isinstance(data, dict) and data.get("account_fingerprint") == account
+                    and type(data.get("schema_version")) is int and data["schema_version"] == 1
+                    and isinstance(data.get("records"), list)):
+                return recent_records(data["records"], account)
     except (OSError, ValueError, RecursionError):
         log.warning("本地实战记录不可用，跳过历史校准")
     return []
@@ -70,9 +151,15 @@ def save(path, record, game):
         with data_lock(path.parent, timeout=1, name=".challenge.lock"):
             if path.is_symlink():
                 return
-            previous = history(path, account)
+            previous = [r for r in history(path, account) if _battle_key(r) != _battle_key(row)]
             game.check_team_owner()
-            atomic_json(path, dict(schema_version=1, account_fingerprint=account,
-                                   records=[*previous, row][-HISTORY_LIMIT:]))
+            try:
+                clean = _standard_record(row)
+                if not clean:
+                    raise ValueError("战绩格式错误")
+                atomic_json(path, dict(schema_version=1, account_fingerprint=account,
+                                       records=[*previous, clean][-HISTORY_LIMIT:]))
+            except (UnicodeError, ValueError, TypeError, KeyError, RecursionError) as exc:
+                log.warning(f"未能序列化本地实战记录：{type(exc).__name__}")
     except OSError as exc:
         log.warning(f"未能保存本地实战记录：{type(exc).__name__}")

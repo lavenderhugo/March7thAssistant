@@ -1,5 +1,6 @@
 """结算页只信明确的胜负文字与可对账的积分，不把返回按钮当作胜利。"""
 import re
+import time
 
 from PIL import Image
 
@@ -81,6 +82,28 @@ def defeat_diagnostics(game, camera):
     if isinstance(frame, Image.Image):
         text, _ = _ocr(frame, (450, 140, 1470, 846), separator="\n")
         diagnostics(game, text.splitlines())
+
+
+def resolve(game, camera, failed, failed_check=None):
+    """独立失败标志不能覆盖冲突。重新取帧后仍缺乏一致证据就停止归因。"""
+    for attempt in range(3):
+        outcome, scores = capture(game, camera)
+        if failed_check is not None:
+            # capture 已更新相机缓存，禁止在同一轮判定中另取一帧。
+            failed = game.settlement_reason != "no_frame" and failed_check()
+        conflict = game.settlement_reason == "conflict" or (failed and outcome is True)
+        if not conflict:
+            if outcome is not None:
+                return outcome, scores
+            if not attempt:
+                return (False if failed else None), scores
+        if attempt < 2:
+            time.sleep(.4)
+    game.outcome = "settlement_unconfirmed"
+    if conflict:
+        game.settlement_reason = "conflict"
+    game.node_scores = None
+    return None, None
 
 
 def capture(game, camera):

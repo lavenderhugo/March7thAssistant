@@ -664,3 +664,36 @@ def test_two_digit_levels_fit_with_builder(setup, qtbot):
         assert field.text() == "12"
         assert field.width() >= field.fontMetrics().horizontalAdvance("12") + 8
         assert box.geometry().bottom() < editor.builderButton.geometry().top()
+
+
+@pytest.mark.parametrize("button", ["exportButton", "fullButton", "practiceButton"])
+def test_bound_server_uses_account_client(setup, monkeypatch, qtbot, button):
+    from tasks.base import tasks
+    from module.accounts import layers, runtime
+    from module.team_builder.rosters import scan_token, RosterStore
+    setup.state["game_path"] = "shared-cn"
+    uid = setup.cfg.bound_account
+    row = dict(uid=uid, game_path="global-old", server="global", plan="shared", refresh_hour=None)
+    state = dict(detected_game_path=dict(base="global-old", path="global-new"))
+    store = SimpleNamespace(read=lambda uid, name: state if name == "state.yaml" else {})
+    resolve = lambda p: "global" if p == "global-new" else "cn"
+    monkeypatch.setattr(runtime, "server_for_path", resolve)
+    monkeypatch.setattr(layers, "server_for_path", resolve)
+    setup.cfg._account_layer = layers.AccountLayer(store, row, False, {})
+    editor = setup.make()
+    gui = editor.roster_store()
+    task = layers.AccountLayer(store, row, True, {})
+    task.rebuild(setup.state)
+    expected = RosterStore(uid, resolve(task.values["game_path"]))
+    assert gui.server == expected.server == "global"
+    for server, owner in (("global", "matched"), ("cn", "mismatch")):
+        assert editor.ownership(SimpleNamespace(account_claim=layers.make_shared_state_claim(uid, server))) == owner
+    export_file(setup, account_claim=layers.make_shared_state_claim(uid, "global"))
+    dialog = open_builder(qtbot, editor)
+    assert dialog.preview.config
+    monkeypatch.setattr(dialog, "_confirm", lambda *a: True)
+    monkeypatch.setattr(tasks, "start_task", Mock())
+    getattr(dialog, button).click()
+    command = tasks.start_task.call_args.args[0]
+    token = command["smart_practice"][1] if button == "practiceButton" else command["smart_scan"]
+    assert token == scan_token(expected, expected.revision(), False, full=button == "fullButton")

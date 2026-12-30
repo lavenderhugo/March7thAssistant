@@ -7,6 +7,7 @@ from module.automation.screenshot import Screenshot
 from module.config import cfg
 from module.logger import log
 from .basechallenge import BaseChallenge
+from utils.pause import pause_ctl
 
 
 APOCALYPTIC_MODE_CROP = (0.40, 0.65, 0.20, 0.08)
@@ -30,6 +31,8 @@ class StellarChallenge:
                 or any(type(level) is not int for level in levels)
                 or not 1 <= levels[0] <= levels[1] <= self.highest_level):
             raise ValueError(f"{self.challenge.name}关卡范围需在1至{self.highest_level}之间，且起始值不能大于结束值")
+        if self.challenge.prepare_auto_team:
+            return  # 先校验范围，自动队伍生成后再校验成员。
         seen = set()
         teams = (self.challenge.team1, self.challenge.team2)
         if levels[1] == self.highest_level:
@@ -114,8 +117,11 @@ class StellarChallenge:
             if not self._click_ratio(x, (330 + (number - 1) * 216) / 1080):
                 raise RuntimeError(f"点击星启节点{number}的配置入口失败")
             time.sleep(1)
-            return
+            return (.90, (260 + (number - 1) * 216) / 1080, .10, 140 / 1080)
+        paused = pause_ctl.paused_seconds
         top_left, bottom_right = self._node(number)
+        if not BaseChallenge.fresh_position(auto, (top_left, bottom_right), (.34, .18, .30, .63), paused):
+            raise RuntimeError(f"星启节点{number}位置已变化，停止点击")
         left, top, width, height = self._window_region()
         # 以节点文字为纵向锚点；偏移取自用户提供的 1920×1080 编队截图。
         # 角色槽和增益按钮都在节点标题下方约 48 像素。
@@ -125,19 +131,26 @@ class StellarChallenge:
         if not auto.click_element_with_pos((point, point)):
             raise RuntimeError(f"点击星启节点{number}的配置入口失败")
         time.sleep(1)
+        return (.90, (y - top) / height - 70 / 1080, .10, 140 / 1080)
+
+    def _highest_full(self):
+        top_left = self.challenge.find_level(self.highest_level)
+        if not top_left:
+            raise RuntimeError("未找到星启模式最高关")
+        stars = self.challenge.judge_stars(top_left)
+        log.info(f"星启模式第{self.highest_level}层星数{stars}")
+        return stars == self.challenge.max_star
 
     def _open_highest_level(self):
         '''打开最高关的三节点编队；最高关已满星时不打开，返回 False'''
         if self.challenge.name == "末日幻影":
+            self.challenge.ensure_auto_team(self.highest_level, stellar=True)
             self._open_apocalyptic_teams()
             return True
-        top_left = self.challenge.find_level(self.highest_level)
-        if not top_left:
-            raise RuntimeError("未找到星启模式最高关")
-        # 星启模式没有指南页的满星检查，在关卡页判断最高关星数，避免每次刷新都重打三个节点。
-        stars = self.challenge.judge_stars(top_left)
-        log.info(f"星启模式第{self.highest_level}层星数{stars}")
-        if stars == self.challenge.max_star:
+        # 星启模式在关卡页判星，扫描离开关卡页后需重新定位和判星。
+        if self._highest_full():
+            return False
+        if self.challenge.ensure_auto_team(self.highest_level, stellar=True) and self._highest_full():
             return False
         if not auto.click_element(f"{self.highest_level:02}", "text", max_retries=5,
                                   crop=(0.17, 0.08, 0.82, 0.82), include=False):
@@ -192,20 +205,22 @@ class StellarChallenge:
 
     def _open_first_apocalyptic_teams(self, first_entry):
         # 首次挑战可能依次展示三个首领，也可能直接进入编队。
-        deadline = time.monotonic() + 20
+        deadline = BaseChallenge.active_time(time.monotonic) + 20
         next_input_at = 0
         attempts = {}
         title_crop = (0.04, 0.025, 0.14, 0.08)
         stellar_crop = (0.32, 0.05, 0.20, 0.10)
-        while time.monotonic() < deadline:
+        while BaseChallenge.active_time(time.monotonic) < deadline:
             if self._apocalyptic_team_screen():
                 return
-            if time.monotonic() < next_input_at:
+            if BaseChallenge.active_time(time.monotonic) < next_input_at:
                 time.sleep(0.5)
                 continue
+            paused = pause_ctl.paused_seconds
             page, button = None, None
             if first_entry:
-                page, button = "挑战入口", first_entry
+                page = "挑战入口"
+                button = auto.find_element("前往挑战", "text", crop=APOCALYPTIC_FIRST_ENTRY_CROP, include=False)
                 first_entry = None
             elif (auto.find_element("首领信息", "text", crop=title_crop, include=False)
                   and auto.find_element("星启模式", "text", crop=stellar_crop, include=False)):
@@ -220,26 +235,30 @@ class StellarChallenge:
             elif auto.find_element("星启模式", "text", crop=APOCALYPTIC_MODE_CROP, include=False):
                 page = "挑战入口"
                 button = auto.find_element("前往挑战", "text", crop=APOCALYPTIC_FIRST_ENTRY_CROP, include=False)
-            if (button or page == "编队") and attempts.get(page, 0) < 2 and time.monotonic() < deadline:
+            if (button or page == "编队") and attempts.get(page, 0) < 2 and BaseChallenge.active_time(time.monotonic) < deadline:
                 if button:
-                    auto.click_element_with_pos(button)
+                    crop = APOCALYPTIC_FIRST_ENTRY_CROP if page == "挑战入口" else (.74, .87, .24, .10)
+                    if BaseChallenge.fresh_position(auto, button, crop, paused) and BaseChallenge.active_time(time.monotonic) < deadline:
+                        auto.click_element_with_pos(button)
                 else:
                     self._click_ratio(1488 / 1920, 330 / 1080)
                 attempts[page] = attempts.get(page, 0) + 1
-                next_input_at = time.monotonic() + 2
+                next_input_at = BaseChallenge.active_time(time.monotonic) + 2
             time.sleep(0.5)
         raise RuntimeError("未进入末日幻影星启三节点编队界面")
 
     def _confirm_apocalyptic_teams(self):
         if not self._apocalyptic_team_screen():
             raise RuntimeError("未确认末日幻影星启角色列表，无法确认编队")
+        paused = pause_ctl.paused_seconds
         button = auto.find_element(["确认", "前往挑战"], "text", max_retries=5,
                                    crop=(0.77, 0.87, 0.22, 0.08), include=False)
         if not button:
             raise RuntimeError("确认末日幻影星启编队失败")
         if auto.matched_text == "前往挑战":
             return
-        if not auto.click_element_with_pos(button):
+        if (not BaseChallenge.fresh_position(auto, button, (.77, .87, .22, .08), paused)
+                or not auto.click_element_with_pos(button)):
             raise RuntimeError("确认末日幻影星启编队失败")
         for _ in range(10):
             if auto.find_element("当前队伍", "text", crop=(0.36, 0.70, 0.15, 0.07), include=False):
@@ -270,37 +289,36 @@ class StellarChallenge:
         if self.challenge.name in ("虚构叙事", "末日幻影"):
             for number in (1, 2, 3):
                 log.info(f"配置星启节点{number}增益")
-                self._click_node_control(number, buff=True)
-                select = self.challenge.select_buff_effect
-                planned = getattr(self.challenge, "selected_buffs", ())
-                if not (select(number - 1) if planned else select()):
-                    raise RuntimeError(f"星启节点{number}装配增益失败")
-
-    def _ready(self):
-        return auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000,
-                                 crop=(0, 0, 300 / 1920, 300 / 1080))
+                for _ in range(3):
+                    crop = self._click_node_control(number, buff=True)
+                    select = self.challenge.select_buff_effect
+                    planned = getattr(self.challenge, "selected_buffs", ())
+                    if not (select(number - 1) if planned else select()):
+                        raise RuntimeError(f"星启节点{number}装配增益失败")
+                    if not auto.find_element("角色列表", "text", max_retries=5,
+                                             crop=(0, 0, .32, .25), include=False):
+                        raise RuntimeError("增益装配后未返回星启编队")
+                    if self.challenge.buff_equipped(crop):
+                        break
+                else:
+                    raise RuntimeError(f"星启节点{number}增益槽仍为空")
 
     def _wait_ready(self, number, next_button=None):
-        deadline = time.monotonic() + 90
-        clicks = 0
-        while time.monotonic() < deadline:
-            if self._ready():
-                if self.challenge.name == "混沌回忆":
-                    # 准备画面标识可能在节点说明弹窗后方，先点击底部空白再执行秘技。
-                    time.sleep(1)
-                    for _ in range(3):
-                        if not self._click_ratio(0.5, 0.97):
-                            raise RuntimeError(f"关闭星启节点{number}说明弹窗失败")
-                        time.sleep(0.5)
-                log.info(f"已进入星启节点{number}准备画面")
-                return
-            if auto.find_element("空白", "text", include=True, crop=(0, 0.65, 1, 0.35)):
-                auto.press_key("esc")
-            elif next_button and clicks < 5 and auto.click_element(next_button, "text", include=False):
-                clicks += 1
-                log.info(f"点击{next_button}，等待节点准备画面")
-            time.sleep(2)
-        raise RuntimeError(f"等待星启节点{number}准备画面超时")
+        deadline = BaseChallenge.active_time(time.monotonic) + 90
+
+        def wait(button=None):
+            remaining = deadline - BaseChallenge.active_time(time.monotonic)
+            if remaining <= 0 or not self.challenge._wait_entry_dialog(
+                    auto, close_crop=(0, .65, 1, .35), next_button=button, timeout=remaining, timer=time):
+                raise RuntimeError(f"等待星启节点{number}准备画面超时")
+
+        wait(next_button)
+        if self.challenge.name == "混沌回忆":
+            # 准备图标可能透过说明弹窗可见。点击底部空白，再复核关闭提示和准备画面。
+            if not self._click_ratio(.5, .97):
+                raise RuntimeError(f"关闭星启节点{number}说明弹窗失败")
+            time.sleep(.5)
+            wait()
 
     def _return_after_failure(self):
         if not auto.find_element("失败", "text", crop=(0.3, 0.15, 0.4, 0.3), include=True):
@@ -323,10 +341,10 @@ class StellarChallenge:
         if number == 3:
             # 最后一个节点统一复用各挑战的结算判定。
             return self._finish_settlement(self.challenge.check_fight(30 * 60, final=True))
-        deadline = time.monotonic() + 30 * 60
+        deadline = BaseChallenge.active_time(time.monotonic) + 30 * 60
         next_button = ("前往节点二", "前往节点三")[number - 1]
         unknown_settlement = 0
-        while time.monotonic() < deadline:
+        while BaseChallenge.active_time(time.monotonic) < deadline:
             if self._return_after_failure():
                 return False
             if auto.find_element(next_button, "text", include=False):
@@ -338,26 +356,36 @@ class StellarChallenge:
                 unknown_settlement += 1
                 if unknown_settlement >= 10:
                     raise RuntimeError(f"星启节点{number}结算后未找到{next_button}，已保留画面")
+                time.sleep(2)
+                continue
+            guard = self.challenge.guard_engagement(auto, stellar=True)
+            if guard is False:
+                raise RuntimeError(f"星启节点{number}未能接敌")
+            if guard:
+                continue
             if self.challenge.auto_battle_detect_enable:
                 disabled = auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9,
                                              crop=(0, 903 / 1080, 144 / 1920, 120 / 1080))
-                if getattr(self.challenge, "refresh_teams", None):
-                    self.challenge.observe_auto(auto, cfg, disabled)
-                elif disabled:
-                    auto.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+                self.challenge.observe_auto(auto, cfg, disabled, hud_checked=True)
             time.sleep(2)
         if getattr(self.challenge, "refresh_teams", None):
             self.challenge.battle_failure("星启节点战斗超时")
         raise RuntimeError(f"星启节点{number}战斗超时，已保留画面")
 
     def _finish_settlement(self, succeeded):
-        if (not succeeded and getattr(self.challenge, "refresh_teams", None)
-                and getattr(self.challenge, "outcome", None) != "confirmed_loss"):
-            self.challenge.battle_failure("星启最终结算未成功")
+        if succeeded is None:
+            self.challenge.outcome = "settlement_unconfirmed"
+            log.warning("星启最终结算未确认，不记录通关或败队")
+        elif getattr(self.challenge, "refresh_teams", None):
+            if succeeded is True:
+                self.challenge.outcome = "confirmed_win"
+            elif self.challenge.outcome not in ("confirmed_loss", "settlement_unconfirmed", "execution_error"):
+                self.challenge.battle_failure("星启节点失败")
+        succeeded = succeeded is True
         self.challenge.return_to_stage_list()
         if succeeded:
             log.info(f"{self.challenge.name}星启模式挑战完成")
-        else:
+        elif getattr(self.challenge, "outcome", None) != "settlement_unconfirmed":
             log.warning(f"{self.challenge.name}星启模式挑战失败")
         self.result = succeeded
         # 仅成功时接通原生的通关记录及奖励收尾，失败不能被当作通关。
@@ -421,8 +449,7 @@ class StellarChallenge:
             raise RuntimeError("开始星启挑战失败")
         self._wait_ready(1)
         for number, team in enumerate((self.challenge.team1, self.challenge.team2, self.team3), 1):
-            if getattr(self.challenge, "refresh_teams", None):
-                self.challenge.begin_room(number)
+            self.challenge.begin_room(number)
             log.info(f"进入星启节点{number}，执行队伍{number}秘技并开怪")
             self.challenge.use_technique_and_attack_monster(team)
             result = self._wait_node_end(number)

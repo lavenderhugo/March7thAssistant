@@ -141,7 +141,8 @@ def test_tc11_adapter(tmp_path, catalog, challenge, caplog):
     assert len(pool) == 12 and "跳过" in caplog.text
     assert pool[0].id == "March7thImaginary" and pool[1].id == "StelleImaginary"
     assert load_roster(path, catalog, gender="Caelum")[1].id == "CaelumImaginary"
-    assert (pool[2].trace_ratio, pool[2].lc_score, pool[2].eidolon) == (.75, 1, 2)
+    assert (pool[2].trace_ratio, pool[2].lc_score, pool[2].eidolon) == (.75, .9, 2)
+    assert pool[2].cone_details_unknown
     e = EncounterConfig()
     teams = [score_team([pool[i] for i in indices], e)
              for indices in ((1, 2, 3, 4), (0, 5, 6, 7), (8, 9, 10, 11))]
@@ -345,6 +346,7 @@ def test_export_masked_account(tmp_path, monkeypatch, bound):
     monkeypatch.setattr(character_export, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(config, "cfg", SimpleNamespace(bound_account=uid if bound else None, game_path="game"))
     monkeypatch.setattr(platform, "get_control_backend", lambda _: "local")
+    monkeypatch.setattr(runtime, "check_client", Mock())
     login = Mock(return_value=int(uid))
     monkeypatch.setattr(runtime, "current_login", login)
     monkeypatch.setattr(runtime, "server_for_path", lambda _: "cn")
@@ -355,13 +357,11 @@ def test_export_masked_account(tmp_path, monkeypatch, bound):
     data = json.loads(text)
     assert uid not in text and data["account_uid_masked"] == "1•••789"
     assert data["schema_version"] == 1 and claim_matches(data["account_claim"], uid)
-    if bound:
-        login.assert_not_called()
-    else:
-        login.assert_called_once_with("game", strict=False)
+    login.assert_called_once_with("game", strict=True)
     monkeypatch.setattr(runtime, "server_for_path", Mock(side_effect=OSError))
-    exporter._save(str(output), False)
-    assert "account_claim" not in json.loads(output.read_bytes())
+    with pytest.raises(OSError):
+        exporter._save(str(output), False)
+    assert output.read_text(encoding="utf-8") == text
     monkeypatch.setattr(platform, "get_control_backend", lambda _: "cloud")
     assert character_export._account_metadata() == {}
 
@@ -740,10 +740,10 @@ def test_only_retry_once_for_nonempty_incompatible_candidates(catalog, roster, m
 
     limits = []
 
-    def tracked(pool, node, limit, *, diverse):
+    def tracked(pool, node, limit, *, diverse, beam_width):
         assert diverse
         limits.append(limit)
-        return recommend(pool, node, limit, diverse=diverse)
+        return recommend(pool, node, limit, diverse=diverse, beam_width=beam_width)
 
     monkeypatch.setattr(solver, "recommend", tracked)
     engine = DisjointTeamSolver()
@@ -1020,7 +1020,7 @@ def test_elation_implant_and_empty_intel(catalog, roster):
 def test_cone_passives_and_support_risk(catalog):
     node = EncounterConfig()
     core = pick(catalog, "Acheron Jiaoqiu SilverWolf")
-    trend = dict(name="宇宙市场趋势", path="存护", level=80)
+    trend = dict(name="宇宙市场趋势", path="存护", level=80, superimposition=1)
     wearer = _built(catalog, "Aventurine", light_cone=trend)
     assert score_team(core + [wearer], node).score > score_team(core + [replace(wearer, passive="")], node).score
     assert not _built(catalog, "Aventurine", light_cone=dict(trend, path="同谐")).passive
@@ -1050,3 +1050,70 @@ def test_local_swap_constraints(catalog):
         assert _improve(initial, pool + [risk], nodes) == initial
     nodes[0] = replace(nodes[0], excluded_ids={"Jiaoqiu"})
     assert _improve(initial, pool + [bench], nodes) == initial
+
+
+@pytest.mark.parametrize("size", [18, 19])
+def test_audit_beam_boundary(catalog, size):
+    pool = pick(catalog, "Ashveil HimekoNova Qingque Cipher Fugue RobinSummeretto YaoGuang RuanMei Bronya Welt "
+                         "Pela Robin Tribbie Asta Cerydra Lingsha Gepard Natasha Gallagher")[:size]
+    result = DisjointTeamSolver().solve_nodes(pool, [EncounterConfig(Mode.MOC)] * 2)
+    assert result and len(set.union(*(set(t.groups) for t in result[0].teams))) == 8
+
+
+def test_audit_remaining_pool(catalog, monkeypatch):
+    from module.team_builder import solver
+    pool = pick(catalog, "Firefly RuanMei Fugue Lingsha JingYuan Tingyun Robin Bailu")
+    widths = []
+
+    def narrow(entries, node, limit, **kwargs):
+        if len(entries) == 8:
+            widths.append(kwargs.get("beam_width", 64))
+            entries = entries[:4]
+        return recommend(entries, node, limit, **kwargs)
+
+    monkeypatch.setattr(solver, "recommend", narrow)
+    result = DisjointTeamSolver().solve_nodes(pool, [EncounterConfig()] * 2)
+    assert result and widths == [64, 192]
+    assert result[0].teams[1].groups == frozenset(x.id for x in pool[4:])
+
+
+@pytest.mark.parametrize("changes", [dict(level=0), dict(superimposition=9), dict(level=True), dict(superimposition=0)])
+def test_audit_cone_states(catalog, changes):
+    def entry(cone, **kwargs):
+        return _built(catalog, "Aventurine", light_cone=cone, **kwargs)
+
+    cone = dict(name="宇宙市场趋势", path="存护", level=80, superimposition=1)
+    assert entry(cone).passive and entry(cone).lc_score == 1
+    for value in (dict(cone, **changes), {"equipped": True}):
+        item = entry(value)
+        assert item.lc_score < 1 and not item.passive and not item.cone_unconfirmed
+        assert item.cone_details_unknown
+    assert entry(None).cone_unconfirmed and not entry(None).cone_empty
+    assert entry(None, cone_empty=True).cone_empty
+
+
+@pytest.mark.parametrize("mode", ["smart", "candidates"])
+@pytest.mark.parametrize("hours", [None, "bad", -1, 24, 45, 1])
+def test_audit_cache_time(catalog, tmp_path, monkeypatch, mode, hours):
+    from datetime import datetime, timezone, timedelta
+    from module.accounts.layers import make_shared_state_claim
+    from module.team_builder.rosters import RosterStore
+    from utils import paths
+
+    monkeypatch.setattr(paths, "characters_path", lambda partial=False: str(tmp_path / f"{partial}.json"))
+    store = RosterStore(123456789, "cn")
+    now = datetime.now(timezone.utc)
+    row = dict(name="流萤", path="毁灭", level=80, scan_status="reused", is_trailblazer=False)
+    if hours is not None:
+        row["checked_at"] = "bad" if hours == "bad" else (now - timedelta(hours=hours)).isoformat()
+    data = dict(schema_version=1, characters=[row], roster_index=[row], complete=mode == "smart",
+                scan_mode=mode, walk_complete=True, failed=[], exported_at=now.isoformat(),
+                account_claim=make_shared_state_claim(store.uid, store.server))
+    store.publish(data, store.revision())
+    previous, report = store.select(catalog, for_challenge=True)
+    assert previous == data
+    if mode == "candidates":
+        from module.team_builder.rosters import covers_candidates
+        assert covers_candidates(data, catalog, "MOC", 2) == (hours == 1)
+    assert bool(report.entries) == (hours == 1)
+    assert store.select(catalog)[1].entries

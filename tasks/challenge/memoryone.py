@@ -91,7 +91,8 @@ class MemoryOne(BaseChallenge):
     def prepare_level(self):
         '''配置队伍'''
         if auto.find_element("./assets/images/forgottenhall/team1.png", "image", 0.8, max_retries=10, crop=(592.0 / 1920, 556.0 / 1080, 256.0 / 1920, 424.0 / 1080)):
-            auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080))
+            if not auto.click_element("./assets/images/forgottenhall/reset.png", "image", 0.8, max_retries=10, crop=(617.0 / 1920, 432.0 / 1080, 1294.0 / 1920, 510.0 / 1080)):
+                return False
             time.sleep(0.5)
             self.character_list.begin(self.team1)
             if not self.select_characters(self.team1, "./assets/images/forgottenhall/team1.png"):
@@ -102,12 +103,12 @@ class MemoryOne(BaseChallenge):
     def start_level(self):
         '''开始关卡'''
         if auto.click_element("./assets/images/forgottenhall/start2.png", "image", 0.8, max_retries=10, crop=(1546 / 1920, 962 / 1080, 343 / 1920, 62 / 1080)):
-            self.click_message_box()
-            return True
+            return self.click_message_box()
         return False
 
     def start_battle(self):
         '''开始战斗'''
+        self.begin_room(1)
         self.use_technique_and_attack_monster(self.team1)
 
         if self.check_fight(30 * 60):
@@ -120,23 +121,25 @@ class MemoryOne(BaseChallenge):
         log.info("进入战斗")
         time.sleep(5)
 
-        start_time = time.monotonic()
-        while time.monotonic() - start_time < timeout:
-            # 整间完成
-            if auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000, crop=(0 / 1920, 0 / 1080, 300.0 / 1920, 300.0 / 1080)):
+        start_time = self.active_time(time.monotonic)
+        while self.active_time(time.monotonic) - start_time < timeout:
+            active = self._battle_controls(auto)
+            if active:
+                self.combat_seen = True
+            elif self.combat_seen and auto.find_element("./assets/images/purefiction/prepare_fight.png", "image", 200000, crop=(0 / 1920, 0 / 1080, 300.0 / 1920, 300.0 / 1080)):
                 return True
             elif auto.find_element("./assets/images/forgottenhall/back.png", "image", 0.9):
-                # 挑战失败
-                if auto.find_element("./assets/images/forgottenhall/again.png", "image", 0.9):
-                    auto.click_element("./assets/images/forgottenhall/back.png", "image", 0.9)
-                    return False
-                # 整层完成
-                else:
-                    auto.click_element("./assets/images/forgottenhall/back.png", "image", 0.9)
-                    return True
-            elif self.auto_battle_detect_enable and auto.find_element("./assets/images/share/base/not_auto.png", "image", 0.9, crop=(0.0 / 1920, 903.0 / 1080, 144.0 / 1920, 120.0 / 1080)):
-                log.info("尝试开启自动战斗")
-                auto.press_key(cfg.get_game_hotkey("hotkey_auto_battle", "v"))
+                # 快速通关可能跳过所有战斗帧，按同一张结算截图判断。
+                failed = (
+                    auto.find_element("./assets/images/forgottenhall/again.png", "image", 0.9, take_screenshot=False)
+                    or auto.find_element("./assets/images/purefiction/fail.png", "image", 0.9, take_screenshot=False)
+                    or auto.find_element("失败", "text", include=True, take_screenshot=False))
+                auto.click_element("./assets/images/forgottenhall/back.png", "image", 0.9)
+                return not failed
+            if self.auto_battle_detect_enable:
+                disabled = auto.find_element("./assets/images/share/base/not_auto.png", "image", .9,
+                                             crop=(0, 903/1080, 144/1920, 120/1080))
+                self.observe_auto(auto, cfg, disabled)
 
             time.sleep(2)
 

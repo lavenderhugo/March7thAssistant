@@ -204,6 +204,9 @@ def recent_runs(limit: int = 5) -> list:
     return records
 
 
+SCAN_MODES = ("MOC", "PF", "AS")
+
+
 def cleanup_old_runs(keep: int = KEEP_RUNS):
     """以最近的记录作保留线，父子记录作为一组一起回收。"""
     ids = list_run_ids()
@@ -230,7 +233,8 @@ def cleanup_old_runs(keep: int = KEEP_RUNS):
     for run_id in ids:
         if run_id in retained:
             continue
-        for suffix in (".json", ".log", ".scan", ".control", ".control" + STATE_FILE_SUFFIX, ".control.skip",
+        for suffix in (".json", ".log", ".scan", *(f".{mode}.scan" for mode in SCAN_MODES),
+                       ".control", ".control" + STATE_FILE_SUFFIX, ".control.skip",
                        ".after-finish", ".cancel", ".notices"):
             try:
                 os.remove(run_file(run_id, suffix))

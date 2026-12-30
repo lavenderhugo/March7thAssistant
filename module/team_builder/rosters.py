@@ -1,5 +1,5 @@
 """智能配队共享角色库。旧文件只读，按账号和区服分开发布新快照。"""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from module.accounts import runtime
 from module.accounts.errors import AccountError
-from module.accounts.layers import claim_matches, parse_shared_state_claim, roster_scope_key
+from module.accounts.layers import bound_client, claim_matches, parse_shared_state_claim, roster_scope_key
 from module.config import platform
 from utils import paths, runs
 from utils.data_files import atomic_json, data_lock
@@ -21,6 +21,9 @@ from .catalog import CONE_PASSIVES, INPUT_ERRORS, load_catalog, read_json
 def verified_login(cfg):
     if platform.get_control_backend(cfg) != 'local':
         return None
+    client = bound_client(cfg)
+    if client and (client[1] != cfg.game_path or runtime.server_for_path(cfg.game_path) != client[0]):
+        raise AccountError("account_server_mismatch", "游戏路径与绑定账号的区服不一致，请检查账号设置。")
     runtime.check_client(cfg.game_path, require_running=True)
     uid = runtime.current_login(cfg.game_path, strict=True)
     if cfg.bound_account and str(uid) != str(cfg.bound_account):
@@ -30,6 +33,8 @@ def verified_login(cfg):
 
 
 def identity(cfg):
+    if client := bound_client(cfg):
+        return cfg.bound_account, client[0]
     game = cfg.get_value("game_path", "")
     uid = cfg.bound_account
     if not uid and game:
@@ -115,6 +120,9 @@ class RosterStore:
                                             or not self.matches(report.account_claim)):
                 continue
             if self.matches(report.account_claim):
+                # 快速命中必须整份有效。保留原始数据供增量扫描逐行复用。
+                if for_challenge and not cache_fresh(data, report):
+                    report.entries = []
                 return data, report
             if path == self.manual:
                 if self.server:
@@ -186,11 +194,33 @@ def detail_targets(rows, catalog, mode, nodes):
     return targets
 
 
+def recent_time(stamp):
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(stamp)
+        return timedelta() <= age < timedelta(days=1)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def cache_fresh(data, report):
+    if not recent_time(data.get("exported_at")):
+        return False
+    if data.get("scan_mode") not in ("smart", "candidates"):
+        return True
+    if data.get("walk_complete") is False or any(
+            isinstance(r, dict) and r.get("reason") == "identity" for r in report.failed):
+        return False
+    return all(isinstance(r, dict) and recent_time(r.get("checked_at")) for r in data["characters"])
+
+
 def covers_candidates(data, catalog, mode, nodes):
     # 旧 multi_mode 只表示预留了其他模式的少数名额，无法证明覆盖。
     index = data.get("roster_index")
     if (data.get("walk_complete") is not True or data.get("failed") != []
             or not isinstance(index, list) or not 0 < len(index) <= 512):
+        return False
+    details_report = parse_roster(data, catalog)
+    if details_report.error or details_report.invalid_count or not cache_fresh(data, details_report):
         return False
     pool = parse_roster(dict(schema_version=1, characters=index), catalog)
     if pool.invalid_count or any(not isinstance(r.get("name"), str) or not isinstance(r.get("path"), str)
@@ -335,15 +365,19 @@ def _scan_details(row, sets):
                    if "light_cone" in row else {}))
 
 
-def record_scan(data, source):
+def record_scan(data, source, mode=None):
     """只记录本次使用的脱敏扫描摘要与求解输入，不复制账号、昵称或原始 OCR。"""
     from utils import edition, runs
     session = runs._current_session
     if not edition.SMART_TEAM or session is None or session._finished or not runs.is_valid_run_id(session.run_id):
         return
     try:
-        if session.record.get("scan_sha256"):
-            runs.publish_progress(scan_sha256=None)
+        if mode is not None and mode not in runs.SCAN_MODES:
+            raise ValueError("未知的扫描模式")
+        suffix = f".{mode}" if mode else ""
+        field = f"scan_{mode}_sha256" if mode else "scan_sha256"
+        if session.record.get(field):
+            runs.publish_progress(**{field: None})
         from tasks.character_export.reader import load_relic_sets
         sets = load_relic_sets()
         scan = diagnostics(data)
@@ -358,13 +392,13 @@ def record_scan(data, source):
         replay = dict(schema_version=1, characters=rows, complete=scan["complete"], failed=scan["failed"])
         if data.get("scan_mode") == "candidates":
             replay["scan_mode"] = "candidates"
-        payload = dict(run_id=session.run_id, scan=scan, replay=replay)
-        path = Path(runs.run_file(session.run_id, ".scan"))
+        payload = dict(run_id=session.run_id, mode=mode, scan=scan, replay=replay)
+        path = Path(runs.run_file(session.run_id, suffix + ".scan"))
         if len(json.dumps(payload, ensure_ascii=False, indent=2).encode()) > 8_388_608:
             raise ValueError("诊断快照过大")
         atomic_json(path, payload)
         with path.open("rb") as stream:
-            runs.publish_progress(scan_sha256=sha256(stream.read(8_388_609)).hexdigest())
+            runs.publish_progress(**{field: sha256(stream.read(8_388_609)).hexdigest()})
     except Exception:
         # 记录失败不应中断挑战，也不得回退到读取其他扫描文件。
         from module.logger import log

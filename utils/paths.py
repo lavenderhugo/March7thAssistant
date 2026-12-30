@@ -9,6 +9,8 @@ import sys
 from utils import edition
 
 USERDATA = "userdata"
+SMART_USERDATA = "userdata-smartteam"
+SCOPED_ROSTER = re.compile(r"exports/characters\.[0-9a-f]{32}(?:\.(?:incomplete|candidates))?\.json")
 CONFIG = "config.yaml"
 MIGRATION_RECORD = "migration.json"
 RESTORE_RECORD = ".restore.json"
@@ -222,6 +224,10 @@ class Layout:
         return json.dumps([str(self.install), str(self.root), self.mode, self.pending], ensure_ascii=True)
 
 
+def is_roster_member(member):
+    return edition.SMART_TEAM and bool(SCOPED_ROSTER.fullmatch(member))
+
+
 def is_uid_member(member):
     directory, _, name = member.partition("/")
     return directory == GACHA and bool(UID_FILE.fullmatch(name))
@@ -249,10 +255,38 @@ def legacy_name(member):
     return CRITICAL.get(member, OPTIONAL.get(member, member))
 
 
+def import_layout(folder):
+    """只按源目录标记识别布局。共存时优先导入原版，亦可直接选择数据目录。"""
+    original, smart = folder / USERDATA, folder / SMART_USERDATA
+
+    def nested(root):
+        if root.is_symlink() or root.is_junction():
+            raise ValueError("导入数据目录不能是链接")
+        return Layout(folder, root, "userdata")
+
+    if (original / CONFIG).is_file():
+        return nested(original)
+    legacy = Layout(folder, folder, "legacy")
+    if (folder / CONFIG).is_file() and (
+            (smart / CONFIG).is_file() or
+            any((folder / key).is_dir() for key in ("settings", "config/workflows", LEGACY_GACHA))):
+        return legacy
+    if (smart / CONFIG).is_file():
+        return nested(smart)
+    if folder.name in (USERDATA, SMART_USERDATA) or any(
+            (folder / key).is_dir() for key in ("accounts", "workflows", "gacha", "exports", "external")):
+        return Layout(folder, folder, "userdata")
+    if not (folder / CONFIG).exists() and not (folder / LEGACY_GACHA).is_dir():
+        for root in (original, smart):
+            if root.is_dir():
+                return nested(root)
+    return legacy
+
+
 def select(install, override=None):
     install = Path(install).absolute()
     if edition.SMART_TEAM:
-        root = install / "userdata-smartteam"
+        root = install / SMART_USERDATA
         if root.is_symlink() or root.is_junction():
             raise ValueError("SmartTeam 数据目录不能是链接，请重新解压到新文件夹")
         return Layout(install, root, "custom")

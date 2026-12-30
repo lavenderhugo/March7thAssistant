@@ -13,6 +13,7 @@ from module.team_builder import Element, Mode
 from module.team_builder.models import EnemyIntel
 from utils import paths
 from utils.pause import pause_ctl
+from .basechallenge import BaseChallenge
 
 LABELS = dict(zip(Element, ("物理", "火", "冰", "雷", "风", "量子", "虚数"), strict=True))
 
@@ -28,7 +29,7 @@ def templates():
             raise ValueError("属性图标损坏")
         for size in (14, 15, 16, 17, 18):
             result.append((element, cv2.resize(icon, (size, size), interpolation=cv2.INTER_AREA)))
-    return result
+    return tuple(result)
 
 
 def _boss_card(image, y):
@@ -242,10 +243,10 @@ def _ocr(frame, box, *, separator=""):
     image = frame.resize((1920, 1080)).crop(box).convert("RGB")
     try:
         lines = ocr.recognize_multi_lines(np.asarray(image)) or []
-        accepted = ["".join(t.split()) for _, (t, confidence) in lines if confidence >= .88]
+        accepted = ["".join(t.split()) if confidence >= .88 else "" for _, (t, confidence) in lines]
         minimum = min((float(c) for _, (_, c) in lines), default=None)
         score = f"{minimum:.4f}" if minimum is not None else "na"
-        return separator.join(accepted), f"ocr_min={score} accepted={len(accepted)} lines={len(lines)}"
+        return separator.join(accepted), f"ocr_min={score} accepted={sum(map(bool, accepted))} lines={len(lines)}"
     except (OSError, ValueError, cv2.error, RuntimeError) as exc:
         if isinstance(exc, RuntimeError) and type(exc) is not RuntimeError:
             raise
@@ -347,11 +348,15 @@ def inspect_enemies(auto, check_owner, encounters):
         check_owner()
         if not auto.find_element(marker, "image", .8, crop=team):
             raise RuntimeError("未确认混沌回忆编队页，停止读取敌方信息")
-        button = auto.find_element("详情", "text", crop=(.485, y/1080, .08, .079), include=True)
+        crop = (.485, y/1080, .08, .079)
+        paused = pause_ctl.paused_seconds
+        button = auto.find_element("详情", "text", crop=crop, include=True)
         if not button:
             log.info(f"第{i+1}间未找到敌方详情入口，沿用编队页识别结果")
             continue
         check_owner()
+        if not BaseChallenge.fresh_position(auto, button, crop, paused):
+            continue
         auto.click_element_with_pos(button)
         if not auto.find_element("敌方信息", "text", crop=title, max_retries=4, retry_delay=.35, include=True):
             if auto.find_element(marker, "image", .8, crop=team):

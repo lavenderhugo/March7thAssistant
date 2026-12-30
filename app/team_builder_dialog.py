@@ -526,6 +526,9 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
                 or roster_revision(self.editor.roster_store()) != revision):
             self._invalidate(tr("账号或角色文件已变化，已取消验证。"))
             return
+        if reason := self.editor.client_problem():
+            self._invalidate(reason)
+            return
         from tasks.base.tasks import start_task
         start_task({"program": "self", "args": self.editor.prefix,
                     "smart_practice": [str(floor), scan_token(store, revision, False)]})
@@ -556,6 +559,9 @@ class TeamBuilderDialog(SplitFadeDialogMixin, MessageBox):
             return
         if reason := self.editor.write_problem():
             self.notice.setText(reason)
+            return
+        if reason := self.editor.client_problem():
+            self._invalidate(reason)
             return
         current = self.editor.roster_store()
         if current.target != store.target or roster_revision(current) != revision:

@@ -1,5 +1,5 @@
 from .catalog import SKINS, group
-from .engine import recommend
+from .engine import recommend, representatives
 from .models import MultiNodeRecommendation
 from .scoring import SearchContext, _eval_score, explain_team
 
@@ -83,7 +83,7 @@ class DisjointTeamSolver:
             reserved.update(groups)
         roster = tuple(roster)
         # 只有各节点都有候选、但完整搜索无法拼出互斥组合时，才扩容一次。
-        for limit in (60, 120):
+        for limit, width in ((60, 64), (120, 192)):
             cache = {}
             candidates = []
             for e in encounters:
@@ -92,7 +92,7 @@ class DisjointTeamSolver:
                 if key not in cache:
                     locked = {SKINS.get(k, k) for k in e.locked_ids}
                     pool = [c for c in roster if c.spec.exclusivity_group not in reserved or c.id in locked]
-                    cache[key] = recommend(pool, e, limit, diverse=True)
+                    cache[key] = recommend(pool, e, limit, diverse=True, beam_width=width)
                 candidates.append(cache[key])
             if not all(candidates):
                 break
@@ -103,6 +103,15 @@ class DisjointTeamSolver:
                 if len(initial) == top_k:
                     lower_bound = initial[-1].rank_score
             results = self._search(candidates, top_k, lower_bound)
+            if not results and limit == 120 and len(encounters) == 2:
+                # 两侧候选可能都依赖同一核心。首队已排除对方锁定的互斥组。
+                for first in representatives(candidates[0]):
+                    remaining = [c for c in roster if c.spec.exclusivity_group not in first.groups]
+                    second = recommend(remaining, encounters[1], min(top_k, limit), beam_width=width)
+                    if second:
+                        results = self._search([[first], second], top_k)
+                        if results:
+                            break
             if results:
                 if len(roster) > 18:
                     results[0] = _improve(results[0], roster, encounters)
