@@ -1,0 +1,367 @@
+{
+  "synergies": [
+    {
+      "left": "BREAK_DPS",
+      "right": "SUPER_BREAK_ENABLER",
+      "bonus": 7
+    },
+    {
+      "left": "BREAK_DPS",
+      "right": "BREAK_SUPPORT",
+      "bonus": 5
+    },
+    {
+      "left": "FUA_DPS",
+      "right": "FUA_BUFFER",
+      "bonus": 5
+    },
+    {
+      "left": "FUA_DPS",
+      "right": "FUA_SUB_DPS",
+      "bonus": 4
+    },
+    {
+      "left": "DOT_DPS",
+      "right": "DOT_DETONATOR",
+      "bonus": 9
+    },
+    {
+      "left": "DEBUFF_DPS",
+      "right": "DEBUFFER",
+      "bonus": 5
+    },
+    {
+      "left": "DEBUFF_DPS",
+      "right": "ENEMY_ACTION_DEBUFF",
+      "bonus": 4
+    },
+    {
+      "left": "MEMOSPRITE_DPS",
+      "right": "SUMMON_BUFFER",
+      "bonus": 6
+    },
+    {
+      "left": "BASIC",
+      "right": "ACTION_ADVANCE",
+      "bonus": 3
+    }
+  ],
+  "keywords": {
+    "深魇蝗灾": [
+      "BREAK_DPS",
+      "DOT_DPS",
+      "DOT_DETONATOR"
+    ],
+    "史瓦罗": [
+      "Lightning",
+      "Wind",
+      "Quantum"
+    ],
+    "普攻": [
+      "BASIC"
+    ],
+    "追加攻击": [
+      "FUA_DPS",
+      "FUA_SUB_DPS"
+    ],
+    "持续伤害": [
+      "DOT_DPS",
+      "DOT_DETONATOR"
+    ],
+    "击破": [
+      "BREAK_DPS",
+      "BREAK_SUPPORT"
+    ],
+    "终结技": [
+      "ULTIMATE"
+    ],
+    "欢愉": [
+      "ELATION"
+    ],
+    "清召唤物": [
+      "Erudition"
+    ]
+  },
+  "passives": {
+    "advance": {
+      "bonus": 2
+    },
+    "attack": {
+      "bonus": 1
+    },
+    "break": {
+      "requires": "BREAK_DPS",
+      "bonus": 2
+    },
+    "break_dot": {
+      "bonus": 1
+    },
+    "break_energy": {
+      "requires": "BREAK_DPS",
+      "bonus": 2
+    },
+    "burn": {
+      "requires": "DEBUFF_DPS",
+      "bonus": 4
+    },
+    "crit": {
+      "bonus": 1
+    },
+    "debuff": {
+      "bonus": 1
+    },
+    "defense": {
+      "bonus": 1
+    },
+    "dot_ehr": {
+      "requires": "DOT_DPS",
+      "bonus": 2
+    },
+    "ehr": {
+      "bonus": 1
+    },
+    "elation": {
+      "requires": "ELATION",
+      "bonus": 1
+    },
+    "element": {
+      "bonus": 1
+    },
+    "energy": {
+      "bonus": 1
+    },
+    "fua": {
+      "requires": "FUA_SUB_DPS",
+      "bonus": 2
+    },
+    "heal": {
+      "bonus": 1
+    },
+    "healing_energy": {
+      "bonus": 1
+    },
+    "low_hp": {
+      "bonus": 1
+    },
+    "shred": {
+      "requires": "DEBUFF_DPS",
+      "bonus": 2
+    },
+    "skill": {
+      "bonus": 1
+    },
+    "sp": {
+      "bonus": 1
+    },
+    "summon": {
+      "requires": "MEMOSPRITE_DPS",
+      "bonus": 2
+    },
+    "team": {
+      "bonus": 1
+    },
+    "ultimate": {
+      "bonus": 1
+    }
+  },
+  "cones": {
+    "宇宙市场趋势": {
+      "path": "Preservation",
+      "passives": [
+        "burn"
+      ]
+    },
+    "制胜的瞬间": {
+      "path": "Preservation",
+      "passives": [
+        "defense"
+      ]
+    },
+    "舞！舞！舞！": {
+      "path": "Harmony",
+      "passives": [
+        "advance"
+      ]
+    },
+    "记忆中的模样": {
+      "path": "Harmony",
+      "passives": [
+        "break_energy"
+      ]
+    },
+    "为了明日的旅途": {
+      "path": "Harmony",
+      "passives": [
+        "ultimate"
+      ]
+    },
+    "过往未来": {
+      "path": "Harmony",
+      "passives": [
+        "skill"
+      ]
+    },
+    "镂月裁云之意": {
+      "path": "Harmony",
+      "passives": [
+        "team"
+      ]
+    },
+    "与行星相会": {
+      "path": "Harmony",
+      "passives": [
+        "element"
+      ]
+    },
+    "等价交换": {
+      "path": "Abundance",
+      "passives": [
+        "energy"
+      ]
+    },
+    "一场术后对话": {
+      "path": "Abundance",
+      "passives": [
+        "healing_energy"
+      ]
+    },
+    "此时恰好": {
+      "path": "Abundance",
+      "passives": [
+        "heal"
+      ]
+    },
+    "嘿，我在这儿": {
+      "path": "Abundance",
+      "passives": [
+        "heal"
+      ]
+    },
+    "猎物的视线": {
+      "path": "Nihility",
+      "passives": [
+        "dot_ehr"
+      ]
+    },
+    "以世界之名": {
+      "path": "Nihility",
+      "passives": [
+        "ehr"
+      ]
+    },
+    "决心如汗珠般闪耀": {
+      "path": "Nihility",
+      "passives": [
+        "shred"
+      ]
+    },
+    "孤独的疗愈": {
+      "path": "Nihility",
+      "passives": [
+        "break_dot"
+      ]
+    },
+    "晚安与睡颜": {
+      "path": "Nihility",
+      "passives": [
+        "debuff"
+      ]
+    },
+    "梦应归于何处": {
+      "path": "Destruction",
+      "passives": [
+        "break"
+      ]
+    },
+    "没有回报的加冕": {
+      "path": "Destruction",
+      "passives": [
+        "energy"
+      ]
+    },
+    "无可取代的东西": {
+      "path": "Destruction",
+      "passives": [
+        "heal"
+      ]
+    },
+    "记一位星神的陨落": {
+      "path": "Destruction",
+      "passives": [
+        "attack"
+      ]
+    },
+    "秘密誓心": {
+      "path": "Destruction",
+      "passives": [
+        "low_hp"
+      ]
+    },
+    "天才们的休憩": {
+      "path": "Erudition",
+      "passives": [
+        "crit"
+      ]
+    },
+    "谐乐静默之后": {
+      "path": "Erudition",
+      "passives": [
+        "break"
+      ]
+    },
+    "不息的演算": {
+      "path": "Erudition",
+      "passives": [
+        "attack"
+      ]
+    },
+    "「我」的诞生": {
+      "path": "Erudition",
+      "passives": [
+        "fua"
+      ]
+    },
+    "论剑": {
+      "path": "Hunt",
+      "passives": [
+        "attack"
+      ]
+    },
+    "理想燃烧的地狱": {
+      "path": "Hunt",
+      "passives": [
+        "sp"
+      ]
+    },
+    "记忆永不落幕": {
+      "path": "Remembrance",
+      "passives": [
+        "team"
+      ]
+    },
+    "胜利只在朝夕间": {
+      "path": "Remembrance",
+      "passives": [
+        "summon"
+      ]
+    },
+    "菇菇嘎嘎历险记": {
+      "path": "Elation",
+      "passives": [
+        "elation"
+      ]
+    },
+    "欢愉满溢祝福": {
+      "path": "Elation",
+      "passives": [
+        "elation"
+      ]
+    },
+    "未来，有我们一起": {
+      "path": "Elation",
+      "passives": [
+        "elation"
+      ]
+    }
+  }
+}

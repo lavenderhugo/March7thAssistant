@@ -1,0 +1,828 @@
+{
+  "Acheron": {
+    "element": "Lightning",
+    "form_group": "Acheron",
+    "name": "黄泉",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "AeonAha": {
+    "element": "Quantum",
+    "form_group": "AeonAha",
+    "name": "星神★阿哈",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": [
+      "AeonAhaStarLotto"
+    ]
+  },
+  "Aglaea": {
+    "element": "Lightning",
+    "form_group": "Aglaea",
+    "name": "阿格莱雅",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Anaxa": {
+    "element": "Wind",
+    "form_group": "Anaxa",
+    "name": "那刻夏",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Archer": {
+    "element": "Quantum",
+    "form_group": "Archer",
+    "name": "Archer",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Argenti": {
+    "element": "Physical",
+    "form_group": "Argenti",
+    "name": "银枝",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Arlan": {
+    "element": "Lightning",
+    "form_group": "Arlan",
+    "name": "阿兰",
+    "path": "Destruction",
+    "rarity": 4,
+    "skins": []
+  },
+  "Ashveil": {
+    "element": "Lightning",
+    "form_group": "Ashveil",
+    "name": "不死途",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Asta": {
+    "element": "Fire",
+    "form_group": "Asta",
+    "name": "艾丝妲",
+    "path": "Harmony",
+    "rarity": 4,
+    "skins": []
+  },
+  "AstraYao": {
+    "element": "Quantum",
+    "form_group": "AstraYao",
+    "name": "耀嘉音",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "Aventurine": {
+    "element": "Imaginary",
+    "form_group": "Aventurine",
+    "name": "砂金",
+    "path": "Preservation",
+    "rarity": 5,
+    "skins": []
+  },
+  "AventurineWaveflair": {
+    "element": "Quantum",
+    "form_group": "AventurineWaveflair",
+    "name": "砂金·戏浪",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": []
+  },
+  "Bailu": {
+    "element": "Lightning",
+    "form_group": "Bailu",
+    "name": "白露",
+    "path": "Abundance",
+    "rarity": 5,
+    "skins": []
+  },
+  "BlackSwan": {
+    "element": "Wind",
+    "form_group": "BlackSwan",
+    "name": "黑天鹅",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Blade": {
+    "element": "Wind",
+    "form_group": "Blade",
+    "name": "刃",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Boothill": {
+    "element": "Physical",
+    "form_group": "Boothill",
+    "name": "波提欧",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Bronya": {
+    "element": "Wind",
+    "form_group": "Bronya",
+    "name": "布洛妮娅",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "CaelumDestruction": {
+    "element": "Physical",
+    "form_group": "CaelumDestruction",
+    "name": "穹（毁灭）",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "CaelumElation": {
+    "element": "Lightning",
+    "form_group": "CaelumDestruction",
+    "name": "穹（欢愉）",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": []
+  },
+  "CaelumImaginary": {
+    "element": "Imaginary",
+    "form_group": "CaelumDestruction",
+    "name": "穹（同谐）",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "CaelumPreservation": {
+    "element": "Fire",
+    "form_group": "CaelumDestruction",
+    "name": "穹（存护）",
+    "path": "Preservation",
+    "rarity": 5,
+    "skins": []
+  },
+  "CaelumRemembrance": {
+    "element": "Ice",
+    "form_group": "CaelumDestruction",
+    "name": "穹（记忆）",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Castorice": {
+    "element": "Quantum",
+    "form_group": "Castorice",
+    "name": "遐蝶",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": [
+      "CastoriceGossamerFlutter"
+    ]
+  },
+  "Cerydra": {
+    "element": "Wind",
+    "form_group": "Cerydra",
+    "name": "刻律德菈",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "Cipher": {
+    "element": "Quantum",
+    "form_group": "Cipher",
+    "name": "赛飞儿",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Clara": {
+    "element": "Physical",
+    "form_group": "Clara",
+    "name": "克拉拉",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Cyrene": {
+    "element": "Ice",
+    "form_group": "Cyrene",
+    "name": "昔涟",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": []
+  },
+  "DanHeng": {
+    "element": "Wind",
+    "form_group": "DanHeng",
+    "name": "丹恒",
+    "path": "Hunt",
+    "rarity": 4,
+    "skins": []
+  },
+  "DanHengImbibitorLunae": {
+    "element": "Imaginary",
+    "form_group": "DanHengImbibitorLunae",
+    "name": "丹恒·饮月",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "DanHengPermansorTerrae": {
+    "element": "Physical",
+    "form_group": "DanHengPermansorTerrae",
+    "name": "丹恒·腾荒",
+    "path": "Preservation",
+    "rarity": 5,
+    "skins": []
+  },
+  "DrRatio": {
+    "element": "Imaginary",
+    "form_group": "DrRatio",
+    "name": "真理医生",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Ellen": {
+    "element": "Ice",
+    "form_group": "Ellen",
+    "name": "艾莲",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Evanescia": {
+    "element": "Physical",
+    "form_group": "Evanescia",
+    "name": "绯英",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": [
+      "EvanesciaLunarBlossoming"
+    ]
+  },
+  "Evernight": {
+    "element": "Ice",
+    "form_group": "Evernight",
+    "name": "长夜月",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Feixiao": {
+    "element": "Wind",
+    "form_group": "Feixiao",
+    "name": "飞霄",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Firefly": {
+    "element": "Fire",
+    "form_group": "Firefly",
+    "name": "流萤",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": [
+      "FireflySpringMissive"
+    ]
+  },
+  "FuXuan": {
+    "element": "Quantum",
+    "form_group": "FuXuan",
+    "name": "符玄",
+    "path": "Preservation",
+    "rarity": 5,
+    "skins": []
+  },
+  "Fugue": {
+    "element": "Fire",
+    "form_group": "Fugue",
+    "name": "忘归人",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Gallagher": {
+    "element": "Fire",
+    "form_group": "Gallagher",
+    "name": "加拉赫",
+    "path": "Abundance",
+    "rarity": 4,
+    "skins": []
+  },
+  "Gepard": {
+    "element": "Ice",
+    "form_group": "Gepard",
+    "name": "杰帕德",
+    "path": "Preservation",
+    "rarity": 5,
+    "skins": []
+  },
+  "Gilgamesh": {
+    "element": "Lightning",
+    "form_group": "Gilgamesh",
+    "name": "吉尔伽美什",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Guinaifen": {
+    "element": "Fire",
+    "form_group": "Guinaifen",
+    "name": "桂乃芬",
+    "path": "Nihility",
+    "rarity": 4,
+    "skins": []
+  },
+  "Hanya": {
+    "element": "Physical",
+    "form_group": "Hanya",
+    "name": "寒鸦",
+    "path": "Harmony",
+    "rarity": 4,
+    "skins": []
+  },
+  "Herta": {
+    "element": "Ice",
+    "form_group": "Herta",
+    "name": "黑塔",
+    "path": "Erudition",
+    "rarity": 4,
+    "skins": []
+  },
+  "Himeko": {
+    "element": "Fire",
+    "form_group": "Himeko",
+    "name": "姬子",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "HimekoNova": {
+    "element": "Fire",
+    "form_group": "HimekoNova",
+    "name": "姬子·启行",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Hook": {
+    "element": "Fire",
+    "form_group": "Hook",
+    "name": "虎克",
+    "path": "Destruction",
+    "rarity": 4,
+    "skins": []
+  },
+  "Huohuo": {
+    "element": "Wind",
+    "form_group": "Huohuo",
+    "name": "藿藿",
+    "path": "Abundance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Hyacine": {
+    "element": "Wind",
+    "form_group": "Hyacine",
+    "name": "风堇",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": [
+      "HyacineWarmCottonSkies"
+    ]
+  },
+  "Hysilens": {
+    "element": "Physical",
+    "form_group": "Hysilens",
+    "name": "海瑟音",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Jade": {
+    "element": "Quantum",
+    "form_group": "Jade",
+    "name": "翡翠",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Jiaoqiu": {
+    "element": "Fire",
+    "form_group": "Jiaoqiu",
+    "name": "椒丘",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "JingYuan": {
+    "element": "Lightning",
+    "form_group": "JingYuan",
+    "name": "景元",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Jingliu": {
+    "element": "Ice",
+    "form_group": "Jingliu",
+    "name": "镜流",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Kafka": {
+    "element": "Lightning",
+    "form_group": "Kafka",
+    "name": "卡芙卡",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Lingsha": {
+    "element": "Fire",
+    "form_group": "Lingsha",
+    "name": "灵砂",
+    "path": "Abundance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Luka": {
+    "element": "Physical",
+    "form_group": "Luka",
+    "name": "卢卡",
+    "path": "Nihility",
+    "rarity": 4,
+    "skins": []
+  },
+  "Luocha": {
+    "element": "Imaginary",
+    "form_group": "Luocha",
+    "name": "罗刹",
+    "path": "Abundance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Lynx": {
+    "element": "Quantum",
+    "form_group": "Lynx",
+    "name": "玲可",
+    "path": "Abundance",
+    "rarity": 4,
+    "skins": []
+  },
+  "March7th": {
+    "element": "Ice",
+    "form_group": "March7th",
+    "name": "三月七（冰）",
+    "path": "Preservation",
+    "rarity": 4,
+    "skins": [
+      "March7thNascentSpring"
+    ]
+  },
+  "March7thImaginary": {
+    "element": "Imaginary",
+    "form_group": "March7th",
+    "name": "三月七（虚数）",
+    "path": "Hunt",
+    "rarity": 4,
+    "skins": []
+  },
+  "Misha": {
+    "element": "Ice",
+    "form_group": "Misha",
+    "name": "米沙",
+    "path": "Destruction",
+    "rarity": 4,
+    "skins": []
+  },
+  "MortenaxBlade": {
+    "element": "Fire",
+    "form_group": "MortenaxBlade",
+    "name": "千冶·刃",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Moze": {
+    "element": "Lightning",
+    "form_group": "Moze",
+    "name": "貊泽",
+    "path": "Hunt",
+    "rarity": 4,
+    "skins": []
+  },
+  "Mydei": {
+    "element": "Imaginary",
+    "form_group": "Mydei",
+    "name": "万敌",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Natasha": {
+    "element": "Physical",
+    "form_group": "Natasha",
+    "name": "娜塔莎",
+    "path": "Abundance",
+    "rarity": 4,
+    "skins": []
+  },
+  "Pearl": {
+    "element": "Ice",
+    "form_group": "Pearl",
+    "name": "真珠",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": []
+  },
+  "Pela": {
+    "element": "Ice",
+    "form_group": "Pela",
+    "name": "佩拉",
+    "path": "Nihility",
+    "rarity": 4,
+    "skins": []
+  },
+  "Phainon": {
+    "element": "Physical",
+    "form_group": "Phainon",
+    "name": "白厄",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Qingque": {
+    "element": "Quantum",
+    "form_group": "Qingque",
+    "name": "青雀",
+    "path": "Erudition",
+    "rarity": 4,
+    "skins": []
+  },
+  "Rappa": {
+    "element": "Imaginary",
+    "form_group": "Rappa",
+    "name": "乱破",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "RinTohsaka": {
+    "element": "Quantum",
+    "form_group": "RinTohsaka",
+    "name": "远坂凛",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Robin": {
+    "element": "Physical",
+    "form_group": "Robin",
+    "name": "知更鸟",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "RobinSummeretto": {
+    "element": "Wind",
+    "form_group": "RobinSummeretto",
+    "name": "知更鸟·晴歌",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": []
+  },
+  "RuanMei": {
+    "element": "Ice",
+    "form_group": "RuanMei",
+    "name": "阮·梅",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": [
+      "RuanMeiPlumblossomLetter"
+    ]
+  },
+  "Saber": {
+    "element": "Wind",
+    "form_group": "Saber",
+    "name": "Saber",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "Sampo": {
+    "element": "Wind",
+    "form_group": "Sampo",
+    "name": "桑博",
+    "path": "Nihility",
+    "rarity": 4,
+    "skins": []
+  },
+  "Seele": {
+    "element": "Quantum",
+    "form_group": "Seele",
+    "name": "希儿",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Serval": {
+    "element": "Lightning",
+    "form_group": "Serval",
+    "name": "希露瓦",
+    "path": "Erudition",
+    "rarity": 4,
+    "skins": []
+  },
+  "SilverWolf": {
+    "element": "Quantum",
+    "form_group": "SilverWolf",
+    "name": "银狼",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "SilverWolfLV999": {
+    "element": "Imaginary",
+    "form_group": "SilverWolfLV999",
+    "name": "银狼LV.999",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": []
+  },
+  "Sparkle": {
+    "element": "Quantum",
+    "form_group": "Sparkle",
+    "name": "花火",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "Sparxie": {
+    "element": "Fire",
+    "form_group": "Sparxie",
+    "name": "火花",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": [
+      "SparxieCandyCoatedWaves"
+    ]
+  },
+  "StelleDestruction": {
+    "element": "Physical",
+    "form_group": "CaelumDestruction",
+    "name": "星（毁灭）",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  },
+  "StelleElation": {
+    "element": "Lightning",
+    "form_group": "CaelumDestruction",
+    "name": "星（欢愉）",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": []
+  },
+  "StelleImaginary": {
+    "element": "Imaginary",
+    "form_group": "CaelumDestruction",
+    "name": "星（同谐）",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "StellePreservation": {
+    "element": "Fire",
+    "form_group": "CaelumDestruction",
+    "name": "星（存护）",
+    "path": "Preservation",
+    "rarity": 5,
+    "skins": []
+  },
+  "StelleRemembrance": {
+    "element": "Ice",
+    "form_group": "CaelumDestruction",
+    "name": "星（记忆）",
+    "path": "Remembrance",
+    "rarity": 5,
+    "skins": []
+  },
+  "Sunday": {
+    "element": "Imaginary",
+    "form_group": "Sunday",
+    "name": "星期日",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "Sushang": {
+    "element": "Physical",
+    "form_group": "Sushang",
+    "name": "素裳",
+    "path": "Hunt",
+    "rarity": 4,
+    "skins": []
+  },
+  "TheDahlia": {
+    "element": "Fire",
+    "form_group": "TheDahlia",
+    "name": "大丽花",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "TheHerta": {
+    "element": "Ice",
+    "form_group": "TheHerta",
+    "name": "大黑塔",
+    "path": "Erudition",
+    "rarity": 5,
+    "skins": []
+  },
+  "Tingyun": {
+    "element": "Lightning",
+    "form_group": "Tingyun",
+    "name": "停云",
+    "path": "Harmony",
+    "rarity": 4,
+    "skins": []
+  },
+  "TopazandNumby": {
+    "element": "Fire",
+    "form_group": "TopazandNumby",
+    "name": "托帕&账账",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "Tribbie": {
+    "element": "Quantum",
+    "form_group": "Tribbie",
+    "name": "缇宝",
+    "path": "Harmony",
+    "rarity": 5,
+    "skins": []
+  },
+  "Welt": {
+    "element": "Imaginary",
+    "form_group": "Welt",
+    "name": "瓦尔特",
+    "path": "Nihility",
+    "rarity": 5,
+    "skins": []
+  },
+  "Xueyi": {
+    "element": "Quantum",
+    "form_group": "Xueyi",
+    "name": "雪衣",
+    "path": "Destruction",
+    "rarity": 4,
+    "skins": []
+  },
+  "Yanqing": {
+    "element": "Ice",
+    "form_group": "Yanqing",
+    "name": "彦卿",
+    "path": "Hunt",
+    "rarity": 5,
+    "skins": []
+  },
+  "YaoGuang": {
+    "element": "Physical",
+    "form_group": "YaoGuang",
+    "name": "爻光",
+    "path": "Elation",
+    "rarity": 5,
+    "skins": [
+      "YaoGuangFleetingGlow"
+    ]
+  },
+  "Yukong": {
+    "element": "Imaginary",
+    "form_group": "Yukong",
+    "name": "驭空",
+    "path": "Harmony",
+    "rarity": 4,
+    "skins": []
+  },
+  "Yunli": {
+    "element": "Physical",
+    "form_group": "Yunli",
+    "name": "云璃",
+    "path": "Destruction",
+    "rarity": 5,
+    "skins": []
+  }
+}

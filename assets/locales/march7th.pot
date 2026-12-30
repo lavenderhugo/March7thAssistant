@@ -14792,3 +14792,151 @@ msgstr ""
 #: utils/christmas.py:8
 msgid "圣诞节"
 msgstr ""
+
+#: app/challenge_config_dialog.py:69
+msgid "智能配队"
+msgstr ""
+
+#: app/team_builder_dialog.py:27
+msgid "战技点净变化 {delta}，评分 {value}/100"
+msgstr ""
+
+#: app/team_builder_dialog.py:28
+msgid "{character}的练度"
+msgstr ""
+
+#: app/team_builder_dialog.py:29
+msgid "{character}的弱点匹配度"
+msgstr ""
+
+#: app/team_builder_dialog.py:30
+msgid "{character}擅长清理群怪"
+msgstr ""
+
+#: app/team_builder_dialog.py:31
+msgid "{character}有行动优势"
+msgstr ""
+
+#: app/team_builder_dialog.py:32
+msgid "{character}擅长削韧"
+msgstr ""
+
+#: app/team_builder_dialog.py:33
+msgid "{character}未装备光锥"
+msgstr ""
+
+#: app/team_builder_dialog.py:34
+msgid "{character}生存能力偏低"
+msgstr ""
+
+#: app/team_builder_dialog.py:35
+msgid "{character}的光锥命途不符"
+msgstr ""
+
+#: app/team_builder_dialog.py:36
+msgid "{character}适合应对「{keyword}」"
+msgstr ""
+
+#: app/team_builder_dialog.py:37
+msgid "{character}有合适的队友"
+msgstr ""
+
+#: app/team_builder_dialog.py:38
+msgid "{character}的命途队友需求（{actual}/{required}）"
+msgstr ""
+
+#: app/team_builder_dialog.py:39
+msgid "{character}的队伍特性需求（{actual}/{required}）"
+msgstr ""
+
+#: app/team_builder_dialog.py:40
+msgid "队员能力互补"
+msgstr ""
+
+#: app/team_builder_dialog.py:41
+msgid "{character}的光锥效果适配队伍"
+msgstr ""
+
+#: app/team_builder_dialog.py:42
+msgid "可植入弱点"
+msgstr ""
+
+#: app/team_builder_dialog.py:43
+msgid "缺少多输出位辅助"
+msgstr ""
+
+#: app/team_builder_dialog.py:44
+msgid "缺少生存位"
+msgstr ""
+
+#: app/team_builder_dialog.py:75
+msgid "选择角色文件"
+msgstr ""
+
+#: app/team_builder_dialog.py:84
+msgid "敌方弱点（可多选，未知可留空）"
+msgstr ""
+
+#: app/team_builder_dialog.py:88
+msgid "物理"
+msgstr ""
+
+#: app/team_builder_dialog.py:88
+msgid "火"
+msgstr ""
+
+#: app/team_builder_dialog.py:88
+msgid "冰"
+msgstr ""
+
+#: app/team_builder_dialog.py:89
+msgid "雷"
+msgstr ""
+
+#: app/team_builder_dialog.py:89
+msgid "风"
+msgstr ""
+
+#: app/team_builder_dialog.py:90
+msgid "量子"
+msgstr ""
+
+#: app/team_builder_dialog.py:90
+msgid "虚数"
+msgstr ""
+
+#: app/team_builder_dialog.py:110
+msgid "填入当前配置"
+msgstr ""
+
+#: app/team_builder_dialog.py:134
+msgid "未找到角色文件，请选择已导出的 JSON 文件。"
+msgstr ""
+
+#: app/team_builder_dialog.py:140
+msgid "正在计算推荐队伍…"
+msgstr ""
+
+#: app/team_builder_dialog.py:153
+msgid "读取失败，请选择有效的角色导出文件（最大 8 MiB）。"
+msgstr ""
+
+#: app/team_builder_dialog.py:156
+msgid "配队计算失败，请检查角色文件后重试。"
+msgstr ""
+
+#: app/team_builder_dialog.py:159
+msgid "可用角色 {count}，跳过无效、重复或不支持的记录 {skipped} 条。"
+msgstr ""
+
+#: app/team_builder_dialog.py:162
+msgid "无法组成完整队伍，请检查角色数量、输出位和生存位。"
+msgstr ""
+
+#: app/team_builder_dialog.py:163
+msgid "角色导出不完整（读取失败 {failed_count} 条）。可重新导出，或继续使用当前角色。"
+msgstr ""
+
+#: app/team_builder_dialog.py:166
+msgid "无法确定开拓者性别，已跳过该角色。请先在当前配置中选择对应的开拓者头像。"
+msgstr ""

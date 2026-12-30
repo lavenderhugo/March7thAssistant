@@ -1,0 +1,1034 @@
+{
+  "20000": {
+    "lookup_key": "锋镝",
+    "name": "锋镝",
+    "path": "Hunt",
+    "rarity": 3
+  },
+  "20001": {
+    "lookup_key": "物穰",
+    "name": "物穰",
+    "path": "Abundance",
+    "rarity": 3
+  },
+  "20002": {
+    "lookup_key": "天倾",
+    "name": "天倾",
+    "path": "Destruction",
+    "rarity": 3
+  },
+  "20003": {
+    "lookup_key": "琥珀",
+    "name": "琥珀",
+    "path": "Preservation",
+    "rarity": 3
+  },
+  "20004": {
+    "lookup_key": "幽邃",
+    "name": "幽邃",
+    "path": "Nihility",
+    "rarity": 3
+  },
+  "20005": {
+    "lookup_key": "齐颂",
+    "name": "齐颂",
+    "path": "Harmony",
+    "rarity": 3
+  },
+  "20006": {
+    "lookup_key": "智库",
+    "name": "智库",
+    "path": "Erudition",
+    "rarity": 3
+  },
+  "20007": {
+    "lookup_key": "离弦",
+    "name": "离弦",
+    "path": "Hunt",
+    "rarity": 3
+  },
+  "20008": {
+    "lookup_key": "嘉果",
+    "name": "嘉果",
+    "path": "Abundance",
+    "rarity": 3
+  },
+  "20009": {
+    "lookup_key": "乐圮",
+    "name": "乐圮",
+    "path": "Destruction",
+    "rarity": 3
+  },
+  "20010": {
+    "lookup_key": "戍御",
+    "name": "戍御",
+    "path": "Preservation",
+    "rarity": 3
+  },
+  "20011": {
+    "lookup_key": "渊环",
+    "name": "渊环",
+    "path": "Nihility",
+    "rarity": 3
+  },
+  "20012": {
+    "lookup_key": "轮契",
+    "name": "轮契",
+    "path": "Harmony",
+    "rarity": 3
+  },
+  "20013": {
+    "lookup_key": "灵钥",
+    "name": "灵钥",
+    "path": "Erudition",
+    "rarity": 3
+  },
+  "20014": {
+    "lookup_key": "相抗",
+    "name": "相抗",
+    "path": "Hunt",
+    "rarity": 3
+  },
+  "20015": {
+    "lookup_key": "蕃息",
+    "name": "蕃息",
+    "path": "Abundance",
+    "rarity": 3
+  },
+  "20016": {
+    "lookup_key": "俱殁",
+    "name": "俱殁",
+    "path": "Destruction",
+    "rarity": 3
+  },
+  "20017": {
+    "lookup_key": "开疆",
+    "name": "开疆",
+    "path": "Preservation",
+    "rarity": 3
+  },
+  "20018": {
+    "lookup_key": "匿影",
+    "name": "匿影",
+    "path": "Nihility",
+    "rarity": 3
+  },
+  "20019": {
+    "lookup_key": "调和",
+    "name": "调和",
+    "path": "Harmony",
+    "rarity": 3
+  },
+  "20020": {
+    "lookup_key": "睿见",
+    "name": "睿见",
+    "path": "Erudition",
+    "rarity": 3
+  },
+  "20021": {
+    "lookup_key": "焚影",
+    "name": "焚影",
+    "path": "Remembrance",
+    "rarity": 3
+  },
+  "20022": {
+    "lookup_key": "溯忆",
+    "name": "溯忆",
+    "path": "Remembrance",
+    "rarity": 3
+  },
+  "20023": {
+    "lookup_key": "嗤笑",
+    "name": "嗤笑",
+    "path": "Elation",
+    "rarity": 3
+  },
+  "20024": {
+    "lookup_key": "残泪",
+    "name": "残泪",
+    "path": "Elation",
+    "rarity": 3
+  },
+  "21000": {
+    "lookup_key": "一场术后对话",
+    "name": "一场术后对话",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21001": {
+    "lookup_key": "晚安与睡颜",
+    "name": "晚安与睡颜",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21002": {
+    "lookup_key": "余生的第一天",
+    "name": "余生的第一天",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21003": {
+    "lookup_key": "唯有沉默",
+    "name": "唯有沉默",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21004": {
+    "lookup_key": "记忆中的模样",
+    "name": "记忆中的模样",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21005": {
+    "lookup_key": "鼹鼠党欢迎你",
+    "name": "鼹鼠党欢迎你",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21006": {
+    "lookup_key": "我」的诞生",
+    "name": "「我」的诞生",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21007": {
+    "lookup_key": "同一种心情",
+    "name": "同一种心情",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21008": {
+    "lookup_key": "猎物的视线",
+    "name": "猎物的视线",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21009": {
+    "lookup_key": "朗道的选择",
+    "name": "朗道的选择",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21010": {
+    "lookup_key": "论剑",
+    "name": "论剑",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21011": {
+    "lookup_key": "与行星相会",
+    "name": "与行星相会",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21012": {
+    "lookup_key": "秘密誓心",
+    "name": "秘密誓心",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21013": {
+    "lookup_key": "别让世界静下来",
+    "name": "别让世界静下来",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21014": {
+    "lookup_key": "此时恰好",
+    "name": "此时恰好",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21015": {
+    "lookup_key": "决心如汗珠般闪耀",
+    "name": "决心如汗珠般闪耀",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21016": {
+    "lookup_key": "宇宙市场趋势",
+    "name": "宇宙市场趋势",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21017": {
+    "lookup_key": "点个关注吧!",
+    "name": "点个关注吧！",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21018": {
+    "lookup_key": "舞!舞!舞!",
+    "name": "舞！舞！舞！",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21019": {
+    "lookup_key": "在蓝天下",
+    "name": "在蓝天下",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21020": {
+    "lookup_key": "天才们的休憩",
+    "name": "天才们的休憩",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21021": {
+    "lookup_key": "等价交换",
+    "name": "等价交换",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21022": {
+    "lookup_key": "延长记号",
+    "name": "延长记号",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21023": {
+    "lookup_key": "我们是地火",
+    "name": "我们是地火",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21024": {
+    "lookup_key": "春水初生",
+    "name": "春水初生",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21025": {
+    "lookup_key": "过往未来",
+    "name": "过往未来",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21026": {
+    "lookup_key": "汪!散步时间!",
+    "name": "汪！散步时间！",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21027": {
+    "lookup_key": "早餐的仪式感",
+    "name": "早餐的仪式感",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21028": {
+    "lookup_key": "暖夜不会漫长",
+    "name": "暖夜不会漫长",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21029": {
+    "lookup_key": "后会有期",
+    "name": "后会有期",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21030": {
+    "lookup_key": "这就是我啦!",
+    "name": "这就是我啦！",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21031": {
+    "lookup_key": "重返幽冥",
+    "name": "重返幽冥",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21032": {
+    "lookup_key": "镂月裁云之意",
+    "name": "镂月裁云之意",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21033": {
+    "lookup_key": "无处可逃",
+    "name": "无处可逃",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21034": {
+    "lookup_key": "今日亦是和平的一日",
+    "name": "今日亦是和平的一日",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21035": {
+    "lookup_key": "何物为真",
+    "name": "何物为真",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21036": {
+    "lookup_key": "美梦小镇大冒险",
+    "name": "美梦小镇大冒险",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21037": {
+    "lookup_key": "最后的赢家",
+    "name": "最后的赢家",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21038": {
+    "lookup_key": "在火的远处",
+    "name": "在火的远处",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21039": {
+    "lookup_key": "织造命运之线",
+    "name": "织造命运之线",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21040": {
+    "lookup_key": "银河沦陷日",
+    "name": "银河沦陷日",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21041": {
+    "lookup_key": "好戏开演",
+    "name": "好戏开演",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21042": {
+    "lookup_key": "铭记于心的约定",
+    "name": "铭记于心的约定",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21043": {
+    "lookup_key": "两个人的演唱会",
+    "name": "两个人的演唱会",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21044": {
+    "lookup_key": "无边曼舞",
+    "name": "无边曼舞",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21045": {
+    "lookup_key": "谐乐静默之后",
+    "name": "谐乐静默之后",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21046": {
+    "lookup_key": "芳华待灼",
+    "name": "芳华待灼",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21047": {
+    "lookup_key": "黑夜如影随行",
+    "name": "黑夜如影随行",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21048": {
+    "lookup_key": "梦的蒙太奇",
+    "name": "梦的蒙太奇",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21050": {
+    "lookup_key": "胜利只在朝夕间",
+    "name": "胜利只在朝夕间",
+    "path": "Remembrance",
+    "rarity": 4
+  },
+  "21051": {
+    "lookup_key": "天才们的问候",
+    "name": "天才们的问候",
+    "path": "Remembrance",
+    "rarity": 4
+  },
+  "21052": {
+    "lookup_key": "多流汗,少流泪",
+    "name": "多流汗，少流泪",
+    "path": "Remembrance",
+    "rarity": 4
+  },
+  "21053": {
+    "lookup_key": "愿旅途永远坦然",
+    "name": "愿旅途永远坦然",
+    "path": "Preservation",
+    "rarity": 4
+  },
+  "21054": {
+    "lookup_key": "故事的下一页",
+    "name": "故事的下一页",
+    "path": "Remembrance",
+    "rarity": 4
+  },
+  "21055": {
+    "lookup_key": "直到明天的明天",
+    "name": "直到明天的明天",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "21056": {
+    "lookup_key": "追逐风的时候",
+    "name": "追逐风的时候",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "21057": {
+    "lookup_key": "花儿不会忘记",
+    "name": "花儿不会忘记",
+    "path": "Remembrance",
+    "rarity": 4
+  },
+  "21058": {
+    "lookup_key": "一行往日的血",
+    "name": "一行往日的血",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "21060": {
+    "lookup_key": "氤氲麦香的梦",
+    "name": "氤氲麦香的梦",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "21061": {
+    "lookup_key": "假日浴场大冒险",
+    "name": "假日浴场大冒险",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "21062": {
+    "lookup_key": "于那终点再见",
+    "name": "于那终点再见",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "21064": {
+    "lookup_key": "菇菇嘎嘎历险记",
+    "name": "菇菇嘎嘎历险记",
+    "path": "Elation",
+    "rarity": 4
+  },
+  "21065": {
+    "lookup_key": "今日好手气",
+    "name": "今日好手气",
+    "path": "Elation",
+    "rarity": 4
+  },
+  "21066": {
+    "lookup_key": "放个短假",
+    "name": "放个短假",
+    "path": "Elation",
+    "rarity": 4
+  },
+  "22000": {
+    "lookup_key": "新手任务开始前",
+    "name": "新手任务开始前",
+    "path": "Nihility",
+    "rarity": 4
+  },
+  "22001": {
+    "lookup_key": "嘿,我在这儿",
+    "name": "嘿，我在这儿",
+    "path": "Abundance",
+    "rarity": 4
+  },
+  "22002": {
+    "lookup_key": "为了明日的旅途",
+    "name": "为了明日的旅途",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "22003": {
+    "lookup_key": "忍事录·音律狩猎",
+    "name": "忍事录•音律狩猎",
+    "path": "Destruction",
+    "rarity": 4
+  },
+  "22004": {
+    "lookup_key": "宇宙大生意",
+    "name": "宇宙大生意",
+    "path": "Erudition",
+    "rarity": 4
+  },
+  "22005": {
+    "lookup_key": "永远的迷境饭",
+    "name": "永远的迷境饭",
+    "path": "Harmony",
+    "rarity": 4
+  },
+  "22006": {
+    "lookup_key": "飞向粉色的明天",
+    "name": "飞向粉色的明天",
+    "path": "Remembrance",
+    "rarity": 4
+  },
+  "22007": {
+    "lookup_key": "未来,有我们一起",
+    "name": "未来，有我们一起",
+    "path": "Elation",
+    "rarity": 4
+  },
+  "22008": {
+    "lookup_key": "向着地平线的终点",
+    "name": "向着地平线的终点",
+    "path": "Hunt",
+    "rarity": 4
+  },
+  "22009": {
+    "lookup_key": "在世界尽头相会吧!",
+    "name": "在世界尽头相会吧！",
+    "path": "Elation",
+    "rarity": 4
+  },
+  "23000": {
+    "lookup_key": "银河铁道之夜",
+    "name": "银河铁道之夜",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23001": {
+    "lookup_key": "于夜色中",
+    "name": "于夜色中",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23002": {
+    "lookup_key": "无可取代的东西",
+    "name": "无可取代的东西",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23003": {
+    "lookup_key": "但战斗还未结束",
+    "name": "但战斗还未结束",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23004": {
+    "lookup_key": "以世界之名",
+    "name": "以世界之名",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23005": {
+    "lookup_key": "制胜的瞬间",
+    "name": "制胜的瞬间",
+    "path": "Preservation",
+    "rarity": 5
+  },
+  "23006": {
+    "lookup_key": "只需等待",
+    "name": "只需等待",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23007": {
+    "lookup_key": "雨一直下",
+    "name": "雨一直下",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23008": {
+    "lookup_key": "棺的回响",
+    "name": "棺的回响",
+    "path": "Abundance",
+    "rarity": 5
+  },
+  "23009": {
+    "lookup_key": "到不了的彼岸",
+    "name": "到不了的彼岸",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23010": {
+    "lookup_key": "拂晓之前",
+    "name": "拂晓之前",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23011": {
+    "lookup_key": "她已闭上双眼",
+    "name": "她已闭上双眼",
+    "path": "Preservation",
+    "rarity": 5
+  },
+  "23012": {
+    "lookup_key": "如泥酣眠",
+    "name": "如泥酣眠",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23013": {
+    "lookup_key": "时节不居",
+    "name": "时节不居",
+    "path": "Abundance",
+    "rarity": 5
+  },
+  "23014": {
+    "lookup_key": "此身为剑",
+    "name": "此身为剑",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23015": {
+    "lookup_key": "比阳光更明亮的",
+    "name": "比阳光更明亮的",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23016": {
+    "lookup_key": "烦恼着,幸福着",
+    "name": "烦恼着，幸福着",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23017": {
+    "lookup_key": "惊魂夜",
+    "name": "惊魂夜",
+    "path": "Abundance",
+    "rarity": 5
+  },
+  "23018": {
+    "lookup_key": "片刻,留在眼底",
+    "name": "片刻，留在眼底",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23019": {
+    "lookup_key": "镜中故我",
+    "name": "镜中故我",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23020": {
+    "lookup_key": "纯粹思维的洗礼",
+    "name": "纯粹思维的洗礼",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23021": {
+    "lookup_key": "游戏尘寰",
+    "name": "游戏尘寰",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23022": {
+    "lookup_key": "重塑时光之忆",
+    "name": "重塑时光之忆",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23023": {
+    "lookup_key": "命运从未公平",
+    "name": "命运从未公平",
+    "path": "Preservation",
+    "rarity": 5
+  },
+  "23024": {
+    "lookup_key": "行于流逝的岸",
+    "name": "行于流逝的岸",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23025": {
+    "lookup_key": "梦应归于何处",
+    "name": "梦应归于何处",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23026": {
+    "lookup_key": "夜色流光溢彩",
+    "name": "夜色流光溢彩",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23027": {
+    "lookup_key": "驶向第二次生命",
+    "name": "驶向第二次生命",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23028": {
+    "lookup_key": "偏偏希望无价",
+    "name": "偏偏希望无价",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23029": {
+    "lookup_key": "那无数个春天",
+    "name": "那无数个春天",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23030": {
+    "lookup_key": "落日时起舞",
+    "name": "落日时起舞",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23031": {
+    "lookup_key": "我将,巡征追猎",
+    "name": "我将，巡征追猎",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23032": {
+    "lookup_key": "唯有香如故",
+    "name": "唯有香如故",
+    "path": "Abundance",
+    "rarity": 5
+  },
+  "23033": {
+    "lookup_key": "忍法帖·缭乱破魔",
+    "name": "忍法帖•缭乱破魔",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23034": {
+    "lookup_key": "回到大地的飞行",
+    "name": "回到大地的飞行",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23035": {
+    "lookup_key": "长路终有归途",
+    "name": "长路终有归途",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23036": {
+    "lookup_key": "将光阴织成黄金",
+    "name": "将光阴织成黄金",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "23037": {
+    "lookup_key": "向着不可追问处",
+    "name": "向着不可追问处",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23038": {
+    "lookup_key": "如果时间是一朵花",
+    "name": "如果时间是一朵花",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23039": {
+    "lookup_key": "血火啊,燃烧前路",
+    "name": "血火啊，燃烧前路",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23040": {
+    "lookup_key": "让告别,更美一些",
+    "name": "让告别，更美一些",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "23041": {
+    "lookup_key": "生命当付之一炬",
+    "name": "生命当付之一炬",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23042": {
+    "lookup_key": "愿虹光永驻天空",
+    "name": "愿虹光永驻天空",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "23043": {
+    "lookup_key": "谎言在风中飘扬",
+    "name": "谎言在风中飘扬",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23044": {
+    "lookup_key": "黎明恰如此燃烧",
+    "name": "黎明恰如此燃烧",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23045": {
+    "lookup_key": "没有回报的加冕",
+    "name": "没有回报的加冕",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23046": {
+    "lookup_key": "理想燃烧的地狱",
+    "name": "理想燃烧的地狱",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23047": {
+    "lookup_key": "海洋为何而歌",
+    "name": "海洋为何而歌",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23048": {
+    "lookup_key": "金血铭刻的时代",
+    "name": "金血铭刻的时代",
+    "path": "Harmony",
+    "rarity": 5
+  },
+  "23049": {
+    "lookup_key": "致长夜的星光",
+    "name": "致长夜的星光",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "23050": {
+    "lookup_key": "勿忘她的火焰",
+    "name": "勿忘她的火焰",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23051": {
+    "lookup_key": "纵然山河万程",
+    "name": "纵然山河万程",
+    "path": "Preservation",
+    "rarity": 5
+  },
+  "23052": {
+    "lookup_key": "爱如此刻永恒",
+    "name": "爱如此刻永恒",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "23053": {
+    "lookup_key": "花花世界迷人眼",
+    "name": "花花世界迷人眼",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "23054": {
+    "lookup_key": "当她决定看见",
+    "name": "当她决定看见",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "23055": {
+    "lookup_key": "献给明日的色彩",
+    "name": "献给明日的色彩",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "23056": {
+    "lookup_key": "一场谎言的终幕",
+    "name": "一场谎言的终幕",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "23057": {
+    "lookup_key": "欢迎来到银河城",
+    "name": "欢迎来到银河城",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "23058": {
+    "lookup_key": "邂逅于下一个花季",
+    "name": "邂逅于下一个花季",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "23059": {
+    "lookup_key": "灼尽炼狱的新骸",
+    "name": "灼尽炼狱的新骸",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "23060": {
+    "lookup_key": "当一颗星照亮夜空",
+    "name": "当一颗星照亮夜空",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23061": {
+    "lookup_key": "星火悄然闪耀",
+    "name": "星火悄然闪耀",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "23062": {
+    "lookup_key": "所见即我",
+    "name": "所见即我",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "23063": {
+    "lookup_key": "你将起身歌唱",
+    "name": "你将起身歌唱",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "23064": {
+    "lookup_key": "向浪花掷下盛夏",
+    "name": "向浪花掷下盛夏",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "23065": {
+    "lookup_key": "当第一声「阿哈」响起",
+    "name": "当第一声「阿哈」响起",
+    "path": "Elation",
+    "rarity": 5
+  },
+  "24000": {
+    "lookup_key": "记一位星神的陨落",
+    "name": "记一位星神的陨落",
+    "path": "Destruction",
+    "rarity": 5
+  },
+  "24001": {
+    "lookup_key": "星海巡航",
+    "name": "星海巡航",
+    "path": "Hunt",
+    "rarity": 5
+  },
+  "24002": {
+    "lookup_key": "记忆的质料",
+    "name": "记忆的质料",
+    "path": "Preservation",
+    "rarity": 5
+  },
+  "24003": {
+    "lookup_key": "孤独的疗愈",
+    "name": "孤独的疗愈",
+    "path": "Nihility",
+    "rarity": 5
+  },
+  "24004": {
+    "lookup_key": "不息的演算",
+    "name": "不息的演算",
+    "path": "Erudition",
+    "rarity": 5
+  },
+  "24005": {
+    "lookup_key": "记忆永不落幕",
+    "name": "记忆永不落幕",
+    "path": "Remembrance",
+    "rarity": 5
+  },
+  "24006": {
+    "lookup_key": "欢愉满溢祝福",
+    "name": "欢愉满溢祝福",
+    "path": "Elation",
+    "rarity": 5
+  }
+}

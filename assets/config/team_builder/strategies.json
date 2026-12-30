@@ -1,0 +1,1012 @@
+{
+  "Acheron": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["DEBUFF_DPS", "COLORLESS_BREAK", "ULTIMATE"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 97, "PF": 96, "AS": 94},
+    "partners": ["Jiaoqiu", "Pela", "SilverWolf"],
+    "requirements": [{"kind": "other_path_count", "target": "Nihility", "count": 2, "bonus": 7, "penalty": -12}],
+    "eidolon_overrides": {"2": {"count": 1}}
+  },
+  "AeonAha": {
+    "roles": ["BUFFER"],
+    "tags": ["ELATION"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["SilverWolfLV999", "Evanescia", "Sparxie"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Aglaea": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["MEMOSPRITE_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 95, "PF": 95, "AS": 93},
+    "partners": ["Sunday", "Huohuo"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Anaxa": {
+    "roles": ["SUB_DPS"],
+    "tags": ["WEAKNESS_IMPLANT"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 96, "PF": 95, "AS": 97},
+    "partners": ["TheHerta", "Sunday"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Archer": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -2.0,
+    "mode_scores": {"MOC": 96, "PF": 60, "AS": 97},
+    "partners": ["Sparkle", "SilverWolf"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Argenti": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["ULTIMATE"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 85, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Arlan": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Gepard"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Ashveil": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 80},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Asta": {
+    "roles": ["BUFFER"],
+    "tags": [],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Himeko", "Hook"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "AstraYao": {
+    "roles": ["BUFFER"],
+    "tags": [],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["DanHengImbibitorLunae"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Aventurine": {
+    "roles": ["SUSTAIN"],
+    "tags": ["FUA_SUB_DPS"],
+    "stat_profile": "sustain_def",
+    "sp_delta": 0.67,
+    "mode_scores": {"MOC": 96, "PF": 91, "AS": 95},
+    "partners": ["Feixiao", "Robin", "DrRatio"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "AventurineWaveflair": {
+    "roles": ["SUB_DPS"],
+    "tags": ["ELATION"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Bailu": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_hp",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "BlackSwan": {
+    "roles": ["DEBUFFER"],
+    "tags": ["DOT_DPS"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 90, "PF": 96, "AS": 86},
+    "partners": ["Kafka", "Hysilens"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Blade": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BASIC"],
+    "stat_profile": "crit_hp",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Boothill": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BREAK_DPS", "WEAKNESS_IMPLANT"],
+    "stat_profile": "break_spd",
+    "sp_delta": -0.5,
+    "mode_scores": {"MOC": 94, "PF": 45, "AS": 99},
+    "partners": ["RuanMei", "Bronya", "Fugue"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Bronya": {
+    "roles": ["BUFFER"],
+    "tags": ["ACTION_ADVANCE"],
+    "stat_profile": "buff_cd_spd",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 89, "PF": 77, "AS": 90},
+    "partners": ["Boothill", "Jingliu", "Blade"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "CaelumDestruction": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "CaelumElation": {
+    "roles": ["SUB_DPS"],
+    "tags": ["ELATION"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "CaelumImaginary": {
+    "roles": ["BUFFER"],
+    "tags": ["SUPER_BREAK_ENABLER"],
+    "stat_profile": "break_spd",
+    "sp_delta": -0.33,
+    "mode_scores": {"MOC": 89, "PF": 80, "AS": 96},
+    "partners": ["Firefly", "RuanMei"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "CaelumPreservation": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_def",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "CaelumRemembrance": {
+    "roles": ["BUFFER"],
+    "tags": ["ACTION_ADVANCE"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 91, "PF": 88, "AS": 92},
+    "partners": ["Castorice", "TheHerta"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Castorice": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["MEMOSPRITE_DPS"],
+    "stat_profile": "crit_hp",
+    "sp_delta": 0.0,
+    "mode_scores": {"MOC": 99, "PF": 98, "AS": 96},
+    "partners": ["Hyacine", "Tribbie", "Evernight"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Cerydra": {
+    "roles": ["BUFFER"],
+    "tags": [],
+    "stat_profile": "buff_atk",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 95, "PF": 82, "AS": 94},
+    "partners": ["Phainon", "Anaxa"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Cipher": {
+    "roles": ["DEBUFFER"],
+    "tags": [],
+    "stat_profile": "debuff_ehr_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Acheron", "DrRatio"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Clara": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["FUA_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Lynx"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Cyrene": {
+    "roles": ["BUFFER"],
+    "tags": ["DUAL_DPS_SUPPORT"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Castorice", "Evernight", "DanHengPermansorTerrae", "Saber"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "DanHeng": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 80},
+    "partners": ["Welt"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "DanHengImbibitorLunae": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BASIC"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -2.0,
+    "mode_scores": {"MOC": 89, "PF": 74, "AS": 85},
+    "partners": ["Sparkle", "Tingyun"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "DanHengPermansorTerrae": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "buff_atk",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Phainon"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "DrRatio": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["FUA_DPS", "DEBUFF_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 91, "PF": 48, "AS": 91},
+    "partners": ["TopazandNumby", "SilverWolf"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Ellen": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BASIC"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 75, "PF": 70, "AS": 75},
+    "partners": ["AstraYao"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Evanescia": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["ELATION"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 96, "PF": 94, "AS": 95},
+    "partners": ["YaoGuang"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Evernight": {
+    "roles": ["SUB_DPS"],
+    "tags": ["MEMOSPRITE_DPS"],
+    "stat_profile": "crit_hp",
+    "sp_delta": -0.33,
+    "mode_scores": {"MOC": 97, "PF": 97, "AS": 95},
+    "partners": ["Castorice", "Hyacine"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Feixiao": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["FUA_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 98, "PF": 68, "AS": 96},
+    "partners": ["Robin", "TopazandNumby", "March7thImaginary", "Aventurine"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Firefly": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BREAK_DPS", "WEAKNESS_IMPLANT"],
+    "stat_profile": "break_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 95, "PF": 74, "AS": 98},
+    "partners": ["RuanMei", "Fugue", "Lingsha", "CaelumImaginary", "StelleImaginary"],
+    "requirements": [],
+    "eidolon_overrides": {"1": {"sp_delta": 0}}
+  },
+  "FuXuan": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_hp",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Seele"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Fugue": {
+    "roles": ["DEBUFFER"],
+    "tags": ["SUPER_BREAK_ENABLER", "BREAK_SUPPORT"],
+    "stat_profile": "break_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 94, "PF": 92, "AS": 98},
+    "partners": ["Rappa", "Firefly", "Himeko"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Gallagher": {
+    "roles": ["SUSTAIN"],
+    "tags": ["BREAK_SUPPORT"],
+    "stat_profile": "sustain_break",
+    "sp_delta": 1.0,
+    "mode_scores": {"MOC": 86, "PF": 78, "AS": 95},
+    "partners": ["Firefly", "Acheron"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Gepard": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_def",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Yanqing"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Gilgamesh": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Saber"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Guinaifen": {
+    "roles": ["DEBUFFER"],
+    "tags": ["DOT_DPS"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Kafka"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Hanya": {
+    "roles": ["BUFFER"],
+    "tags": [],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Argenti", "DanHengImbibitorLunae"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Herta": {
+    "roles": ["SUB_DPS"],
+    "tags": ["FUA_SUB_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -0.5,
+    "mode_scores": {"MOC": 68, "PF": 99, "AS": 69},
+    "partners": ["Himeko", "TheHerta"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Himeko": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["FUA_DPS", "BREAK_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -0.7,
+    "mode_scores": {"MOC": 78, "PF": 99, "AS": 84},
+    "partners": ["Herta", "Fugue"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "HimekoNova": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 85, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Hook": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Tingyun"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Huohuo": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_hp",
+    "sp_delta": 0.0,
+    "mode_scores": {"MOC": 95, "PF": 93, "AS": 90},
+    "partners": ["Yunli", "Aglaea"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Hyacine": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_hp",
+    "sp_delta": -0.33,
+    "mode_scores": {"MOC": 97, "PF": 98, "AS": 94},
+    "partners": ["Castorice", "Mydei"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Hysilens": {
+    "roles": ["DEBUFFER"],
+    "tags": ["DOT_DPS"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": -0.33,
+    "mode_scores": {"MOC": 96, "PF": 98, "AS": 92},
+    "partners": ["Kafka", "BlackSwan"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Jade": {
+    "roles": ["SUB_DPS"],
+    "tags": ["FUA_SUB_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 82, "PF": 99, "AS": 78},
+    "partners": ["TheHerta", "Blade"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Jiaoqiu": {
+    "roles": ["DEBUFFER"],
+    "tags": ["DOT_DPS", "ENEMY_ACTION_DEBUFF"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 94, "PF": 98, "AS": 87},
+    "partners": ["Acheron", "Kafka"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "JingYuan": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["FUA_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 91, "PF": 96, "AS": 86},
+    "partners": ["Sunday", "Tingyun"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Jingliu": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Luocha", "Sunday"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Kafka": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["DOT_DETONATOR"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 92, "PF": 96, "AS": 88},
+    "partners": ["BlackSwan", "Hysilens", "Sampo"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Lingsha": {
+    "roles": ["SUSTAIN"],
+    "tags": ["BREAK_SUPPORT", "FUA_SUB_DPS"],
+    "stat_profile": "sustain_break",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 94, "PF": 98, "AS": 97},
+    "partners": ["Firefly", "Rappa"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Luka": {
+    "roles": ["DEBUFFER"],
+    "tags": ["DOT_DPS"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Kafka"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Luocha": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "buff_atk",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Blade", "Mydei"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Lynx": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_hp",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Blade"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "March7th": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_def",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Clara"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "March7thImaginary": {
+    "roles": ["SUB_DPS"],
+    "tags": ["FUA_SUB_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.7,
+    "mode_scores": {"MOC": 87, "PF": 68, "AS": 90},
+    "partners": ["Feixiao", "Boothill"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Misha": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Sparkle"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "MortenaxBlade": {
+    "roles": ["DEBUFFER"],
+    "tags": [],
+    "stat_profile": "debuff_ehr_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Ashveil"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Moze": {
+    "roles": ["SUB_DPS"],
+    "tags": ["FUA_SUB_DPS"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.0,
+    "mode_scores": {"MOC": 85, "PF": 63, "AS": 88},
+    "partners": ["Feixiao", "DrRatio"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Mydei": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_hp",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Sunday"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Natasha": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_hp",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Pearl": {
+    "roles": ["SUSTAIN"],
+    "tags": ["ELATION"],
+    "stat_profile": "sustain_def",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["SilverWolfLV999", "Evanescia"],
+    "requirements": [{"kind": "tag_count", "target": "ELATION", "count": 4, "bonus": 17, "penalty": 0}],
+    "eidolon_overrides": {}
+  },
+  "Pela": {
+    "roles": ["DEBUFFER"],
+    "tags": [],
+    "stat_profile": "debuff_ehr_spd",
+    "sp_delta": 1.0,
+    "mode_scores": {"MOC": 86, "PF": 88, "AS": 85},
+    "partners": ["Acheron", "Jingliu"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Phainon": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["WEAKNESS_IMPLANT"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 98, "PF": 89, "AS": 97},
+    "partners": ["Sunday", "Cerydra"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Qingque": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BASIC"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 85, "AS": 70},
+    "partners": ["Sparkle"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Rappa": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BREAK_DPS", "COLORLESS_BREAK"],
+    "stat_profile": "break_atk",
+    "sp_delta": -0.3,
+    "mode_scores": {"MOC": 88, "PF": 99, "AS": 93},
+    "partners": ["Fugue", "RuanMei", "Lingsha"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "RinTohsaka": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 85, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Robin": {
+    "roles": ["BUFFER"],
+    "tags": ["FUA_BUFFER", "DUAL_DPS_SUPPORT"],
+    "stat_profile": "buff_atk",
+    "sp_delta": 0.2,
+    "mode_scores": {"MOC": 98, "PF": 98, "AS": 94},
+    "partners": ["Feixiao", "DrRatio", "Yunli"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "RobinSummeretto": {
+    "roles": ["BUFFER"],
+    "tags": ["ACTION_ADVANCE"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "RuanMei": {
+    "roles": ["BUFFER"],
+    "tags": ["BREAK_SUPPORT", "DUAL_DPS_SUPPORT"],
+    "stat_profile": "break_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 96, "PF": 94, "AS": 99},
+    "partners": ["Firefly", "Boothill", "Rappa"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Saber": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BASIC", "ULTIMATE"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Sunday", "Huohuo"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Sampo": {
+    "roles": ["DEBUFFER"],
+    "tags": ["DOT_DPS"],
+    "stat_profile": "dot_atk_ehr",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 75, "PF": 79, "AS": 72},
+    "partners": ["Kafka"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Seele": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 80},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Serval": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 85, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "SilverWolf": {
+    "roles": ["DEBUFFER"],
+    "tags": ["WEAKNESS_IMPLANT"],
+    "stat_profile": "debuff_ehr_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 91, "PF": 65, "AS": 96},
+    "partners": ["Acheron", "DrRatio"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "SilverWolfLV999": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["ELATION"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["YaoGuang", "Sparxie", "StelleElation", "CaelumElation"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Sparkle": {
+    "roles": ["BUFFER"],
+    "tags": ["ACTION_ADVANCE"],
+    "stat_profile": "buff_cd_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 92, "PF": 84, "AS": 89},
+    "partners": ["DanHengImbibitorLunae", "Archer"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Sparxie": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["ELATION", "BASIC"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 95, "PF": 95, "AS": 91},
+    "partners": ["YaoGuang"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "StelleDestruction": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "StelleElation": {
+    "roles": ["SUB_DPS"],
+    "tags": ["ELATION"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "StelleImaginary": {
+    "roles": ["BUFFER"],
+    "tags": ["SUPER_BREAK_ENABLER"],
+    "stat_profile": "break_spd",
+    "sp_delta": -0.33,
+    "mode_scores": {"MOC": 89, "PF": 80, "AS": 96},
+    "partners": ["Firefly", "RuanMei"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "StellePreservation": {
+    "roles": ["SUSTAIN"],
+    "tags": [],
+    "stat_profile": "sustain_def",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "StelleRemembrance": {
+    "roles": ["BUFFER"],
+    "tags": ["ACTION_ADVANCE"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 91, "PF": 88, "AS": 92},
+    "partners": ["Castorice", "TheHerta"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Sunday": {
+    "roles": ["BUFFER"],
+    "tags": ["SUMMON_BUFFER", "ACTION_ADVANCE"],
+    "stat_profile": "buff_cd_spd",
+    "sp_delta": 0.0,
+    "mode_scores": {"MOC": 98, "PF": 92, "AS": 95},
+    "partners": ["JingYuan", "Aglaea", "Phainon"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Sushang": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 80},
+    "partners": ["StelleImaginary", "CaelumImaginary"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "TheDahlia": {
+    "roles": ["DEBUFFER"],
+    "tags": ["BREAK_SUPPORT", "SUPER_BREAK_ENABLER", "WEAKNESS_IMPLANT"],
+    "stat_profile": "break_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Firefly"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "TheHerta": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1.0,
+    "mode_scores": {"MOC": 96, "PF": 100, "AS": 91},
+    "partners": ["Jade", "Anaxa", "Tribbie"],
+    "requirements": [{"kind": "other_path_count", "target": "Erudition", "count": 1, "bonus": 7, "penalty": -7}],
+    "eidolon_overrides": {}
+  },
+  "Tingyun": {
+    "roles": ["BUFFER"],
+    "tags": [],
+    "stat_profile": "buff_atk",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 85, "PF": 86, "AS": 84},
+    "partners": ["JingYuan", "Yunli"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "TopazandNumby": {
+    "roles": ["SUB_DPS"],
+    "tags": ["FUA_SUB_DPS", "FUA_BUFFER"],
+    "stat_profile": "crit_atk",
+    "sp_delta": 0.5,
+    "mode_scores": {"MOC": 92, "PF": 67, "AS": 93},
+    "partners": ["Feixiao", "DrRatio"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Tribbie": {
+    "roles": ["BUFFER"],
+    "tags": ["DUAL_DPS_SUPPORT"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 98, "PF": 100, "AS": 96},
+    "partners": ["Castorice", "TheHerta"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Welt": {
+    "roles": ["DEBUFFER"],
+    "tags": [],
+    "stat_profile": "debuff_ehr_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Xueyi": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["BREAK_DPS", "COLORLESS_BREAK"],
+    "stat_profile": "break_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["StelleImaginary", "CaelumImaginary"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Yanqing": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": [],
+    "stat_profile": "crit_atk",
+    "sp_delta": -1,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 80},
+    "partners": [],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "YaoGuang": {
+    "roles": ["BUFFER"],
+    "tags": ["DUAL_DPS_SUPPORT", "ELATION"],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.33,
+    "mode_scores": {"MOC": 94, "PF": 96, "AS": 93},
+    "partners": ["Sparxie", "Evanescia"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Yukong": {
+    "roles": ["BUFFER"],
+    "tags": [],
+    "stat_profile": "buff_spd",
+    "sp_delta": 0.3,
+    "mode_scores": {"MOC": 70, "PF": 70, "AS": 70},
+    "partners": ["Welt"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  },
+  "Yunli": {
+    "roles": ["HYPERCARRY_DPS"],
+    "tags": ["FUA_DPS", "ULTIMATE"],
+    "stat_profile": "crit_atk",
+    "sp_delta": -0.6,
+    "mode_scores": {"MOC": 93, "PF": 96, "AS": 82},
+    "partners": ["Huohuo", "Robin"],
+    "requirements": [],
+    "eidolon_overrides": {}
+  }
+}

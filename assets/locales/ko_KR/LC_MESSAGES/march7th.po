@@ -15167,3 +15167,151 @@ msgstr "끄기"
 #: utils/christmas.py:8
 msgid "圣诞节"
 msgstr "크리스마스"
+
+#: app/challenge_config_dialog.py:69
+msgid "智能配队"
+msgstr "스마트 편성"
+
+#: app/team_builder_dialog.py:27
+msgid "战技点净变化 {delta}，评分 {value}/100"
+msgstr "전투 스킬 포인트 순변화 {delta}, 평점 {value}/100"
+
+#: app/team_builder_dialog.py:28
+msgid "{character}的练度"
+msgstr "{character} 육성도"
+
+#: app/team_builder_dialog.py:29
+msgid "{character}的弱点匹配度"
+msgstr "{character} 약점 대응력"
+
+#: app/team_builder_dialog.py:30
+msgid "{character}擅长清理群怪"
+msgstr "{character} 다수의 적 처치에 유리"
+
+#: app/team_builder_dialog.py:31
+msgid "{character}有行动优势"
+msgstr "{character} 행동 순서에 유리"
+
+#: app/team_builder_dialog.py:32
+msgid "{character}擅长削韧"
+msgstr "{character} 강인도 감소에 유리"
+
+#: app/team_builder_dialog.py:33
+msgid "{character}未装备光锥"
+msgstr "{character} 광추 미장착"
+
+#: app/team_builder_dialog.py:34
+msgid "{character}生存能力偏低"
+msgstr "{character} 생존력 부족"
+
+#: app/team_builder_dialog.py:35
+msgid "{character}的光锥命途不符"
+msgstr "{character} 광추 운명의 길 불일치"
+
+#: app/team_builder_dialog.py:36
+msgid "{character}适合应对「{keyword}」"
+msgstr "{character}의 「{keyword}」 대응에 유리"
+
+#: app/team_builder_dialog.py:37
+msgid "{character}有合适的队友"
+msgstr "{character}와 잘 맞는 동료 보유"
+
+#: app/team_builder_dialog.py:38
+msgid "{character}的命途队友需求（{actual}/{required}）"
+msgstr "{character} 운명의 길 조건을 충족한 동료({actual}/{required})"
+
+#: app/team_builder_dialog.py:39
+msgid "{character}的队伍特性需求（{actual}/{required}）"
+msgstr "{character} 파티 특성 조건({actual}/{required})"
+
+#: app/team_builder_dialog.py:40
+msgid "队员能力互补"
+msgstr "동료 간 능력 상호 보완"
+
+#: app/team_builder_dialog.py:41
+msgid "{character}的光锥效果适配队伍"
+msgstr "{character} 광추 효과가 파티와 어울림"
+
+#: app/team_builder_dialog.py:42
+msgid "可植入弱点"
+msgstr "약점 부여 가능"
+
+#: app/team_builder_dialog.py:43
+msgid "缺少多输出位辅助"
+msgstr "다수의 딜러를 위한 지원 부족"
+
+#: app/team_builder_dialog.py:44
+msgid "缺少生存位"
+msgstr "생존 담당 캐릭터 없음"
+
+#: app/team_builder_dialog.py:75
+msgid "选择角色文件"
+msgstr "캐릭터 파일 선택"
+
+#: app/team_builder_dialog.py:84
+msgid "敌方弱点（可多选，未知可留空）"
+msgstr "적 약점(복수 선택 가능, 모르면 비워 두세요)"
+
+#: app/team_builder_dialog.py:88
+msgid "物理"
+msgstr "물리"
+
+#: app/team_builder_dialog.py:88
+msgid "火"
+msgstr "화염"
+
+#: app/team_builder_dialog.py:88
+msgid "冰"
+msgstr "얼음"
+
+#: app/team_builder_dialog.py:89
+msgid "雷"
+msgstr "번개"
+
+#: app/team_builder_dialog.py:89
+msgid "风"
+msgstr "바람"
+
+#: app/team_builder_dialog.py:90
+msgid "量子"
+msgstr "양자"
+
+#: app/team_builder_dialog.py:90
+msgid "虚数"
+msgstr "허수"
+
+#: app/team_builder_dialog.py:110
+msgid "填入当前配置"
+msgstr "현재 설정에 적용"
+
+#: app/team_builder_dialog.py:134
+msgid "未找到角色文件，请选择已导出的 JSON 文件。"
+msgstr "캐릭터 파일이 없습니다. 내보낸 JSON 파일을 선택하세요."
+
+#: app/team_builder_dialog.py:140
+msgid "正在计算推荐队伍…"
+msgstr "추천 파티 계산 중…"
+
+#: app/team_builder_dialog.py:153
+msgid "读取失败，请选择有效的角色导出文件（最大 8 MiB）。"
+msgstr "읽을 수 없습니다. 올바른 캐릭터 내보내기 파일을 선택하세요(최대 8 MiB)."
+
+#: app/team_builder_dialog.py:156
+msgid "配队计算失败，请检查角色文件后重试。"
+msgstr "파티 계산에 실패했습니다. 캐릭터 파일을 확인하고 다시 시도하세요."
+
+#: app/team_builder_dialog.py:159
+msgid "可用角色 {count}，跳过无效、重复或不支持的记录 {skipped} 条。"
+msgstr "사용 가능 캐릭터 {count}명. 잘못되었거나 중복되거나 지원되지 않는 항목 {skipped}개를 건너뛰었습니다."
+
+#: app/team_builder_dialog.py:162
+msgid "无法组成完整队伍，请检查角色数量、输出位和生存位。"
+msgstr "파티를 완성할 수 없습니다. 캐릭터 수와 딜러, 생존 담당 캐릭터를 확인하세요."
+
+#: app/team_builder_dialog.py:163
+msgid "角色导出不完整（读取失败 {failed_count} 条）。可重新导出，或继续使用当前角色。"
+msgstr "캐릭터 내보내기가 완료되지 않았습니다(읽기 실패 {failed_count}건). 다시 내보내거나 현재 캐릭터로 계속할 수 있습니다."
+
+#: app/team_builder_dialog.py:166
+msgid "无法确定开拓者性别，已跳过该角色。请先在当前配置中选择对应的开拓者头像。"
+msgstr "개척자의 성별을 확인할 수 없어 해당 캐릭터를 제외했습니다. 먼저 현재 파티 설정에서 해당 개척자의 초상화를 선택하세요."

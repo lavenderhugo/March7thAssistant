@@ -62,10 +62,13 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         for box, value in zip((self.first_level, self.last_level), levels):
             box.setRange(1, highest_level)
             box.setValue(value)
-            box.setMinimumWidth(100)
+            box.setMinimumWidth(max(132, box.sizeHint().width()))
         level_row.addWidget(self.first_level)
         level_row.addWidget(BodyLabel(tr("至"), content))
         level_row.addWidget(self.last_level)
+        self.builder_button = PushButton(tr("智能配队"), content)
+        self.builder_button.clicked.connect(self._preview_teams)
+        level_row.addWidget(self.builder_button)
         layout.addLayout(level_row)
 
         self.stellar_enable = None
@@ -196,7 +199,7 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         self.select_team(0)
 
         width, height = available_host_size(parent)
-        self._scroll = build_scroll_area(content, width, height, chrome_height=170)
+        self._scroll = build_scroll_area(content, width, height, chrome_height=176)
         self.textLayout.addWidget(self._scroll)
 
     def is_preset_mode(self):
@@ -299,6 +302,7 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
 
     def _update_team_mode(self):
         preset_mode = self.is_preset_mode()
+        self.builder_button.setEnabled(not preset_mode)
         self.manage_presets_button.setVisible(preset_mode)
         for index, (char_widgets, header_widgets) in enumerate(zip(self._character_widgets, self._preset_header_widgets)):
             for widget in char_widgets:
@@ -310,6 +314,23 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
             tr("选择游戏内预设编队后可直接调整各号位秘技顺序；每个队伍只允许一名角色配置为“秘技 / 开怪”")
             if preset_mode else tr("每个队伍只允许一名角色配置为“秘技 / 开怪”")
         )
+
+    def _preview_teams(self):
+        from app.team_builder_dialog import TeamBuilderDialog
+
+        level = self.last_level.value()
+        stellar = self.stellar_enable is not None and self.stellar_enable.isChecked()
+        reverse = {name: key for key, name in self.template.items()}
+        existing_avatar_ids = tuple(reverse[character.text().strip()] for rows in self.team_rows
+                                    for character, _ in rows if character.text().strip() in reverse)
+        dialog = TeamBuilderDialog(self.prefix, self, level=level,
+                                   team_count=3 if stellar and level == self.highest_level else 2,
+                                   existing_avatar_ids=existing_avatar_ids)
+        if dialog.exec():
+            for rows, team in zip(self.team_rows, dialog.teams):
+                for (character, _), key in zip(rows, team):
+                    character.setCurrentText(self.template[key])
+        dialog.deleteLater()
 
     def _manage_presets(self):
         dialog = ChallengePresetTeamsDialog(self.parentWidget() or self.window(), presets=self._presets)
