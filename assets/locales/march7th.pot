@@ -14948,3 +14948,27 @@ msgstr ""
 #: app/challenge_config_dialog.py:327
 msgid "仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"
 msgstr ""
+
+#: app/challenge_config_dialog.py:86
+msgid "参考本机历史战绩"
+msgstr ""
+
+#: app/challenge_config_dialog.py:89
+msgid "清除本机战绩"
+msgstr ""
+
+#: app/challenge_config_dialog.py:358
+msgid "本机有效战绩 {count} 条"
+msgstr ""
+
+#: app/challenge_config_dialog.py:360
+msgid "未确认当前账号和区服"
+msgstr ""
+
+#: app/challenge_config_dialog.py:366
+msgid "清除当前账号和区服所有挑战模式的本机战绩？"
+msgstr ""
+
+#: app/challenge_config_dialog.py:370
+msgid "未能清除战绩，请核对登录账号后重试。"
+msgstr ""

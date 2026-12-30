@@ -80,6 +80,19 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
         self.auto_team = CheckBox(tr("智能自动配队"), content)
         self.auto_team.setChecked(cfg.get_value(f"{prefix}_team_source", "manual") == "auto")
         layout.addWidget(self.auto_team)
+        self.history_row = QWidget(content)
+        history = QHBoxLayout(self.history_row)
+        history.setContentsMargins(0, 0, 0, 0)
+        self.learning = CheckBox(tr("参考本机历史战绩"), self.history_row)
+        self.learning.setChecked(cfg.get_value("team_builder_learning_enable", False) is True)
+        self.history_count = BodyLabel(self.history_row)
+        self.clear_history = PushButton(tr("清除本机战绩"), self.history_row)
+        self.clear_history.clicked.connect(self._clear_history)
+        history.addWidget(self.learning)
+        history.addStretch()
+        history.addWidget(self.history_count)
+        history.addWidget(self.clear_history)
+        layout.addWidget(self.history_row)
         if self.stellar_enable is not None:
             self.auto_team.setEnabled(self.auto_team.isChecked() or not self.stellar_enable.isChecked())
             self.stellar_enable.toggled.connect(self.auto_team.setDisabled)
@@ -313,6 +326,9 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
     def _update_team_mode(self):
         preset_mode = self.is_preset_mode()
         automatic = self.auto_team.isChecked()
+        self.history_row.setVisible(automatic)
+        if automatic:
+            self._refresh_history()
         for widget in (self.team_mode, self.manage_presets_button, self.tabs, self.pages, self.swap):
             widget.setDisabled(automatic)
         self.builder_button.setEnabled(not preset_mode and not automatic)
@@ -330,6 +346,29 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
             tr("选择游戏内预设编队后可直接调整各号位秘技顺序；每个队伍只允许一名角色配置为“秘技 / 开怪”")
             if preset_mode else tr("每个队伍只允许一名角色配置为“秘技 / 开怪”")
         )
+
+    def _refresh_history(self):
+        from module.accounts.layers import current_owner
+        from module.team_builder.experience import ExperienceStore
+
+        self._history_owner = current_owner()
+        self.clear_history.setEnabled(bool(self._history_owner))
+        if self._history_owner:
+            count = len(ExperienceStore(self._history_owner).records())
+            self.history_count.setText(tr("本机有效战绩 {count} 条").format(count=count))
+        else:
+            self.history_count.setText(tr("未确认当前账号和区服"))
+
+    def _clear_history(self):
+        from module.accounts.layers import current_owner
+        from module.team_builder.experience import ExperienceStore
+
+        confirm = MessageBox(tr("清除本机战绩"), tr("清除当前账号和区服所有挑战模式的本机战绩？"), self)
+        if confirm.exec():
+            owner = current_owner()
+            if not owner or owner != self._history_owner or not ExperienceStore(owner).clear():
+                show_input_warning(self, tr("未能清除战绩，请核对登录账号后重试。"))
+            self._refresh_history()
 
     def _preview_teams(self):
         from app.team_builder_dialog import TeamBuilderDialog
@@ -394,6 +433,7 @@ class ChallengeConfigDialog(SplitFadeDialogMixin, MessageBox):
             values[f"{self.prefix}_stellar_enable"] = self.stellar_enable.isChecked()
         values[f"{self.prefix}_team_source"] = "auto" if self.auto_team.isChecked() else "manual"
         if self.auto_team.isChecked():
+            values["team_builder_learning_enable"] = self.learning.isChecked()
             return values
         values[f"{self.prefix}_preset_enable"] = self.is_preset_mode()
         for index, combo in enumerate(self.preset_combos, 1):

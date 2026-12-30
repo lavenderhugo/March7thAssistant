@@ -4,6 +4,36 @@ from itertools import product
 from .engine import Node
 
 
+class HistoryNode(Node):
+    """Keep recalled and improved teams eligible even beyond the top-40 cut."""
+
+    def __init__(self, *args, history, index):
+        super().__init__(*args)
+        self.adjustments = {}
+        self.pinned = set()
+        available = set(self.available)
+        winners = {win[index] for win in history.wins}
+        for (room, members), delta in history.adjustments.items():
+            if room != index or not self.positions.keys() >= set(members):
+                continue
+            team = tuple(sorted(self.positions[k] for k in members))
+            if not set(self.locked) <= set(team) <= available or not self.valid(team):
+                continue
+            self.adjustments[team] = delta
+            if members == history.best.get(index) or members in winners:
+                self.insert(team)
+                self.pinned.add(team)
+
+    def rank(self, team, reasons=None):
+        return super().rank(team, reasons) + self.adjustments.get(team, 0.)
+
+    def options(self):
+        rows = super().options()
+        for team in sorted(self.pinned.difference(t for _, t, _ in rows)):
+            rows.append((self.candidates[team], team, frozenset(self.groups[i] for i in team)))
+        return rows
+
+
 def joint(nodes):
     options = [sorted(node.options(), reverse=True) for node in nodes]
     if not all(options):
@@ -77,6 +107,7 @@ def improve(nodes, teams):
         used = {node.groups[i] for node, team in zip(nodes, teams) for i in team}
         gain, move = 0, None
         for n, (node, team) in enumerate(zip(nodes, teams)):
+            local_gain, local_team = 0, None
             for old in team:
                 if old in node.locked:
                     continue
@@ -88,8 +119,13 @@ def improve(nodes, teams):
                     if not node.valid(trial):
                         continue
                     delta = node.rank(trial) - node.candidates[team]
-                    if delta > gain:
-                        gain, move = delta, (n, trial)
+                    if delta > local_gain:
+                        local_gain, local_team = delta, trial
+            if local_gain > gain:
+                gain, move = local_gain, (n, local_team)
+            if local_team and isinstance(node, HistoryNode):
+                node.insert(local_team)
+                node.pinned.add(local_team)
         if not move:
             break
         n, trial = move
@@ -117,23 +153,29 @@ def solve(request, catalog):
             reserved.add(groups[key])
         if len(config.locked_ids) > 4:
             return ()
+    store = request.experience_store
+    history = store.recall(request, catalog.version) if store and store.enabled else None
     # Explicit locks take priority. Retry with confirmed empty cones only when
     # a complete disjoint assignment cannot otherwise be made.
     if request.prefer_ready:
         ready = tuple(e for e in roster if not e.cone_empty or groups[e.id] in reserved)
         if len(ready) != len(roster):
-            teams = search(ready, request, catalog, reserved)
+            teams = search(ready, request, catalog, reserved, history)
             if teams:
                 return teams
-    return search(roster, request, catalog, reserved)
+    return search(roster, request, catalog, reserved, history)
 
 
-def search(roster, request, catalog, reserved):
+def search(roster, request, catalog, reserved, history=None):
     if len({e.spec.form_group for e in roster}) < 4 * len(request.encounters):
         return ()
     nodes = []
-    for config in request.encounters:
-        node = Node(roster, config, catalog, request.prefer_ready, reserved)
+    for index, config in enumerate(request.encounters):
+        args = roster, config, catalog, request.prefer_ready, reserved
+        if history and history.adjustments:
+            node = HistoryNode(*args, history=history, index=index)
+        else:
+            node = Node(*args)
         node.search()
         nodes.append(node)
     teams = joint(nodes) or fallback(nodes)

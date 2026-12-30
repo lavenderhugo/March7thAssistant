@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, Mapping
+from typing import TYPE_CHECKING, Protocol, Mapping
+
+if TYPE_CHECKING:
+    from .experience import ExperienceStore
 
 
 class Mode(StrEnum):
@@ -157,6 +160,7 @@ class EncounterConfig:
     allow_sustainless: bool = False
     intel: EnemyIntel = EnemyIntel()
     level: int = 0
+    season_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -183,6 +187,7 @@ class TeamRequest:
     roster: tuple[RosterEntry, ...]
     encounters: tuple[EncounterConfig, ...]
     prefer_ready: bool = True
+    experience_store: "ExperienceStore | None" = None
 
 
 @dataclass(frozen=True)

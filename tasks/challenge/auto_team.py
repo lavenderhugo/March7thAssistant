@@ -1,12 +1,15 @@
 """Regular challenge state. Imported only on explicit opt-in."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from uuid import uuid4
 
 import cv2
 
+from module.config import cfg
 from module.logger import log
 from module.team_builder import (
     Catalog, EncounterConfig, Mode, TeamBuilderService, TeamPlan, TeamProvider, TeamRequest,
 )
+from module.team_builder.experience import BattleRecord, ExperienceStore
 from module.team_builder.snapshots import load_snapshot, verify_owner
 from tasks.base.task_steps import FATAL_GAME_ERRORS
 from . import settlement, weakness
@@ -25,11 +28,14 @@ class AutoTeam:
     plan: TeamPlan | None = None
     node: int = 1
     outcome: settlement.Settlement = settlement.Settlement("execution_error")
+    run_id: str = field(default_factory=lambda: uuid4().hex)
+    attempt: int = 0
+    season_id: str | None = None
 
     @classmethod
-    def create(cls, mode):
+    def create(cls, mode, *, season_id: str | None = None):
         service = TeamBuilderService()
-        return cls(MODES[mode], service, service.catalog)
+        return cls(MODES[mode], service, service.catalog, season_id=season_id)
 
     def prepare(self, camera, first):
         try:
@@ -41,6 +47,7 @@ class AutoTeam:
             if self.plan.error or len(self.plan.teams) != 2:
                 raise ValueError("无法组成两支可用队伍，请检查导出角色或改用手动配队")
             verify_owner(self.owner)
+            self.attempt += 1
             return tuple([[m.avatar_id or m.id, -1 if i == 0 else 0] for i, m in enumerate(team.members)]
                          for team in self.plan.teams)
         except FATAL_GAME_ERRORS:
@@ -60,6 +67,11 @@ class AutoTeam:
     def settle(self, camera, failed=False):
         self.outcome = settlement.capture(camera, self.mode, self.node, bool(failed))
         log.info(f"智能自动配队结算：{self.outcome.state}")
+        if self.request and self.request.experience_store:
+            record = BattleRecord.from_result(self.run_id, self.attempt, self.catalog.version,
+                                              self.request, self.plan.teams, self.outcome, self.node)
+            if record and self.check_owner() and not self.request.experience_store.save(record):
+                log.warning("本机战绩未写入，请检查是否重复或文件不可用")
         return self.node == 2 and self.outcome.state == "confirmed_win"
 
 
@@ -69,8 +81,12 @@ def prepare_auto_teams(state, camera):
     rows = weakness.detect(shot[0], state.mode) if shot else ()
     if len(rows) != 2 or not all(rows):
         raise ValueError("未识别到两个节点的推荐属性，请检查编队画面或改用手动配队")
-    encounters = tuple(EncounterConfig(mode=state.mode, level=state.level, weaknesses=row) for row in rows)
-    state.request = TeamRequest(roster, encounters)
+    encounters = tuple(EncounterConfig(mode=state.mode, level=state.level, weaknesses=row,
+                                       season_id=state.season_id or "") for row in rows)
+    store = None
+    if cfg.get_value("team_builder_learning_enable", False) is True:
+        store = ExperienceStore(verify_owner(state.owner))
+    state.request = TeamRequest(roster, encounters, experience_store=store)
     state.plan = state.provider.plan(state.request)
 
 

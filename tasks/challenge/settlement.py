@@ -1,6 +1,6 @@
 """Adjudicate regular challenges before leaving the settlement screen."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import cv2
@@ -14,6 +14,8 @@ from tasks.base.task_steps import FATAL_GAME_ERRORS
 class Settlement:
     state: Literal["confirmed_win", "confirmed_loss", "settlement_unconfirmed", "execution_error"]
     failed_node: int | None = None
+    scores: tuple[int, ...] = field(default=(), compare=False)
+    conflict: bool = field(default=False, compare=False)
 
 
 def parse(lines, *, mode, node=2, failed=False):
@@ -27,10 +29,15 @@ def parse(lines, *, mode, node=2, failed=False):
         if re.fullmatch(r"节点[一二][:：]?", row) and rows[i+1].isdigit():
             rows[i] += rows[i+1]
 
+    conflict = False
+
     def number(label, limit):
+        nonlocal conflict
         values = {int(m[1]) for row in rows if (m := re.fullmatch(label + r"[:：]?(\d{1,5})", row))}
         if len(values) == 1 and max(values) <= limit:
             return values.pop()
+        if values:
+            conflict = True
 
     total = number(r"(?:总?积分|得分)", 80000)
     first, second = number("节点一", 40000), number("节点二", 40000)
@@ -54,7 +61,19 @@ def parse(lines, *, mode, node=2, failed=False):
         failed_node = 1 if first < 2000 else 2
     if win == loss or (win and not final):
         return Settlement("settlement_unconfirmed")
-    return Settlement("confirmed_win") if win else Settlement("confirmed_loss", failed_node)
+    scores = ()
+    if mode in ("PF", "AS"):
+        if final and scores_match:
+            scores = (first, second)
+        elif not final and first is not None and second is None and total in (None, first):
+            scores = (first,)
+        elif first is not None or second is not None:
+            # A partial split cannot establish which boss fell or validate the total.
+            conflict = True
+        if mode == "AS" and scores and (max(scores) > 4000 or (min(scores) >= 2000) != win):
+            conflict = True
+    return Settlement("confirmed_win" if win else "confirmed_loss", None if win else failed_node,
+                      scores, conflict)
 
 
 def capture(camera, mode, node, failed):

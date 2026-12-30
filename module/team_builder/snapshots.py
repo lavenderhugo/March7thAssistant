@@ -12,6 +12,7 @@ def verify_owner(claim):
     parsed = parse_shared_state_claim(claim)
     if not owner or not parsed or parsed[1] != owner[1] or not claim_matches(claim, owner[0]):
         raise ValueError("无法确认角色导出属于当前登录账号和区服")
+    return owner
 
 
 def load_snapshot(catalog, *, max_age=timedelta(hours=24)):

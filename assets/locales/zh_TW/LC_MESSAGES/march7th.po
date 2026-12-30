@@ -15137,3 +15137,27 @@ msgstr "智慧自動配隊"
 #: app/challenge_config_dialog.py:327
 msgid "仅限本地客户端常规模式。请先为当前账号完整导出角色面板，有效期为 24 小时。"
 msgstr "僅限本機用戶端常規模式。請先為目前帳號完整匯出角色面板，有效期為 24 小時。"
+
+#: app/challenge_config_dialog.py:86
+msgid "参考本机历史战绩"
+msgstr "參考本機歷史戰績"
+
+#: app/challenge_config_dialog.py:89
+msgid "清除本机战绩"
+msgstr "清除本機戰績"
+
+#: app/challenge_config_dialog.py:358
+msgid "本机有效战绩 {count} 条"
+msgstr "本機有效戰績 {count} 筆"
+
+#: app/challenge_config_dialog.py:360
+msgid "未确认当前账号和区服"
+msgstr "未確認目前帳號和伺服器"
+
+#: app/challenge_config_dialog.py:366
+msgid "清除当前账号和区服所有挑战模式的本机战绩？"
+msgstr "清除目前帳號和伺服器所有挑戰模式的本機戰績？"
+
+#: app/challenge_config_dialog.py:370
+msgid "未能清除战绩，请核对登录账号后重试。"
+msgstr "無法清除戰績，請確認登入帳號後重試。"

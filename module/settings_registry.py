@@ -233,6 +233,7 @@ SETTINGS = (
         ('forgottenhall_enable', 'forgottenhall_timestamp'), state_keys=('forgottenhall_timestamp',)),
     _plan('forgottenhallConfigCard', '混沌回忆配置', 'challenge', 'forgottenhall',
         ('forgottenhall_level', 'forgottenhall_stellar_enable', 'forgottenhall_team_source',
+         'team_builder_learning_enable',
          'forgottenhall_preset_enable', 'forgottenhall_preset_team1',
          'forgottenhall_preset_team2', 'forgottenhall_preset_team3',
          'forgottenhall_team1', 'forgottenhall_team2', 'forgottenhall_team3',)),

@@ -353,6 +353,8 @@ fight_map_version: 不配置 # 地图版本，可选值：不配置、default（
 genshin_starRail_fps_unlocker_allow: false
 genshin_starRail_fps_unlocker_path: .\3rdparty\Genshin_StarRail_fps_unlocker
 
+team_builder_learning_enable: false # 常规智能自动配队共用，仅参考本机当前账号与区服的已确认战绩。
+
 # 逐光捡金预设编队库（游戏内“预设编队”名称与 1~4 号位角色及秘技配置）
 # 每项格式: {name: "队伍1", members: [["Asta", -1], ["JingYuan", 1], ["Tingyun", 2], ["Huohuo", 1]]}
 challenge_preset_auto_sync_enable: false # 默认关闭；开启后每次进入游戏时自动扫描「编队」页中的预设编队名称与 1~4 号位成员并更新预设编队库。
