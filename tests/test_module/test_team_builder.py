@@ -136,7 +136,7 @@ def test_validate_public_files_only(public_config, tmp_path):
     shutil.copy(ROOT / "tools" / script.name, script)
     shutil.copytree(PACKAGE, tmp_path / "module/team_builder", ignore=shutil.ignore_patterns("__pycache__"))
     result = subprocess.run([sys.executable, "-I", str(script), "--validate"], cwd=tmp_path,
-                            capture_output=True, text=True, timeout=20, check=True)
+                            capture_output=True, text=True, encoding="utf-8", timeout=20, check=True)
     assert catalog_version() in result.stdout
 
 
