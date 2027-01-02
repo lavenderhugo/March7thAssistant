@@ -25,6 +25,7 @@ from utils.image_utils import ImageUtils
 class BuildTargetHandler(ABC):
     """待刷副本的识别方案接口"""
 
+    collection_failed = False
     PAGE_CROP = (688 / 1920, 286 / 1080, 969 / 1920, 676 / 1080)
 
     @abstractmethod
@@ -122,7 +123,8 @@ class DefaultHandler(BuildTargetHandler):
         finally:
             if hasattr(windows, "close"):
                 windows.close()
-        if incomplete:
+        self.collection_failed = incomplete
+        if incomplete and results:
             Base.send_notification_with_screenshot(
                 "获取培养目标副本时出错，已提前返回当前已获取列表。\n详细情况请检查日志，如果持续出现错误可尝试切换识别方案", NotificationLevel.ERROR
             )
@@ -139,7 +141,17 @@ class DefaultHandler(BuildTargetHandler):
 
         screenshot_left, screenshot_top, _, _ = screenshot_pos
 
-        for pos in positions:
+        original_page = np.asarray(auto.screenshot)
+        for index, pos in enumerate(positions):
+            if index:
+                # 从指南重新进入可能回到列表顶部，不能对新页面继续点击上一页的坐标。
+                frame, current_pos, _ = auto.take_screenshot(crop=self.PAGE_CROP)
+                page = np.asarray(frame)
+                if (current_pos != screenshot_pos or page.shape != original_page.shape
+                        or cv2.matchTemplate(page, original_page, cv2.TM_CCOEFF_NORMED)[0, 0] < .9):
+                    log.warning("培养目标列表位置已变化，停止使用原副本坐标")
+                    yield pos, None
+                    return
             x1, y1 = screenshot_left + pos[0][0], screenshot_top + pos[0][1]
             x2, y2 = screenshot_left + pos[1][0], screenshot_top + pos[1][1]
 
@@ -216,26 +228,47 @@ class DefaultHandler(BuildTargetHandler):
     @staticmethod
     def _exit_instance(instance_type) -> bool:
         auto.press_key("esc")
+        reopened = False
+        extra_back = 0
+        for _ in range(10):
+            time.sleep(.5)
+            if not auto.take_screenshot():
+                continue
+            auto.perform_ocr()
+            cues = {"".join(text.split()) for _, (text, confidence) in auto.ocr_result if confidence >= .8}
+            popup = any("新难度" in text and "解锁" in text for text in cues)
+            # 赤萼的材料详情、饰品的二级界面和解锁弹窗可能多占一层。
+            detail = bool(cues & {"挑战", "开始挑战", "可能获取"}) or (
+                instance_type == "饰品提取" and "饰品提取" in cues and "进入" not in cues)
+            if popup or (detail and not cues & {"进入", "传送"}):
+                if extra_back < 2:
+                    auto.press_key("esc")
+                    extra_back += 1
+                continue
 
-        if "饰品提取" in instance_type:
-            time.sleep(0.5)
-            auto.press_key("esc")
-            return True
+            guide = screen.check_screen("guide3", take_screenshot=False)
+            main = not guide and screen.check_screen("main", take_screenshot=False)
+            # 指南其他页也有传送按钮，需核对培养目标的体力标记。
+            if not main and cues & {"进入", "传送"}:
+                if (not guide and "培养目标" in cues) or auto.find_element(
+                    "./assets/images/share/build_target/power.png", "image", .8,
+                    crop=BuildTargetHandler.PAGE_CROP
+                ):
+                    return True
+            if not reopened and (guide or main):
+                log.debug(f"副本返回落在{'指南' if guide else '主界面'}，重新进入培养目标")
+                reopened = True
+                try:
+                    if not BuildTarget._enter_build_target_page():
+                        return False
+                except RuntimeError as error:
+                    if type(error) is not RuntimeError:
+                        raise
+                    log.warning(f"重新进入培养目标失败：{error}")
+                    return False
 
-        if "拟造花萼（赤）" in instance_type:
-            time.sleep(0.5)
-            auto.press_key("esc")
-
-        # 防止“新难度等级解锁”弹窗阻碍返回
-        for _ in range(2):
-            if auto.find_element(["进入", "传送"], "text", max_retries=4, retry_delay=0.5, crop=(688.0 / 1920, 286.0 / 1080, 969.0 / 1920, 676.0 / 1080)):
-                return True
-            else:
-                log.debug("由于未知原因，未能返回培养目标副本列表页面，进行重试")
-                auto.press_key("esc")
-        else:
-            log.warning("由于未知原因，未能返回培养目标副本列表页面")
-            return False
+        log.warning(f"未能确认培养目标列表，重新进入={reopened}，额外返回={extra_back}")
+        return False
 
     @staticmethod
     def _parse_ornament_instance_info() -> str | None:
@@ -336,7 +369,8 @@ class DropHandler(BuildTargetHandler):
         finally:
             if hasattr(windows, "close"):
                 windows.close()
-        if incomplete:
+        self.collection_failed = incomplete
+        if incomplete and results:
             Base.send_notification_with_screenshot("获取培养目标副本时出错，已提前返回当前已获取列表。\n详细情况请检查日志。", NotificationLevel.ERROR)
 
         return results
@@ -573,7 +607,10 @@ class BuildTarget:
             message = f"培养目标{BuildTarget._build_target_name or 'None'}的待刷副本:\n{"\n".join(lines)}"
             Base.send_notification_with_screenshot(message, NotificationLevel.ALL, screenshot)
         else:
-            Base.send_notification_with_screenshot("未能获取到任何培养目标副本信息，回退至默认的设置", NotificationLevel.ERROR)
+            message = "未能获取到任何培养目标副本信息，回退至默认的设置"
+            if handler.collection_failed:
+                message = f"获取培养目标副本时出错，{message}。如果持续出现错误可尝试切换识别方案"
+            Base.send_notification_with_screenshot(message, NotificationLevel.ERROR)
 
     @staticmethod
     def _enter_build_target_page():

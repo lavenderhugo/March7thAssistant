@@ -42,12 +42,22 @@ class Apocalyptic(BaseChallenge):
         time.sleep(1)
         if not auto.click_element("传送", "text", max_retries=10):
             return False
-        # 刷新后打开会出现本期buff的弹窗
-        time.sleep(2)
-        if auto.find_element("已更新", "text", max_retries=10, crop=(0, 0, 1, 1), include=True):
-            auto.click_element("前往挑战", "text", max_retries=10, crop=(0, 0, 1, 1), include=True)
-            # log.info("当期buff页面,进入游戏 text")
-            time.sleep(2)
+        updated = False
+        for _ in range(10):
+            cues, _ = self._stage_frame()
+            if self._settlement_markers(cues):
+                log.warning("末日幻影传送后仍在结算页，停止进关")
+                return False
+            if any("已更新" in t for t in cues):
+                if not updated:
+                    if not auto.click_element("前往挑战", "text", max_retries=3, include=True):
+                        return False
+                    updated = True
+            elif any("选择最高解锁关卡" in t for t in cues):
+                break
+            elif self._stage_cues(cues) or "常规模式" in cues:
+                break
+            time.sleep(.5)
 
         if not self.quick_unlock(auto, time.sleep):
             return False
@@ -354,24 +364,27 @@ class Apocalyptic(BaseChallenge):
 
     def _failed_node(self):
         self.battle_failure("识别到失败结算")
-        if auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10):
-            if getattr(self, "room", None):
-                self.return_to_stage_list()
-                self.settled = True
-                failed_room = self.room
-                if self.room == 2 and self.node_scores and self.settlement_reason in (
-                    "as_boss_undefeated", "low_score", "failure"
-                ):
-                    from .auto_team import _weak_node
-                    from module.team_builder import Mode
-                    self.joint_retry = self.node_scores
-                    weak = _weak_node(self.node_scores, Mode.AS)
-                    failed_room = 0 if weak is None else weak + 1
-                elif self.room == 2 and not self.downed:
-                    self.joint_retry = (None, None)
-                    failed_room = 0
-                if self.outcome == "confirmed_loss" and getattr(self, "remember_result", None):
-                    self.remember_result(failed_room, False)
+        if not getattr(self, "room", None):
+            auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8, 10)
+            return False
+        # 首次点击可能只展开积分详情，图片未命中时仍可用文字返回。
+        auto.click_element("./assets/images/apocalyptic/back.png", "image", 0.8)
+        self.return_to_stage_list()
+        self.settled = True
+        failed_room = self.room
+        if self.room == 2 and self.node_scores and self.settlement_reason in (
+            "as_boss_undefeated", "low_score", "failure"
+        ):
+            from .auto_team import _weak_node
+            from module.team_builder import Mode
+            self.joint_retry = self.node_scores
+            weak = _weak_node(self.node_scores, Mode.AS)
+            failed_room = 0 if weak is None else weak + 1
+        elif self.room == 2 and not self.downed:
+            self.joint_retry = (None, None)
+            failed_room = 0
+        if self.outcome == "confirmed_loss" and getattr(self, "remember_result", None):
+            self.remember_result(failed_room, False)
         return False
 
     def check_fight(self, timeout, *, final=False):
@@ -469,19 +482,38 @@ class Apocalyptic(BaseChallenge):
         return self._wait_entry_dialog(auto, close_crop=(855/1920, 784/1080, 211/1920, 41/1080))
 
     @staticmethod
-    def _on_stage_list():
-        if screen.check_screen('apocalyptic'):
-            return True
+    def _stage_frame():
         shot = auto.take_screenshot()
         if not isinstance(shot, tuple) or not shot:
-            return False
+            return set(), None
         from .weakness import _ocr
-        text, summary = _ocr(shot[0], (0, 0, 1920, 930), separator="\n")
-        cues = set(text.splitlines())
-        if {"末日幻影", "更换编队"} <= cues and (
-                "奇珍琳琅" in cues or any(t.startswith(("当期信息", "当前信息")) for t in cues)):
-            log.info(f"末日幻影关卡列表已由标题、编队及活动信息确认 {summary}")
-            return True
+        # 关卡编号和结算返回按钮都在原先 930px 的下边界之外。
+        text, summary = _ocr(shot[0], (0, 0, 1920, 1020), separator="\n")
+        return set(text.splitlines()), summary
+
+    @staticmethod
+    def _settlement_markers(cues):
+        return [key for key in ("挑战结束", "返回末日幻影", "重新挑战") if any(key in t for t in cues)]
+
+    @staticmethod
+    def _stage_cues(cues):
+        return "末日幻影" in cues and (
+            bool(cues & {"01", "02", "03", "04", "奇珍琳琅", "更换编队"})
+            or any(t.startswith(("当期信息", "当前信息")) for t in cues)
+        )
+
+    @staticmethod
+    def _on_stage_list():
+        cues, summary = Apocalyptic._stage_frame()
+        markers = Apocalyptic._settlement_markers(cues)
+        markers.extend(key for key in ("选择最高解锁关卡", "已更新") if any(key in t for t in cues))
+        if not markers:
+            if Apocalyptic._stage_cues(cues):
+                log.info(f"末日幻影关卡列表已由标题及关卡信息确认 {summary}")
+                return True
+            if screen.check_screen("apocalyptic", take_screenshot=summary is None):
+                return True
+        log.info(f"末日幻影返回落点未确认，标记={','.join(markers) or '未知'} {summary or 'reason=no_frame'}")
         return False
 
     def return_to_stage_list(self):
@@ -489,9 +521,10 @@ class Apocalyptic(BaseChallenge):
         for _ in range(5):
             if self._on_stage_list():
                 return
-            if not auto.click_element("返回末日幻影", "text", crop=(0.5, 0.8, 0.3, 0.12), include=False):
+            if not auto.click_element("返回末日幻影", "text", crop=(0.5, 0.78, 0.34, 0.20), include=False):
                 # 失败结算的按钮位置可能不同，沿用星启失败时的“返回”识别范围。
-                auto.click_element("返回", "text", crop=(0.2, 0.75, 0.6, 0.25), include=True)
+                if not auto.click_element("返回", "text", crop=(0.2, 0.75, 0.6, 0.25), include=True):
+                    log.debug("末日幻影未找到可点击的返回按钮，等待下一帧")
             time.sleep(2)
         if not self._on_stage_list():
             raise RuntimeError("结算后返回末日幻影失败")

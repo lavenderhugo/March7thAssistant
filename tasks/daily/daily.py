@@ -3,7 +3,7 @@ from module.config import cfg
 from module.config.platform import get_control_backend
 from utils.date import Date
 from module.overview import plan
-from tasks.base.task_steps import optional_reward, run_steps
+from tasks.base.task_steps import FATAL_GAME_ERRORS, optional_reward, run_steps
 from tasks.daily.photo import Photo
 import tasks.reward as reward
 from tasks.daily.synthesis import Synthesis
@@ -145,11 +145,14 @@ class Daily:
             "purefiction": lambda: _lazy("challenge").start("purefiction"),
             "apocalyptic": lambda: _lazy("challenge").start("apocalyptic"),
             "lc3": Synthesis.lc3star_superimpose,
-            "reward": reward.start,
+            "reward": lambda: reward.start(skip_srpass=True) if defer_srpass else reward.start(),
             "daily": lambda: Daily.run(full_run=True),
             "wrap_up": Daily.wrap_up,
         }
         steps = plan.select_steps(plan.main_order(cfg), cfg, actions, only=only)
+        # 以筛选后的实际计划为准，单项重试仍在原步骤领取。
+        defer_srpass = (only is None and any(name == plan.STEP_NAMES["wrap_up"] for name, _ in steps)
+                        and "srpass" in plan.wrap_up_claims(cfg))
         return run_steps(steps) if steps or only is None else False
 
     @staticmethod
@@ -160,7 +163,13 @@ class Daily:
         success = True
         if "daily" in claims:
             if plan.due("day", cfg.last_run_timestamp, cfg.refresh_hour):
-                success = Quest.settle()
+                try:
+                    success = Quest.settle()
+                except FATAL_GAME_ERRORS:
+                    raise
+                except Exception as error:
+                    log.error(f"收尾实训领奖失败：{error}")
+                    success = False
             else:
                 log.info("今天的实训活跃度已满，不用再领")
         if "srpass" in claims:

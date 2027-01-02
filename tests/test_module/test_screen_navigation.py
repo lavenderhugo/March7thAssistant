@@ -472,3 +472,16 @@ def test_message_key_reaches_selected_local_input_backend(monkeypatch, mode):
         handler.press_key.assert_called_once_with("k")
     finally:
         auto.close_input()
+
+
+def test_switch_delay_recovers_after_two_successes(monkeypatch):
+    screen, _ = _build_screen(monkeypatch, ["main"])
+    screen.change_to = MagicMock()
+    screen.check_screen = MagicMock(return_value=False)
+    screen.wait_for_screen_change("guide3")
+    assert screen.wait_screen_change_time == 1
+    screen.check_screen.return_value = True
+    screen.wait_for_screen_change("guide3")
+    assert screen.wait_screen_change_time == 1
+    screen.wait_for_screen_change("main")
+    assert screen.wait_screen_change_time == .5

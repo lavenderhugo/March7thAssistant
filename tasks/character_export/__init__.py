@@ -174,7 +174,7 @@ class CharacterExport:
     def _candidate_walk(self):
         from module.team_builder import DisjointTeamSolver, EncounterConfig
         from module.team_builder.adapter import parse_roster
-        from module.team_builder.rosters import detail_targets
+        from module.team_builder.rosters import detail_targets, details_fresh
 
         mode, nodes, check = self.candidate_request
         self.collecting = True
@@ -184,25 +184,28 @@ class CharacterExport:
         check()
         if not self.summaries:
             return walked
-        self.seen.clear()
-        self.attempts.clear()
         if not walked:
+            self.seen.clear()
             return self._walk_with_restarts()
         self.targets = detail_targets(list(self.summaries.values()), self.catalog, mode, nodes)
         self.detail_ids = {spec.id for k in self.targets if (spec := self._spec(self.summaries[k]))}
         log.info(f"候选精读：摘要 {len(self.summaries)} 人，耗时 {time.monotonic()-started:.1f} 秒，"
                  f"计划精读 {len(self.targets)} 人")
-        # 补扫保留上个模式仍有效的低等级精读行，避免下一模式反复补扫。
-        self.targets.update(k for k, row in self.summaries.items() if self._reusable(row))
-        # 全部候选都命中增量缓存时，摘要阶段已经逐一核对过，无需再翻一轮头像。
-        if self.targets and all(self._reusable(self.summaries[k]) for k in self.targets):
-            for key, row in self.summaries.items():
-                if key in self.targets:
-                    self._read_smart(row)
-            details_walked = True
-        else:
+        # 长扫描期间可能刚好跨过有效期。过期复用行也要回到待精读列表。
+        expired = {_character_key(r) for r in self.characters
+                   if r.get("scan_status") == "reused" and not recent_time(r.get("checked_at"))}
+        if expired:
+            self.characters = [r for r in self.characters if _character_key(r) not in expired]
+            self.succeeded.difference_update(expired)
+            self.reused -= len(expired)
+        details_walked = True
+        if self.targets - self.succeeded - self.failed_keys:
+            # 每遍单独建立翻页锚点，不能拿上一遍尚未走到的末页证明本遍没有拖过头。
+            self.seen.clear()
             details_walked = self._walk_with_restarts()
         check()
+        if not details_fresh(self.characters):
+            raise RuntimeError("角色精读时间已失效，请重新扫描。")
         report = parse_roster(dict(schema_version=1, characters=self.characters), self.catalog)
         encounters = [EncounterConfig(mode) for _ in range(nodes)]
         if DisjointTeamSolver().solve_nodes(report.entries, encounters):
@@ -212,9 +215,11 @@ class CharacterExport:
                                         is_trailblazer=row["is_trailblazer"], page=row["page"], slot=row["slot"],
                                         reason="detail_not_reached", scan_status="failed"))
             return details_walked and self.targets <= self.succeeded
+        if self.summaries.keys() <= self.succeeded | self.failed_keys:
+            return details_walked and self.targets <= self.succeeded
         log.warning("候选未凑齐互斥队伍，扩大至全员智能扫描一次")
         self.detail_ids = self.targets = None
-        self.seen = {_character_key(row) for row in self.characters}
+        self.seen.clear()
         return self._walk_with_restarts()
 
     def _walk_with_restarts(self):
@@ -301,16 +306,20 @@ class CharacterExport:
             if (page, slot) in self.failed_slots:
                 self.failed.remove(self.failed_slots.pop((page, slot)))
             key = _character_key(summary)
-            if key in self.seen:
+            if key in self.seen or key in self.succeeded:
+                self.seen.add(key)
                 continue
             if self.smart:
                 if self.detail_ids is not None and summary["level"] == 80:
                     self.targets.add(key)
-                if self.collecting or (self.targets is not None and key not in self.targets):
+                if ((self.collecting and summary["level"] != 80)
+                        or (self.targets is not None and key not in self.targets)):
                     self._fill_missing_totals(summary)
                 summary.update(page=page, slot=slot, seen_at=datetime.now().astimezone().isoformat(timespec="seconds"))
                 self.summaries[key] = summary
-            if self.collecting or (self.targets is not None and key not in self.targets) or key in self.failed_keys:
+            # 满级必选，趁当前头像仍选中直接精读。其他模式已核对的低等级缓存也随页保留。
+            defer = self.collecting and summary["level"] != 80 and not self._reusable(summary)
+            if defer or (self.targets is not None and key not in self.targets) or key in self.failed_keys:
                 self.seen.add(key)
                 continue
             try:
@@ -455,7 +464,7 @@ class CharacterExport:
         if previous and "light_cone" in previous and not previous["light_cone"]:
             return False  # 不让旧空值阻止下一轮扫描复核
         if previous and previous.get("skipped_traces"):
-            if not self.detail_ids:
+            if not (self.collecting or self.detail_ids):
                 return False
             spec = self._spec(summary)
             if not spec or not spec.optional_basic or previous["skipped_traces"] != ["普攻"]:
@@ -492,7 +501,7 @@ class CharacterExport:
                 row["light_cone"] = None
                 warnings.append("光锥状态未确认，按缺失折算")
             # 仅挑战候选省略低优先级普攻。完整导出、手动智能扫描和重试仍读取全部。
-            spec = self._spec(row) if self.detail_ids else None
+            spec = self._spec(row) if self.collecting or self.detail_ids else None
             skip_basic = bool(spec and spec.optional_basic)
             pending = reader.begin_traces(path, reader.open_traces(), skip_basic=skip_basic)
             try:
@@ -727,8 +736,8 @@ def smart_scan(token):
     if token != scan_token(store, revision, repair, full=full):
         raise RuntimeError("账号、区服或角色文件已变化，请刷新后重新扫描。")
     targets = None
-    old, report = store.select(load_catalog()) if not full else (None, None)
     if repair:
+        old, report = store.select(load_catalog())
         if not old or report.error or report.invalid_count:
             raise RuntimeError("无法核对原角色数据，请重新扫描。")
         old = _repair_source(old)
@@ -752,7 +761,7 @@ def smart_scan(token):
         job = CharacterExport(output=str(output), partial=str(output.with_name(paths.CHARACTERS_PARTIAL_FILENAME)))
         job.targets = targets
         if not full and (not repair or old.get("scan_mode") in ("smart", "candidates")):
-            reuse = (old and targets is None and valid_time(report)
+            reuse = (repair and targets is None and old.get("walk_complete") is True and valid_time(report)
                      and not (report.error or report.invalid_count or report.has_newer_partial))
             job.configure_smart(old if reuse else None)
         success = job.run_scoped(store, cfg)

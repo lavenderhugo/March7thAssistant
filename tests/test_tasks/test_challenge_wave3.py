@@ -674,3 +674,137 @@ def test_gate_memoryone_fast_win(monkeypatch, marker):
     monkeypatch.setattr(memoryone, "time", Mock(monotonic=Mock(side_effect=range(10))))
     assert game.check_fight(5) is (marker is None)
     assert not game.combat_seen
+
+
+@pytest.mark.parametrize("updated", [False, True])
+def test_as_entry_single_frame(monkeypatch, updated):
+    from tasks.challenge import weakness
+    camera = Mock(ocr_result=[])
+    camera.take_screenshot.return_value = (object(),)
+    camera.find_element.side_effect = lambda key, *a, **kw: key == "日幻影"
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+    monkeypatch.setattr(apocalyptic, "screen", Mock())
+    monkeypatch.setattr(apocalyptic, "time", Mock())
+    frames = [("末日幻影\n03\n奇珍琳琅", "")]
+    if updated:
+        frames.insert(0, ("已更新\n前往挑战\n末日幻影\n03", ""))
+    monkeypatch.setattr(weakness, "_ocr", Mock(side_effect=frames))
+    assert apocalyptic.Apocalyptic([], []).prepare()
+    assert camera.take_screenshot.call_count == len(frames)
+    assert [c.args[0] for c in camera.click_element.call_args_list].count("前往挑战") == int(updated)
+    assert all(c.args[0] != "已更新" for c in camera.find_element.call_args_list)
+
+
+@pytest.mark.parametrize("image_found", [True, False])
+def test_as_loss_returns_before_second_attempt(monkeypatch, image_found):
+    from tasks.challenge import weakness
+    game = smart_game(apocalyptic.Apocalyptic, 2)
+    del game.return_to_stage_list
+    camera = Mock()
+    camera.click_element.side_effect = lambda key, *a, **kw: image_found or key == "返回末日幻影"
+    camera.take_screenshot.return_value = (object(),)
+    monkeypatch.setattr(apocalyptic, "auto", camera)
+    template = Mock(check_screen=Mock(return_value=False))
+    monkeypatch.setattr(apocalyptic, "screen", template)
+    monkeypatch.setattr(apocalyptic, "time", Mock())
+    monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
+    result = "挑战结束\n积分3987\n节点一\n节点二\n重新挑战\n返回末日幻影"
+    frames = [(result, ""), (result, ""), ("末日幻影\n03\n奇珍琳琅", "")]
+    monkeypatch.setattr(weakness, "_ocr", Mock(side_effect=frames))
+    game._open_regular_teams = game.prepare_level = game.start_level = Mock(return_value=True)
+
+    def fight(status):
+        if game.attempt == 2:
+            return True
+        game.begin_room(2)
+        game.node_scores, game.settlement_reason = (482, 3505), "as_boss_undefeated"
+        return game._failed_node()
+
+    game.start_battle = fight
+    assert game.start_challenge(3) and game.attempt == 2
+    template.check_screen.assert_not_called()
+    assert [c.args[0] for c in camera.click_element.call_args_list].count("返回末日幻影") == 2
+    camera.press_key.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", [apocalyptic.Apocalyptic, memoryofchaos.MemoryOfChaos, purefiction.PureFiction])
+def test_speed_requires_consecutive_hud_and_limits_clicks(mode):
+    from PIL import Image
+    from tasks.power.battle import SPEED_TEMPLATE
+    game = mode([], [])
+    game.begin_room(1)
+    camera = Mock(screenshot_age=0)
+    arrows = Image.open(SPEED_TEMPLATE).convert("RGB")
+    pause = Image.open("assets/images/purefiction/battle_pause.png").convert("RGB")
+
+    def poll(speed, hud=True):
+        frame = Image.new("RGB", (1920, 1080))
+        if hud:
+            frame.paste(pause, (1850, 35))
+        if speed:
+            frame.paste(arrows if speed == 2 else arrows.crop((19, 0, 38, 25)), (1630, 35))
+        camera.take_screenshot.return_value = (frame,)
+        game.guard_engagement(camera)
+
+    poll(1)
+    poll(None)
+    poll(1)
+    poll(1, False)
+    poll(1)
+    camera.click_element.assert_not_called()
+    poll(1)
+    assert camera.click_element.call_count == 1
+    for _ in range(6):
+        poll(1)
+    assert camera.click_element.call_count == 2
+    game.begin_room(2)
+    poll(1)
+    poll(2)
+    poll(1)
+    assert camera.click_element.call_count == 2
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_smart_speed_resets_on_missing_hud_and_stale_frame(enabled):
+    game = smart_game(apocalyptic.Apocalyptic, 1)
+    game.auto_battle_detect_enable = enabled
+    game._overworld = Mock(return_value=False)
+    game._battle_controls = Mock(return_value=True)
+    game._speed_state = Mock(return_value=(.85, .05, 0, 0))
+    camera = Mock(screenshot_age=0)
+
+    def poll():
+        game.guard_engagement(camera)
+        if enabled:
+            game.observe_auto(camera, Mock(), False, hud_checked=True)
+
+    poll()
+    camera.screenshot_age = 60
+    poll()
+    camera.screenshot_age = 0
+    poll()
+    if enabled:
+        game._battle_controls.return_value = False
+        poll()
+        game._battle_controls.return_value = True
+        poll()
+    camera.click_element.assert_not_called()
+    poll()
+    camera.click_element.assert_called_once()
+
+
+def test_p3_duration_spans_rooms_and_resets(monkeypatch):
+    monkeypatch.setattr(basechallenge, "monotonic", Mock(side_effect=[10., 25., 42.5]))
+    pause = Mock(paused_seconds=1.)
+    monkeypatch.setattr(basechallenge, "pause_ctl", pause)
+    game = smart_game(memoryofchaos.MemoryOfChaos, 1)
+    game.last_groups = [(), ()]
+    durations = []
+    game.save_battle = lambda: durations.append(game.duration_s)
+    game.begin_room(2)
+    pause.paused_seconds = 4.
+    game.outcome = "confirmed_win"
+    game.finish_battle()
+    assert durations == [29.5]
+    game.reset_battle()
+    assert game.duration_s is None and game.battle_started is None

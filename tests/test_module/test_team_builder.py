@@ -10,6 +10,7 @@ from module.team_builder import (
     load_catalog, load_roster, recommend, score_team,
 )
 from module.team_builder.catalog import CATALOG, NAMES, PORTRAITS, SKINS, read_json
+from module.team_builder.rosters import ROSTER_CACHE_TTL_SECONDS
 from module.team_builder.scoring import sp_economy, synergy
 from tests.test_tasks.test_purefiction_settlement import challenge
 from tools.sync_team_catalog import merge
@@ -1092,8 +1093,25 @@ def test_audit_cone_states(catalog, changes):
     assert entry(None, cone_empty=True).cone_empty
 
 
+@pytest.mark.parametrize("walk", [{}, {"walk_complete": False}])
+def test_legacy_complete_roster(catalog, tmp_path, monkeypatch, walk):
+    from datetime import datetime, timezone
+    from module.accounts.layers import make_shared_state_claim
+    from module.team_builder.rosters import RosterStore
+    from utils import paths
+
+    monkeypatch.setattr(paths, "characters_path", lambda partial=False: str(tmp_path / f"{partial}.json"))
+    store = RosterStore(123456789, "cn")
+    data = dict(schema_version=1, complete=True, failed=[], exported_at=datetime.now(timezone.utc).isoformat(),
+                account_claim=make_shared_state_claim(store.uid, store.server),
+                characters=[dict(name="流萤", path="毁灭", level=80)], **walk)
+    store.publish(data, store.revision())
+    assert store.select(catalog)[1].entries
+    assert bool(store.select(catalog, for_challenge=True)[1].entries) == ("walk_complete" not in walk)
+
+
 @pytest.mark.parametrize("mode", ["smart", "candidates"])
-@pytest.mark.parametrize("hours", [None, "bad", -1, 24, 45, 1])
+@pytest.mark.parametrize("hours", [None, "bad", -1, 24, 45, 1, ROSTER_CACHE_TTL_SECONDS / 3600])
 def test_audit_cache_time(catalog, tmp_path, monkeypatch, mode, hours):
     from datetime import datetime, timezone, timedelta
     from module.accounts.layers import make_shared_state_claim
@@ -1114,6 +1132,6 @@ def test_audit_cache_time(catalog, tmp_path, monkeypatch, mode, hours):
     assert previous == data
     if mode == "candidates":
         from module.team_builder.rosters import covers_candidates
-        assert covers_candidates(data, catalog, "MOC", 2) == (hours == 1)
-    assert bool(report.entries) == (hours == 1)
+        assert covers_candidates(data, catalog, "MOC", 2) == (hours in (1, 24, 45))
+    assert bool(report.entries) == (hours in (1, 24, 45))
     assert store.select(catalog)[1].entries

@@ -109,6 +109,37 @@ def test_index_teams_once_and_scroll_back_to_clipped_first_row(roster, origin):
     assert picker._scan.call_count == 1
 
 
+def test_keep_slot_order_and_share_scroll_landing(roster, monkeypatch):
+    roster.offset = 0
+    roster.row.update(March7th=3, CastoriceGossamerFlutter=6, Himeko=9)
+    team = [["March7th", 1], ["CastoriceGossamerFlutter", 2], ["Himeko", 0], ["DanHeng", -1]]
+    joined = Mock(wraps=character_list._joined)
+    monkeypatch.setattr(character_list, "_joined", joined)
+    picker = character_list.CharacterList(roster)
+    assert picker.select(team)
+    assert roster.selected == [name for name, _ in team]
+    assert joined.call_count == 4 and all(c.args[0] is not c.args[1] for c in joined.call_args_list)
+    # 原来每次居中，需 9 次拖动。
+    assert len(roster.drags) <= 7
+
+
+def test_scan_from_bottom_keeps_first_slot_visible(roster):
+    roster.offset = 1930
+    roster.row.update(CastoriceGossamerFlutter=14, Himeko=15)
+    picker = character_list.CharacterList(roster)
+    assert picker.select([["Himeko", 1], ["CastoriceGossamerFlutter", -1]])
+    assert roster.selected == ["Himeko", "CastoriceGossamerFlutter"]
+    assert not roster.drags
+
+
+def test_reverse_scan_only_moves_toward_first_slot(roster):
+    roster.offset = 1930
+    picker = character_list.CharacterList(roster)
+    assert picker.select([["DanHeng", 1], ["March7th", -1]])
+    assert roster.selected == ["DanHeng", "March7th"]
+    assert roster.drags and all(distance < 0 for distance in roster.drags)
+
+
 def test_list_reordered_between_teams_recovers_without_clicking_old_position(roster):
     picker = character_list.CharacterList(roster)
     first, second = [['DanHeng', -1]], [['Himeko', -1]]
@@ -165,12 +196,12 @@ def test_stellar_third_team_recovers_clipped_yaoguang_from_index(roster):
     # 模拟选完第三队首人后列表回滚不足，爻光只露出下半张脸。
     locate = picker._locate
 
-    def locate_next(name):
+    def locate_next(name, next_name=None):
         if name == 'YaoGuang':
             assert roster.selected[-1] == 'Himeko'
             roster.offset = 85
             assert picker._match(name, picker._capture()) is None
-        return locate(name)
+        return locate(name, next_name)
 
     picker._locate = locate_next
     assert picker.select(teams[2])

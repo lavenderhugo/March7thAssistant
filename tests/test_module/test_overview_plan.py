@@ -298,6 +298,29 @@ def test_custom_order_runs_in_that_order_and_claims_again_at_the_end(monkeypatch
     assert [row.id for row in cards.preview(cfg, NOW)] == list(plan.plan_order(cfg))
 
 
+def test_wrap_up_settle_failure_still_claims_srpass(monkeypatch):
+    from tasks.daily import daily
+    from module.automation.input_base import GameWindowLost, InputInterrupted
+    from utils.pause import RunStopRequested
+
+    cfg = Config(**DEFAULT)
+    cfg.last_run_timestamp = 0
+    monkeypatch.setattr(daily, "cfg", cfg)
+    monkeypatch.setattr(plan, "wrap_up_claims", lambda _: ("daily", "srpass"))
+    settle = Mock(side_effect=RuntimeError("实训失败"))
+    srpass = Mock()
+    monkeypatch.setattr(daily.Quest, "settle", settle)
+    monkeypatch.setattr(daily.reward, "start_specific", srpass)
+    assert daily.Daily.wrap_up() is False
+    srpass.assert_called_once_with("srpass")
+    srpass.reset_mock()
+    for error in (GameWindowLost, InputInterrupted, RunStopRequested):
+        settle.side_effect = error
+        with pytest.raises(error):
+            daily.Daily.wrap_up()
+        srpass.assert_not_called()
+
+
 def test_wrap_up_claims_only_what_later_tasks_can_still_add(monkeypatch):
     from tasks.daily import daily
     cfg = Config(**DEFAULT)
@@ -333,3 +356,43 @@ def test_wrap_up_claims_only_what_later_tasks_can_still_add(monkeypatch):
 
     cfg.reward_srpass_enable = False
     assert plan.entry_state("wrap_up", cfg) == "disabled"
+
+
+@pytest.mark.parametrize("order, only, expected", [
+    (["prepare", "reward", "weekly_currencywars", "daily"], None, ["收尾领奖"]),
+    (["prepare", "reward", "weekly_currencywars", "daily"], "reward", ["日常领奖"]),
+    (["prepare", "reward", "weekly_currencywars", "daily"], "filtered", ["日常领奖"]),
+    (["prepare", "daily", "weekly_currencywars", "reward"], None, ["日常领奖"]),
+    (list(plan.ORDER_UNITS), None, ["日常领奖"]),
+])
+def test_p3_srpass(monkeypatch, order, only, expected):
+    from tasks.daily import daily
+    cfg = Config(**DEFAULT)
+    cfg.full_run_order = order
+    cfg.reward_enable = cfg.reward_srpass_enable = cfg.reward_quest_enable = True
+    monkeypatch.setattr(daily, "cfg", cfg)
+    monkeypatch.setattr(daily.reward, "cfg", cfg)
+    monkeypatch.setattr(daily.Quest, "settle", Mock(return_value=True))
+    if only == "filtered":
+        only = None
+        state = plan.entry_state
+        monkeypatch.setattr(plan, "entry_state", lambda key, *a, **kw: "disabled" if key == "wrap_up"
+                            else state(key, *a, **kw))
+    calls = []
+
+    def execute(steps):
+        for name, action in steps:
+            if name in ("日常领奖", "收尾领奖"):
+                calls.append((name, "start"))
+                action()
+        return True
+
+    monkeypatch.setattr(daily, "run_steps", execute)
+    manager = daily.reward.RewardManager
+    monkeypatch.setattr(manager, "__init__", lambda self: None)
+    monkeypatch.setattr(manager, "check_and_collect_specific_reward",
+                        lambda self, key: calls.append((calls[-1][0], key)))
+    assert daily.Daily.start(only=only)
+    assert [name for name, key in calls if key == "srpass"] == expected
+    assert [key for _, key in calls if key not in ("start", "srpass")] == [
+        key for key in plan.PC_REWARDS if key != "srpass"]

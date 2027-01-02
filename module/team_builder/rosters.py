@@ -18,6 +18,9 @@ from .models import PATHS_ZH
 from .catalog import CONE_PASSIVES, INPUT_ERRORS, load_catalog, read_json
 
 
+ROSTER_CACHE_TTL_SECONDS = 7 * 24 * 3600
+
+
 def verified_login(cfg):
     if platform.get_control_backend(cfg) != 'local':
         return None
@@ -197,20 +200,23 @@ def detail_targets(rows, catalog, mode, nodes):
 def recent_time(stamp):
     try:
         age = datetime.now(timezone.utc) - datetime.fromisoformat(stamp)
-        return timedelta() <= age < timedelta(days=1)
+        return timedelta() <= age < timedelta(seconds=ROSTER_CACHE_TTL_SECONDS)
     except (ValueError, TypeError, OverflowError):
         return False
 
 
+def details_fresh(rows):
+    return all(isinstance(row, dict) and recent_time(row.get("checked_at")) for row in rows)
+
+
 def cache_fresh(data, report):
-    if not recent_time(data.get("exported_at")):
+    if data.get("walk_complete", data.get("complete")) is not True or not recent_time(data.get("exported_at")):
         return False
     if data.get("scan_mode") not in ("smart", "candidates"):
         return True
-    if data.get("walk_complete") is False or any(
-            isinstance(r, dict) and r.get("reason") == "identity" for r in report.failed):
+    if any(isinstance(r, dict) and r.get("reason") == "identity" for r in report.failed):
         return False
-    return all(isinstance(r, dict) and recent_time(r.get("checked_at")) for r in data["characters"])
+    return details_fresh(data["characters"])
 
 
 def covers_candidates(data, catalog, mode, nodes):

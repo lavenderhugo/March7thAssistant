@@ -1962,13 +1962,14 @@ def test_smart_restarts_are_bounded_when_partial_is_available(monkeypatch, tmp_p
 
 @pytest.mark.parametrize("expand", [False, True])
 def test_candidate_walk_uses_only_verified_details_and_expands_once(tmp_path, monkeypatch, expand):
+    from datetime import datetime, timezone
     from module.team_builder import Mode, load_catalog
     from module.team_builder.models import PATHS_ZH
     from tasks import character_export
     catalog = load_catalog()
     rows = [dict(name=s.id, path=next(label for label, path in PATHS_ZH.items() if path == s.path),
                  level=80 if i % 2 else 40, is_trailblazer=False, warnings=[], totals=TOTALS,
-                 seen_at="2026-12-29T09:00:00+08:00") for i, s in enumerate(catalog.specs.values())
+                 seen_at=datetime.now(timezone.utc).isoformat()) for i, s in enumerate(catalog.specs.values())
             if not s.id.startswith(("Stelle", "Caelum"))]
     check = Mock()
     job = CharacterExport(Mock(), output=str(tmp_path / "roster.json"))
@@ -1990,7 +1991,7 @@ def test_candidate_walk_uses_only_verified_details_and_expands_once(tmp_path, mo
                 job.seen.add(key)
         else:
             job.characters.extend(dict(row, eidolon=1, scan_status="detailed", checked_at=row["seen_at"])
-                                  for key, row in job.summaries.items() if key not in job.seen)
+                                  for key, row in job.summaries.items() if key not in job.succeeded)
         return True
 
     monkeypatch.setattr(job, "_walk_with_restarts", walk)
@@ -2305,7 +2306,8 @@ def test_audit_repair_identity_before_scan(monkeypatch, tmp_path, bad_index):
         assert json.loads(store.target.read_text(encoding="utf-8"))["characters"][0]["name"] == "流萤"
 
 
-def test_audit_mixed_cache_challenge(tmp_path, monkeypatch):
+@pytest.mark.parametrize("invalid", ["expired", "missing", "future", "bad"])
+def test_audit_mixed_cache_challenge(tmp_path, monkeypatch, invalid):
     from datetime import datetime, timedelta, timezone
     from module.accounts.layers import make_shared_state_claim
     from module.team_builder import Mode, load_catalog, rosters
@@ -2324,6 +2326,7 @@ def test_audit_mixed_cache_challenge(tmp_path, monkeypatch):
                      ("景元", "智识"), ("停云", "同谐"), ("知更鸟", "同谐"), ("白露", "丰饶"))]
     data = dict(schema_version=1, complete=True, walk_complete=True, scan_mode="smart", failed=[],
                 characters=rows, exported_at=now.isoformat(), account_claim=make_shared_state_claim(store.uid, "cn"))
+    rows[0]["checked_at"] = (now - timedelta(seconds=rosters.ROSTER_CACHE_TTL_SECONDS - 60)).isoformat()
     store.publish(data, store.revision())
     args = SimpleNamespace(), store, load_catalog(), 2, Mode.MOC
     report, scanned = auto_team._roster(*args)
@@ -2335,7 +2338,14 @@ def test_audit_mixed_cache_challenge(tmp_path, monkeypatch):
         raise RuntimeError("已触发精读")
 
     monkeypatch.setattr(CharacterExport, "run_scoped", scan)
-    rows[0]["checked_at"] = (now - timedelta(hours=25)).isoformat()
+    if invalid == "missing":
+        del rows[0]["checked_at"]
+    elif invalid == "future":
+        rows[0]["checked_at"] = (now + timedelta(minutes=1)).isoformat()
+    elif invalid == "bad":
+        rows[0]["checked_at"] = "bad"
+    else:
+        rows[0]["checked_at"] = (now - timedelta(seconds=rosters.ROSTER_CACHE_TTL_SECONDS + 60)).isoformat()
     store.publish(data, store.revision())
     with pytest.raises(RuntimeError, match="已触发精读"):
         auto_team._roster(*args)
@@ -2355,12 +2365,74 @@ def test_audit_interrupted_cache_and_deadline(export):
     assert job.reader.resets == 0
 
 
-def test_gate_unknown_anchor():
+@pytest.mark.parametrize("case", ["all80", "support", "expired_during_walk", "failed"])
+def test_candidate_inline_details(tmp_path, monkeypatch, case):
+    from datetime import datetime, timezone
+    from module.team_builder import Mode
+    from module.team_builder.models import PATHS_ZH
+    from tasks import character_export
+
+    screen = Mock()
+    monkeypatch.setattr(character_export, "screen", screen)
+    monkeypatch.setattr(character_export, "_account_metadata", lambda: {})
+    monkeypatch.setattr(character_export, "_login_identity", lambda: None)
+    reader = Mock()
+    reader.batch_avatars.return_value = {}
+    reader.avatar_slots.return_value = list(range(11))
+    reader.read_smart_cone.return_value = None, []
+    reader.read_eidolon.return_value = 1
+    reader.finish_traces.return_value = [{"type": "战技", "level": 8}], []
+    job = CharacterExport(reader, str(tmp_path / "out.json"), str(tmp_path / "partial.json"))
+    job.configure_smart()
+    ids = ["Tingyun", "Firefly", "Gallagher", "Bailu", "JingYuan", "RuanMei", "Robin", "Pela"]
+    ids.extend(k for k in job.catalog.specs if k not in ids and not k.startswith(("Caelum", "Stelle")))
+    ids = ids[:62]
+    rows = [dict(name=k, path=next(n for n, p in PATHS_ZH.items() if p == job.catalog.specs[k].path),
+                 level=70 if case == "support" and i == 0 else 80, max_level=80, totals=TOTALS,
+                 switchable=False, is_trailblazer=False) for i, k in enumerate(ids)]
+    check = Mock()
+    if case == "expired_during_walk":
+        cached = dict(rows[0], warnings=[], skills=[{"level": 6}], eidolon=1,
+                      light_cone=dict(name="测试", path="同谐", level=80, superimposition=1),
+                      checked_at=datetime.now(timezone.utc).isoformat())
+        job.configure_smart({"characters": [cached]})
+
+        def expire():
+            if len(job.characters) == 62 and job.reused:
+                job.characters[0]["checked_at"] = "2000-01-01T00:00:00+00:00"
+                cached["checked_at"] = job.characters[0]["checked_at"]
+
+        check.side_effect = expire
+    if case == "failed":
+        reader.open_traces.side_effect = [PageError("行迹"), PageError("行迹")] + [None] * 61
+    job.candidate_request = Mode.MOC, 2, check
+    job._local_summary = lambda page, slot, *a, **kw: dict(rows[min(61, (page - 1) * 10 + slot - 1)])
+    job._next_page = lambda: job.page < 7
+    assert job.run() == (case != "failed")
+    data = json.loads(Path(job.output).read_text(encoding="utf-8"))
+    assert [r["name"] for r in data["roster_index"]] == ids
+    if case == "failed":
+        assert len(data["failed"]) == 1 and data["failed"][0]["attempts"] == 2
+        assert [r["name"] for r in data["characters"]] == ids[1:]
+        return
+    supplement = case != "all80"
+    assert reader.reset.call_count == 1 + supplement
+    assert sum(c.args == ("character",) for c in screen.change_to.call_args_list) == 1 + supplement
+    assert check.call_count == 9 + supplement
+    assert data["walk_complete"]
+    assert [r["name"] for r in data["characters"]] == (ids[1:] + ids[:1] if supplement else ids)
+    assert reader.read_smart_cone.call_count == reader.read_eidolon.call_count == reader.begin_traces.call_count == 62
+    assert all(r["cone_empty"] and r["checked_at"] for r in data["characters"])
+
+
+@pytest.mark.parametrize("collecting", [True, False])
+def test_gate_unknown_anchor(collecting):
     reader = Mock()
     reader.batch_avatars.return_value = {}
     reader.avatar_slots.return_value = [1, 2]
     job = CharacterExport(reader)
     job.configure_smart()
+    job.collecting = collecting
     unknown = dict(name="未收录", path="毁灭", level=80, is_trailblazer=False)
     known = dict(unknown, name="流萤")
     job._current_summary = Mock(return_value=unknown)

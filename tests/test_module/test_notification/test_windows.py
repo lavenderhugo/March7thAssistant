@@ -2,6 +2,8 @@
 from unittest.mock import Mock
 import logging
 import sys
+import threading
+import time
 
 import pytest
 
@@ -71,7 +73,69 @@ def test_channel_test_shows_native_failure_without_changing_config(monkeypatch):
     assert config.config == before
 
 
-def test_windows_failure_does_not_block_other_channels_and_is_recorded(tmp_path, monkeypatch):
+@pytest.fixture
+def wait_windows(monkeypatch):
+    workers = []
+    start = threading.Thread.start
+
+    def track(thread):
+        if thread.name == "winotify":
+            workers.append(thread)
+        start(thread)
+
+    def wait():
+        for thread in workers:
+            thread.join(2)
+            assert thread.daemon and not thread.is_alive()
+
+    monkeypatch.setattr(threading.Thread, "start", track)
+    yield wait
+    wait()
+
+
+def test_windows_slow_toast_runs_in_background(monkeypatch, wait_windows):
+    sent = threading.Event()
+
+    def slow(*args):
+        time.sleep(.5)
+        sent.set()
+
+    monkeypatch.setattr(windows, "send_toast", slow)
+    record = Mock()
+    monkeypatch.setattr(results, "record", record)
+    notification = Notification.__new__(Notification)
+    Notification.__init__(notification, "标题", Mock())
+    notification.set_notifier("winotify", windows.WindowsNotifier({}, Mock()))
+    start = time.monotonic()
+    notification.notify("正文")
+    assert time.monotonic() - start < .2
+    assert not sent.is_set()
+    record.assert_not_called()
+    notification.flush_pending(timeout=2)
+    assert sent.is_set() and record.call_args.args[1].success
+
+
+def test_flush_pending_times_out_and_can_finish_later(monkeypatch, wait_windows):
+    release = threading.Event()
+    monkeypatch.setattr(windows, "send_toast", lambda *args: release.wait(2))
+    record = Mock()
+    monkeypatch.setattr(results, "record", record)
+    notification = Notification.__new__(Notification)
+    Notification.__init__(notification, "标题", Mock())
+    notification.set_notifier("winotify", windows.WindowsNotifier({}, Mock()))
+    notification.notify("正文")
+    try:
+        start = time.monotonic()
+        notification.flush_pending(timeout=.05)
+        assert time.monotonic() - start < .5
+        record.assert_not_called()
+    finally:
+        release.set()
+    notification.flush_pending(timeout=2)
+    record.assert_called_once()
+
+
+def test_windows_failure_does_not_block_other_channels_and_is_recorded(tmp_path, monkeypatch, wait_windows):
     path = tmp_path / "notifications.sqlite3"
     monkeypatch.setattr(results, "database_path", lambda: path)
     monkeypatch.setattr(windows, "send_toast", Mock(side_effect=ToastError("禁用", code="windows_disabled_user")))
@@ -83,6 +147,7 @@ def test_windows_failure_does_not_block_other_channels_and_is_recorded(tmp_path,
     other.send.return_value = True
     notification.set_notifier("smtp", other)
     notification.notify("SENTINEL")
+    wait_windows()
     history = results.read_results()
     assert not history["winotify"].success and history["winotify"].code == "windows_disabled_user"
     assert history["smtp"].success and other.send.call_count == 1
@@ -94,7 +159,7 @@ def test_windows_failure_does_not_block_other_channels_and_is_recorded(tmp_path,
     assert other.send.call_count == 2
 
 
-def test_windows_warning_does_not_replace_the_game_error_in_run_history(monkeypatch):
+def test_windows_warning_does_not_replace_the_game_error_in_run_history(monkeypatch, wait_windows):
     from utils.runs import RunSession
 
     session = RunSession({"run_id": "20261205-000000-abcd"})
@@ -110,6 +175,7 @@ def test_windows_warning_does_not_replace_the_game_error_in_run_history(monkeypa
     notification.set_notifier("winotify", windows.WindowsNotifier({}, logger))
 
     notification.notify(original_error)
+    wait_windows()
 
     assert session.last_error == original_error
     delivery = record.call_args.args[1]

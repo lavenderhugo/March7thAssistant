@@ -1,7 +1,6 @@
 """独立版的自动阵容仅用于当前任务，不改写账号的手动配置。"""
 from dataclasses import replace
 from time import time
-from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,9 +13,10 @@ from module.logger import log
 from module.team_builder import (DisjointTeamSolver, EncounterConfig, Mode, challenge_config,
                                  load_catalog, roster_ownership)
 from module.team_builder.calibration import encounter_key as _feedback_key
-from module.team_builder.solver import prefer_ready
+from module.team_builder.solver import prefer_ready, recall_lineup
 from module.team_builder.adapter import PREFIX, parse_roster
-from module.team_builder.rosters import RosterStore, covers_candidates, record_scan, valid_time, verified_login
+from module.team_builder.rosters import (RosterStore, covers_candidates, details_fresh, recent_time,
+                                         record_scan, valid_time, verified_login)
 from module.team_builder.catalog import read_json
 from module.team_builder.models import Role
 from utils import paths
@@ -44,10 +44,9 @@ def _roster(cfg, store, catalog, nodes, kind):
     if store.target:
         data, report = store.select(catalog, for_challenge=True)
         if data and valid_time(report) and not report.has_newer_partial and store.revision() == revision:
-            age = datetime.now(timezone.utc) - datetime.fromisoformat(report.exported_at)
-            if not report.invalid_count and not report.error:
+            if data.get("walk_complete") is True and not report.invalid_count and not report.error:
                 previous = data
-            recent = age < timedelta(hours=24) and len(report.entries) >= 4 * nodes
+            recent = recent_time(report.exported_at) and len(report.entries) >= 4 * nodes
             usable = _usable(report)
             if recent and not report.error and _partial_snapshot(data):
                 # 若上回中断时生存位不足，再扫一轮，不能被残缺缓存一直挡住。
@@ -84,6 +83,8 @@ def _roster(cfg, store, catalog, nodes, kind):
             raise AccountError("account_mismatch", "扫描期间游戏账号发生变化或角色归属不符，已停止挑战。")
         if store.target and (owner != "matched" or not store.matches(report.account_claim)):
             raise AccountError("account_mismatch", "无法确认扫描结果的账号或区服归属。")
+        if data.get("scan_mode") in ("smart", "candidates") and not details_fresh(data["characters"]):
+            raise RuntimeError("角色精读时间已失效，请重新扫描。")
         if report.invalid_count and data.get("scan_mode") == "smart":
             # 例如某一行 OCR 读出无效等级，解析器已剔除该行，不能因此丢掉其他合法角色。
             data["complete"] = report.complete = False
@@ -145,7 +146,8 @@ def _load_feedback(path, key):
             history = row.get("history", [])
             failed = {int(i): (stamp, frozenset(ids)) for i, (stamp, ids) in row["failed"].items()
                       if i in ("0", "1", "2") and isinstance(ids, list) and len(ids) == (8 if i == "0" else 4)
-                      and all(isinstance(x, str) for x in ids) and 0 <= time() - stamp < 86400}
+                      and all(isinstance(x, str) for x in ids)
+                      and 0 <= time() - stamp < feedback.NEGATIVE_FEEDBACK_TTL_SECONDS}
             return failed, history[-10:] if isinstance(history, list) else []
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         log.warning("上次挑战记录不可用，按当前角色重新选择")
@@ -208,7 +210,7 @@ def _weak_node(retry, mode=Mode.PF, target=None):
     return retry.index(low) if lock else None
 
 
-def _locked_retry(pool, encounters, solver, previous, weak, keep, *, survival=False):
+def _locked_retry(pool, encounters, solver, previous, weak, keep, *, prefer_new_core):
     other = 1 - weak
     if len(keep) != 4 or not keep.issubset(x.id for x in pool):
         return []
@@ -217,7 +219,7 @@ def _locked_retry(pool, encounters, solver, previous, weak, keep, *, survival=Fa
     fixed = solver.solve_nodes(pool, locked, top_k=60)
     fixed = [r for r in fixed if r.teams[other].groups == previous[other]
              and r.teams[weak].groups not in previous]
-    if survival:
+    if not prefer_new_core:
         return fixed
     # 加入新主输出才算换核，单换副输出、辅助或生存位不算。
     used = previous[0] | previous[1]
@@ -252,7 +254,7 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
     if cause is None and isinstance(retry, tuple):
         from .settlement import score_cause
         cause = score_cause(encounters[0].mode, retry)
-    swap = cause in ("cycle_timeout", "pf_wave1_stall", "as_boss_unbroken")
+    swap = isinstance(retry, tuple) and cause in ("cycle_timeout", "pf_wave1_stall", "as_boss_unbroken")
     survival = cause == "character_death"
     if retry and (swap or survival):
         if weak_node is None and isinstance(retry, tuple) and None not in retry:
@@ -275,6 +277,8 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
             sustain = [x for x in team.members if Role.SUSTAIN in x.spec.roles]
             return (-sum(x.fragile or x.cone_empty for x in team.members),
                     max((investment(x) for x in sustain), default=0), result.rank_score)
+        if not isinstance(retry, tuple):
+            return (result.teams[1 - weak_node].groups == previous[1 - weak_node], result.rank_score)
         return (lock_other and result.teams[1 - weak_node].groups == previous[1 - weak_node],
                 any(Role.HYPERCARRY_DPS in x.spec.roles and x.spec.exclusivity_group not in previous[weak_node]
                     for x in team.members))
@@ -282,10 +286,11 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
     def search(pool):
         if weak_node is not None:
             if lock_other:
-                fixed = _locked_retry(pool, encounters, solver, previous, weak_node, keep, survival=survival)
+                fixed = _locked_retry(pool, encounters, solver, previous, weak_node, keep,
+                                      prefer_new_core=isinstance(retry, tuple) and not survival)
                 if fixed:
                     return fixed
-            # 八人卡池等无法保留另一队时，仍优先让失败间换核。
+            # 八人卡池等无法保留另一队时，仍排除原败队。
             options = solver.solve_nodes(pool, encounters, top_k=64)
             options = [r for r in options if r.teams[weak_node].groups not in previous]
             return sorted(options, key=retry_priority, reverse=True)
@@ -306,7 +311,17 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
                 return (result.rank_score >= floor, core[weak] if retry[0] != retry[1] else any(core),
                         all(changed), sum(core), result.rank_score)
             return sorted(options, key=priority, reverse=True)
-        return solver.solve_nodes(pool, encounters, top_k=24 if failures or deltas else 1)
+        options = solver.solve_nodes(pool, encounters, top_k=24 if failures or deltas else 1)
+        if deltas:
+            seen = {calibration.lineup(r) for r in options}
+            for key, value in deltas.items():
+                if isinstance(value, calibration.Win) and key not in seen:
+                    recalled = recall_lineup(pool, encounters, key)
+                    if recalled:
+                        options.append(recalled)
+            options = [calibration.calibrate(r, deltas) for r in options]
+            options.sort(key=lambda r: calibration.ranking(r, deltas))
+        return options
 
     options = prefer_ready(entries, encounters, search, keep=keep or (),
                            priority=retry_priority if weak_node is not None else None)
@@ -316,11 +331,9 @@ def _choose(entries, encounters, solver, retry, previous, failures, *, keep=None
                                             for x in r.teams[weak_node].members)]
     if not options:
         return None
-    if deltas:
+    if deltas and retry:
         options = [calibration.calibrate(r, deltas) for r in options]
-        if not retry:
-            options.sort(key=lambda r: -r.rank_score)
-    if survival and weak_node is not None:
+    if weak_node is not None and (survival or (deltas and not isinstance(retry, tuple))):
         options.sort(key=retry_priority, reverse=True)
     if ranks is not None:
         # 各节点在本次可行组合中按校准后分数独立排名。
@@ -376,15 +389,32 @@ def _buff_menus(game, kind, floor, encounters):
     return encounters, titles
 
 
+def _waves_confirmed(encounter):
+    intel = encounter.intel
+    return bool(intel and len(intel.waves) == 2 and all(intel.waves))
+
+
+class _FloorEncounters(tuple):
+    """沿用节点序列接口。inspect_enemies 只写入连续两帧一致的两波数据。"""
+
+    @property
+    def waves_confirmed(self) -> bool:
+        return len(self) == 2 and all(_waves_confirmed(e) for e in self)
+
+
 def _assign(catalog, report, kind, game, auto, nodes):
     game.check_team_owner()
     floor = getattr(game, "floor", None)
     cached = getattr(game, "floor_encounters", None) if auto is not None and nodes == 2 else None
-    if cached and all(e.weaknesses or (e.intel and e.intel.waves) for e in cached):
+    refresh_waves = kind == Mode.MOC and getattr(cached, "waves_confirmed", None) is False
+    if cached and not refresh_waves and all(e.weaknesses or (e.intel and e.intel.waves) for e in cached):
         encounters = cached
         log.info("同层重试，复用本层已核对的敌情")
     else:
         elements = weakness.read(auto, kind, nodes) if auto is not None else (frozenset(),) * nodes
+        if refresh_waves:
+            log.info("本层两波敌情未全部确认，重试时重新读取")
+            elements = tuple(row or old.weaknesses for row, old in zip(elements, cached))
         encounters = tuple(EncounterConfig(kind, row) for row in elements)
         if auto is not None and floor:
             if not all(elements):
@@ -396,11 +426,14 @@ def _assign(catalog, report, kind, game, auto, nodes):
                             f"ocr_min=na frame_saved={bool(saved)}")
             if nodes == 2 and kind == Mode.MOC:
                 encounters = weakness.inspect_enemies(auto, game.check_team_owner, encounters)
+                if refresh_waves:
+                    encounters = tuple(new if _waves_confirmed(new) else old
+                                       for old, new in zip(cached, encounters))
             elif nodes == 2:
                 game.check_team_owner()
                 encounters = weakness.inspect_nodes(auto, encounters, getattr(game, "boss_hints", {}))
             if nodes == 2:
-                game.floor_encounters = encounters
+                game.floor_encounters = _FloorEncounters(encounters) if kind == Mode.MOC else encounters
     encounters, titles = _buff_menus(game, kind, floor, encounters)
     elements = [e.weaknesses for e in encounters]
     if any(elements):

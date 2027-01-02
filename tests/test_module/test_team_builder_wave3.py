@@ -75,12 +75,13 @@ def test_local_history_and_rank(pool, tmp_path, monkeypatch):
     assert key not in adjust([early], context, nodes)
     wins = [dict(rows[0], outcome_status="confirmed_win", failure_reason=None, node_scores=[3525, 3500],
                  attempt=i) for i in range(6)]
-    deltas = adjust(wins, context, nodes)
-    assert deltas[key] == 6
+    assert not adjust(wins, context, nodes)  # 未提供当前楼层
+    deltas = adjust(wins, dict(context, floor=3), nodes)
+    assert deltas == {calibration.lineup(best): calibration.Win(None)}
     calibrated = _choose(entries, nodes, solver, None, (), {}, deltas=deltas)
     assert calibrated.teams[1].score == best.teams[1].score
-    assert calibrated.teams[1].rank_score == pytest.approx(best.teams[1].rank_score + 6)
-    assert "本地实战校准 +6.0" in calibrated.teams[1].reasons
+    assert calibrated.teams[1].rank_score == pytest.approx(best.teams[1].rank_score + 2)
+    assert "本地实战校准 +2.0" in calibrated.teams[1].reasons
 
 
 def test_auto_team_calibrates_only_within_the_same_floor(pool, tmp_path, monkeypatch):
@@ -106,8 +107,8 @@ def test_auto_team_calibrates_only_within_the_same_floor(pool, tmp_path, monkeyp
     assert not deltas[-1]
 
     auto_team._assign(catalog, report, Mode.AS, game, object(), 2)
-    assert len(deltas[-1]) == 2
-    assert set(deltas[-1].values()) == {2}
+    assert len(deltas[-1]) == 1
+    assert set(deltas[-1].values()) == {calibration.Win(None)}
 
     game.floor, game.floor_encounters = 4, None
     auto_team._assign(catalog, report, Mode.AS, game, object(), 2)
@@ -126,7 +127,7 @@ def test_calibration_requires_matching_floor_and_verified_intel(pool, difference
         weaknesses = frozenset() if difference == "empty_weaknesses" else frozenset({"Unknown"})
         nodes[0] = replace(nodes[0], weaknesses=weaknesses)
     context = dict(feedback.context("a", entries, nodes), floor=3)
-    row = dict(context, intel_fingerprint=calibration.intel_fingerprint(nodes), outcome_status="confirmed_win", stars=3,
+    row = dict(context, intel_fingerprint=calibration.intel_fingerprint(nodes), outcome_status="confirmed_win", room=2, stars=3,
                run_id=feedback.runs.new_run_id(), attempt=1, timestamp=feedback.time(),
                intel={"weaknesses": [sorted(node.weaknesses) for node in nodes]},
                chosen_teams=[{"members": sorted(team)} for team in teams])
@@ -144,7 +145,7 @@ def test_calibration_requires_matching_floor_and_verified_intel(pool, difference
         nodes[0] = replace(nodes[0], optional_buffs=("欢愉",))
     elif difference == "weaknesses":
         nodes[0] = replace(nodes[0], weaknesses=frozenset({"Ice"}))
-    expected = {} if difference else {(i, team): 2 for i, team in enumerate(teams)}
+    expected = {} if difference else {tuple(teams): calibration.Win(None)}
     assert calibration.adjustments([row], context, nodes) == expected
 
 
@@ -208,3 +209,86 @@ def test_audit_history(pool, tmp_path, monkeypatch):
     game.check_team_owner = Mock(side_effect=ValueError("conflict"))
     with pytest.raises(ValueError, match="conflict"):
         feedback.save(path, record, game)
+
+
+@pytest.mark.parametrize("cause", [None, "cycle_timeout"])
+def test_p3_retry_keeps_competitive_core(pool, cause):
+    entries, nodes, previous = pool
+    entries[8] = RosterEntry(load_catalog().resolve("Arlan"), level=40)
+    nodes = [replace(node, mode=Mode.MOC) for node in nodes]
+    solver = DisjointTeamSolver()
+    result = _choose(entries, nodes, solver, 2, previous, {2: previous[1]}, cause=cause)
+    cold = solver.solve_nodes(entries, [replace(nodes[0], locked_ids=previous[0]),
+                                        replace(nodes[1], locked_ids={"Arlan"})])[0]
+    assert result.rank_score > cold.rank_score + 6
+    assert result.teams[0].groups == previous[0]
+    assert result.teams[1].groups == previous[1] - {"Lingsha"} | {"Aventurine"}
+    assert not result.teams[0].groups & result.teams[1].groups
+
+
+@pytest.mark.parametrize("mode", [Mode.MOC, Mode.PF, Mode.AS])
+def test_p3_recall(pool, tmp_path, monkeypatch, mode):
+    entries, nodes, _ = pool
+    nodes = [replace(n, mode=mode) for n in nodes]
+    now = 1900000000
+    monkeypatch.setattr(feedback, "time", lambda: now)
+    context = dict(feedback.context("a", entries, nodes), floor=3)
+    game = SimpleNamespace(floor=3, attempt=1, room=2, outcome="confirmed_win", duration_s=55.25,
+                           failure_reason=None, check_team_owner=lambda: None, node_scores=(3500, 3500),
+                           cycles=None, stars=3)
+    path = tmp_path / "test.battles.json"
+    solver = DisjointTeamSolver()
+    best, other = solver.solve_nodes(entries, nodes, top_k=2)
+    record = feedback.decision(context, game, nodes, best, [1, 1])
+    record["intel_fingerprint"] = calibration.intel_fingerprint(nodes)
+    feedback.save(path, record, game)
+    row, = feedback.history(path, "a")
+    assert row["duration_s"] == 55.25
+    legacy = row.copy()
+    del legacy["duration_s"]
+    assert feedback.recent_records([legacy], "a")[0]["duration_s"] is None
+    for bad in (-1, True, "5", float("inf"), float("nan")):
+        assert not feedback.recent_records([dict(row, duration_s=bad)], "a")
+
+    def adjust(**changes):
+        return calibration.adjustments([dict(row, **changes)], context, nodes)
+
+    loss = dict(outcome_status="confirmed_loss", room=1, failure_reason="character_death")
+    assert adjust(**loss, timestamp=now-86399)
+    assert not adjust(**loss, timestamp=now-86400)
+    for changes in (dict(room=1), dict(failure_reason="execution_error"), dict(outcome_status="settlement_unconfirmed"),
+                    dict(timestamp=now-604800), dict(floor=4), dict(intel_fingerprint="other"),
+                    dict(roster_fingerprint="other"), dict(catalog_version="other"), dict(account_fingerprint="b")):
+        assert not adjust(**changes)
+    if mode == Mode.AS:
+        assert not adjust(node_scores=[3500, 1999])
+    assert not adjust(chosen_teams=[row["chosen_teams"][0]] * 2)
+    deltas = adjust(timestamp=now-604799)
+    assert 4 <= calibration.calibrate(best, deltas).rank_score - best.rank_score <= 6.000001
+    assert calibration.calibrate(other, deltas) == other
+    fast = dict(row, attempt=2, duration_s=25, chosen_teams=[
+        dict(members=[x.id for x in t.members]) for t in other.teams])
+    deltas = calibration.adjustments([row, fast], context, nodes)
+    tied = replace(other, teams=(replace(other.teams[0], rank_adjustment=other.teams[0].rank_adjustment
+                                         + best.rank_score - other.rank_score), other.teams[1]))
+    for gap in (0, 1):
+        first = replace(tied.teams[0], rank_adjustment=tied.teams[0].rank_adjustment - gap)
+        faster = replace(tied, teams=(first, tied.teams[1]))
+        monkeypatch.setattr(solver, "solve_nodes", lambda *a, **kw: [best, faster])
+        chosen = _choose(entries, nodes, solver, None, (), {}, deltas=deltas)
+        assert calibration.lineup(chosen) == calibration.lineup(other)
+        assert chosen.rank_score - faster.rank_score == pytest.approx(6)
+
+
+def test_p3_recall_outside_shortlist_respects_constraints(pool, monkeypatch):
+    entries, nodes, _ = pool
+    solver = DisjointTeamSolver()
+    best, other = solver.solve_nodes(entries, nodes, top_k=2)
+    key = calibration.lineup(best)
+    monkeypatch.setattr(solver, "solve_nodes", lambda *a, **kw: [other])
+    result = _choose(entries, nodes, solver, None, (), {}, deltas={key: calibration.Win(None)})
+    assert calibration.lineup(result) == key
+    from module.team_builder.solver import recall_lineup
+    assert not recall_lineup(entries, nodes, (key[0], key[0]))
+    assert not recall_lineup(entries, [replace(nodes[0], excluded_ids=key[0]), nodes[1]], key)
+    assert not recall_lineup(entries, [replace(nodes[0], locked_ids=key[1]), nodes[1]], key)

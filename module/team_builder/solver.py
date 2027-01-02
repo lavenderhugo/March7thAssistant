@@ -66,6 +66,27 @@ def _improve(result, roster, encounters):
     return MultiNodeRecommendation(tuple(teams), round(sum(t.score for t in teams), 8), min(t.score for t in teams))
 
 
+def recall_lineup(roster, encounters, lineup):
+    """用当前节点规则重新校验并评分，历史组合不占用常规搜索名额。"""
+    if len(lineup) != len(encounters):
+        return None
+    by_id = {c.id: c for c in roster}
+    teams = []
+    used = set()
+    for node, ids in zip(encounters, lineup):
+        if len(ids) != node.team_size or not ids <= by_id.keys():
+            return None
+        members = [by_id[k] for k in sorted(ids)]
+        if not {SKINS.get(k, k) for k in node.locked_ids} <= ids:
+            return None
+        choices = recommend(members, node, 1)
+        if not choices or used.intersection(choices[0].groups):
+            return None
+        teams.append(choices[0])
+        used.update(choices[0].groups)
+    return MultiNodeRecommendation(tuple(teams), round(sum(t.score for t in teams), 8), min(t.score for t in teams))
+
+
 class DisjointTeamSolver:
     diagnostic = ""
 

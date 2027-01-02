@@ -103,8 +103,7 @@ class CharacterList:
             raise SelectionError("角色列表拖动中断或未停稳")
         return self.auto.screenshot
 
-    def _top(self):
-        frame = self._capture()
+    def _top(self, frame):
         unchanged = 0
         for _ in range(MAX_DRAGS):
             bar = scrollbar(frame)
@@ -147,7 +146,13 @@ class CharacterList:
                 if self.auto_trailblazer and name.startswith(("Stelle", "Caelum")):
                     variants.append(("Caelum" if name.startswith("Stelle") else "Stelle") + name[6:])
                 alternatives[name] = [key for key in variants if key != name]
-        frame = self._top()
+        # 已在末端时直接逆向定位，避免先回顶再扫回原页。仍须找齐全队才开始点击。
+        frame = self._capture()
+        bar = scrollbar(frame)
+        reverse = bool(bar and bar.bottom >= frame.height - 3 and bar.top > bar.origin + 2)
+        if not reverse:
+            frame = self._top(frame)
+        step = -PAGE_STEP if reverse else PAGE_STEP
         unchanged = 0
         for page in range(MAX_DRAGS + 1):
             # 同页补一帧应对短暂遮挡，避免缺人时回顶、反复扫完整个列表。
@@ -171,16 +176,18 @@ class CharacterList:
                 if not pending:
                     return
             bar = scrollbar(frame)
-            if page == MAX_DRAGS or unchanged >= 2 or (bar and bar.bottom >= frame.height - 3):
+            at_end = bar and (bar.top <= bar.origin + 2 if reverse else bar.bottom >= frame.height - 3)
+            if page == MAX_DRAGS or unchanged >= 2 or at_end:
                 break
-            previous, frame = frame, self._move(PAGE_STEP)
+            previous, frame = frame, self._move(step)
             current = scrollbar(frame)
-            if bar and current and current.offset - bar.offset > frame.height - 140:
+            if bar and current and abs(current.offset - bar.offset) > frame.height - 140:
                 # 惯性跳过整行时只回补一次。无法确认覆盖就停止，避免上下反复滚动。
                 log.info(f"选人滚动过冲 {current.offset - bar.offset}，回补一次")
-                frame = self._move(PAGE_STEP - (current.offset - bar.offset))
+                frame = self._move(step - (current.offset - bar.offset))
                 corrected = scrollbar(frame)
-                if not corrected or not 0 < corrected.offset - bar.offset <= frame.height - 140:
+                direction = -1 if reverse else 1
+                if not corrected or not 0 < direction * (corrected.offset - bar.offset) <= frame.height - 140:
                     raise SelectionError("角色列表滚动过快，无法确认中间行，已停止选人")
             unchanged = unchanged + 1 if _still(previous, frame) else 0
         from module.localization import get_character_names
@@ -188,7 +195,7 @@ class CharacterList:
         missing = "、".join(str(labels.get(name, name)) for name in sorted(pending))
         raise SelectionError(f"角色列表未找到：{missing}。已停止选人，请核对当前账号、角色形态和队伍配置后再试。")
 
-    def _locate(self, name) -> bool:
+    def _locate(self, name, next_name=None) -> bool:
         hint = self.positions[name]
         frame = self._capture()
         previous_distance = None
@@ -200,7 +207,15 @@ class CharacterList:
             bar = scrollbar(frame)
             if not bar or hint.offset is None:
                 break
-            distance = hint.offset + hint.y - bar.offset - frame.height // 2
+            # 点击顺序决定槽位。只调整拖动落点，尽量让下一槽也完整可见。
+            target = hint.offset + hint.y
+            following = self.positions.get(next_name)
+            center = target
+            if following and following.offset is not None:
+                gap = following.offset + following.y - target
+                margin = frame.height // 2 - 100
+                center += max(-margin, min(margin, gap // 2))
+            distance = center - bar.offset - frame.height // 2
             # 越过目标后仍未识别，放弃旧位置提示，避免往返震荡。
             if abs(distance) < 60 or (previous_distance is not None and distance * previous_distance < 0):
                 break
@@ -210,12 +225,12 @@ class CharacterList:
                 break
         return False
 
-    def _select_one(self, name):
+    def _select_one(self, name, next_name=None):
         for _ in range(2):
-            if not self._locate(name):
+            if not self._locate(name, next_name):
                 # 位置失效时只补找当前头像，找到就停。无滚动条时也能就地选中。
                 self._scan({name})
-                if not self._locate(name):
+                if not self._locate(name, next_name):
                     break
 
             # click_element 会重新截图。用它缓存的点击前画面匹配坐标，避免列表移动后在旧位置确认。
@@ -247,8 +262,8 @@ class CharacterList:
             missing = self.remaining.difference(self.positions)
             if missing:
                 self._scan(missing)
-            for name in names:
-                self._select_one(name)
+            for i, name in enumerate(names):
+                self._select_one(name, names[i + 1] if i + 1 < len(names) else None)
                 if self.auto_trailblazer:
                     log.info(f"已确认入队 {name}")
                 self.remaining.discard(name)

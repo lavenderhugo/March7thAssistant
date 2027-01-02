@@ -1,4 +1,8 @@
+import atexit
 import io
+from threading import Lock, Thread, current_thread
+from time import monotonic
+import sys
 from PIL import Image
 from typing import Optional
 from utils.logger.logger import Logger
@@ -24,6 +28,22 @@ class Notification(metaclass=SingletonMeta):
     """
     通知管理类，负责管理和发送不同类型的通知。
     """
+
+    _pending = set()
+    _pending_lock = Lock()
+
+    @classmethod
+    def flush_pending(cls, timeout=3.0):
+        """所有待发 Windows 通知共用一个等待时限。"""
+        deadline = monotonic() + timeout
+        with cls._pending_lock:
+            workers = tuple(cls._pending)
+        for worker in workers:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            if worker is not current_thread():
+                worker.join(remaining)
 
     def __init__(self, title: str, logger: Optional[Logger] = None):
         """
@@ -316,15 +336,43 @@ class Notification(metaclass=SingletonMeta):
                 image = processed_image if will_send_image else None
                 if isinstance(image, io.BytesIO):
                     image.seek(0)
+                if notifier_name == "winotify":
+                    if not sys.is_finalizing():
+                        worker = Thread(target=self._send_windows, args=(notifier, self.title, content),
+                                        name="winotify", daemon=True)
+                        with self._pending_lock:
+                            worker.start()
+                            self._pending.add(worker)
+                    continue
                 result = results.send_one(notifier, self.title, content, image)
                 results.record(notifier_name, result)
                 if self.logger:
                     if result.success:
                         self.logger.info(f"{notifier_name} 通知发送完成")
                     else:
-                        log_failure = self.logger.warning if notifier_name == "winotify" else self.logger.error
-                        log_failure(f"{notifier_name} 通知发送失败：{result.reason}")
+                        self.logger.error(f"{notifier_name} 通知发送失败：{result.reason}")
             except Exception as exc:
                 if self.logger:
                     log_failure = self.logger.warning if notifier_name == "winotify" else self.logger.error
                     log_failure(f"{notifier_name} 通知处理失败：{type(exc).__name__}")
+
+    def _send_windows(self, notifier, title, content):
+        try:
+            result = results.send_one(notifier, title, content)
+            if sys.is_finalizing():
+                return
+            results.record("winotify", result)
+            if self.logger:
+                if result.success:
+                    self.logger.info("winotify 通知发送完成")
+                else:
+                    self.logger.warning(f"winotify 通知发送失败：{result.reason}")
+        except Exception as exc:
+            if self.logger and not sys.is_finalizing():
+                self.logger.warning(f"winotify 通知处理失败：{type(exc).__name__}")
+        finally:
+            with self._pending_lock:
+                self._pending.discard(current_thread())
+
+
+atexit.register(Notification.flush_pending)

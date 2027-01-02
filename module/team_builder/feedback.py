@@ -2,6 +2,7 @@
 from dataclasses import fields
 from hashlib import sha256
 import json
+from math import isfinite
 from time import time
 
 from module.logger import log
@@ -11,6 +12,8 @@ from .catalog import CATALOG, read_json
 
 ALGO_VERSION = "smart-team-3"
 HISTORY_LIMIT = 100
+NEGATIVE_FEEDBACK_TTL_SECONDS = 24 * 3600
+POSITIVE_WIN_RECALL_TTL_SECONDS = 7 * 24 * 3600
 _EFFECTS = frozenset("追加攻击 持续伤害 击破 终结技 欢愉 普攻 清召唤物 破韧易伤 受击灼烧 全队行动提前 高能量上限回能 同属性增伤".split())
 
 
@@ -51,6 +54,12 @@ def _standard_record(row):
         return None
     if any(clean.get(k) is not None and type(clean[k]) is not int for k in ("room", "cycles", "stars")):
         return None
+    duration = row.get("duration_s")
+    if duration is not None:
+        if type(duration) not in (float, int) or duration < 0 or not isfinite(duration):
+            return None
+        duration = float(duration)
+    clean["duration_s"] = duration
     scores = clean.get("node_scores")
     if scores is not None and (not isinstance(scores, (list, tuple)) or len(scores) > 3
                                or any(s is not None and type(s) is not int for s in scores)):
@@ -86,21 +95,23 @@ def _standard_record(row):
 
 
 def recent_records(records, account):
-    """暂无可靠赛季编号，只接受 24 小时内同一场战斗的最后一次有效结算。"""
+    """按结算类型应用有效期，同一场战斗只保留最后一次有效结算。"""
     latest = {}
     now = time()
     for row in records:
         if not isinstance(row, dict) or row.get("account_fingerprint") != account:
             continue
         stamp = row.get("timestamp")
+        ttl = (POSITIVE_WIN_RECALL_TTL_SECONDS if row.get("outcome_status") == "confirmed_win"
+               else NEGATIVE_FEEDBACK_TTL_SECONDS)
         if (type(row.get("schema_version")) is not int or row["schema_version"] != 1
                 or not runs.is_valid_run_id(row.get("run_id")) or row.get("mode") not in ("MOC", "AS", "PF")
                 or any(type(row.get(k)) is not int or row[k] < 0 for k in ("floor", "attempt"))
-                or type(stamp) not in (float, int) or not now - 86400 < stamp <= now):
+                or type(stamp) not in (float, int) or not now - ttl < stamp <= now):
             continue
         try:
             clean = _standard_record(row)
-        except (KeyError, TypeError, ValueError, RecursionError):
+        except (KeyError, TypeError, ValueError, RecursionError, OverflowError):
             continue
         if clean:
             key = _battle_key(clean)
@@ -146,7 +157,7 @@ def save(path, record, game):
     account = record["account_fingerprint"]
     row = dict(record, timestamp=time(), outcome_status=game.outcome, failure_reason=game.failure_reason,
                room=game.room, node_scores=game.node_scores or game.joint_retry,
-               cycles=game.cycles, stars=game.stars)
+               cycles=game.cycles, stars=game.stars, duration_s=getattr(game, "duration_s", None))
     try:
         with data_lock(path.parent, timeout=1, name=".challenge.lock"):
             if path.is_symlink():
@@ -159,7 +170,7 @@ def save(path, record, game):
                     raise ValueError("战绩格式错误")
                 atomic_json(path, dict(schema_version=1, account_fingerprint=account,
                                        records=[*previous, clean][-HISTORY_LIMIT:]))
-            except (UnicodeError, ValueError, TypeError, KeyError, RecursionError) as exc:
+            except (UnicodeError, ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                 log.warning(f"未能序列化本地实战记录：{type(exc).__name__}")
     except OSError as exc:
         log.warning(f"未能保存本地实战记录：{type(exc).__name__}")

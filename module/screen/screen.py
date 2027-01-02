@@ -66,6 +66,8 @@ class Screen(metaclass=SingletonMeta):
         self.current_screen_threshold = 0  # 当前界面的阈值
         self.config_path = config_path
         self.wait_screen_change_time = 0.5
+        self._original_wait = None
+        self._switch_successes = 0
         self.lock = threading.Lock()  # 创建一个锁，用于线程同步
 
     @cached_property
@@ -737,6 +739,15 @@ class Screen(metaclass=SingletonMeta):
         :param on_timeout: 超时操作和重试均未到达目标时调用，恢复到目标后返回 True
         :param current_screen: 本跳原界面；触屏新帧确认仍在原页时，允许补发一次 operations
         """
+        def confirmed():
+            if getattr(self, "_original_wait", None) is not None:
+                self._switch_successes += 1
+                if self._switch_successes >= 2:
+                    self.wait_screen_change_time = self._original_wait
+                    self._original_wait = None
+            self.logger.info(f"切换到：{green(self.get_name(next_screen))}")
+            time.sleep(self.wait_screen_change_time)
+
         def check_deadline():
             deadline = input_deadline.get()
             if deadline is not None and getattr(time, "monotonic", _real_monotonic)() >= deadline:
@@ -746,8 +757,7 @@ class Screen(metaclass=SingletonMeta):
         for attempt in range(20):
             self.logger.debug(f"等待：{self.get_name(next_screen)}")
             if self.check_screen(next_screen):
-                self.logger.info(f"切换到：{green(self.get_name(next_screen))}")
-                time.sleep(self.wait_screen_change_time)
+                confirmed()
                 break
             check_deadline()
             if attempt in (2, 8):
@@ -776,13 +786,15 @@ class Screen(metaclass=SingletonMeta):
                 for _ in range(20):
                     self.logger.debug(f"等待：{self.get_name(next_screen)}")
                     if self.check_screen(next_screen):
-                        self.logger.info(f"切换到：{green(self.get_name(next_screen))}")
-                        time.sleep(self.wait_screen_change_time)
+                        confirmed()
                         return
                     check_deadline()
                     time.sleep(0.5)
             check_deadline()
-            self.wait_screen_change_time = 1
+            if getattr(self, "_original_wait", None) is None:
+                self._original_wait = self.wait_screen_change_time
+            self._switch_successes = 0
+            self.wait_screen_change_time = max(1.0, self._original_wait)
             if max_recursion > 0:
                 self.logger.warning(f"切换到 {self.get_name(next_screen)} 超时，准备重试")
                 self.change_to(next_screen, max_recursion=max_recursion - 1, autotry=autotry,
@@ -790,8 +802,7 @@ class Screen(metaclass=SingletonMeta):
             elif on_timeout is not None and on_timeout():
                 if self.current_screen != next_screen:
                     self.current_screen = next_screen
-                    self.logger.info(f"切换到：{green(self.get_name(next_screen))}")
-                    time.sleep(self.wait_screen_change_time)
+                    confirmed()
             else:
                 self.log_and_raise(f"无法切换到 {self.get_name(next_screen)}", "无法切换到指定游戏界面")
 

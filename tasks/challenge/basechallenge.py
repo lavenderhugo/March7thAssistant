@@ -134,6 +134,7 @@ class BaseChallenge:
         self.failure_signal = self.cycles = self.stars = None
         self.downed = self.exhausted = self.settled = False
         self.battle_complete = False
+        self.battle_started = self.duration_s = None
         self.save_battle = None
 
     def finish_battle(self):
@@ -147,6 +148,8 @@ class BaseChallenge:
         if not self.outcome or (self.outcome == "confirmed_win" and not (self.battle_complete or final_room)):
             self.outcome = "execution_error"
         self.failure_reason = classify(self)
+        if getattr(self, "battle_started", None) is not None:
+            self.duration_s = max(0., _active_time(monotonic) - self.battle_started)
         save()
 
     def attempts(self, level):
@@ -173,6 +176,8 @@ class BaseChallenge:
                 self.retry_room = self.room
 
     def begin_room(self, room):
+        self.speed_attempts = self.single_speed_frames = 0
+        self.speed_checked = self.name not in ("混沌回忆", "虚构叙事", "末日幻影")
         self.attack_roster = None
         self.auto_attempts = self.auto_presses = 0
         self.combat_seen = False
@@ -182,6 +187,8 @@ class BaseChallenge:
             self.room = room
             self.outcome = None
             self.room_started = monotonic()
+            if room == 1:
+                self.battle_started = self.room_started - pause_ctl.paused_seconds
             self.manual_frames = 0
             self.before_failure = None
             self.next_capture = 0
@@ -233,17 +240,82 @@ class BaseChallenge:
         except _FrameUnavailable:
             return False
 
+    @staticmethod
+    def _speed_state(camera):
+        """同帧核对桌面暂停键和倍速图标。返回 2、1 倍速点击位置或未知。"""
+        from tasks.power.battle import SPEED_BUTTON, SPEED_TEMPLATE, SPEED_SCALES, _double_speed_score
+        from utils.image_utils import ImageUtils
+        import numpy as np
+
+        shot = _probe(camera)
+        frame = shot[0] if isinstance(shot, tuple) and shot else None
+        if not isinstance(frame, Image.Image) or frame.height < 720 or abs(frame.width/frame.height - 16/9) > .025:
+            return None
+
+        def pixels(box):
+            x, y, w, h = box
+            area = frame.crop((round(x*frame.width), round(y*frame.height),
+                               round((x+w)*frame.width), round((y+h)*frame.height)))
+            return np.asarray(area.convert("RGB"))[:, :, ::-1].copy()
+
+        pause = ImageUtils.read_image("./assets/images/purefiction/battle_pause.png")
+        arrows = ImageUtils.read_image(SPEED_TEMPLATE)
+        if pause is None or arrows is None:
+            return None
+        score, _ = ImageUtils.scale_and_match_template(pixels((.95, 0, .05, .08)), pause, scale_range=(.65, 1.05))
+        if score < .9:
+            return None
+        button = pixels(SPEED_BUTTON)
+        if _double_speed_score(button, arrows) >= .83:
+            return 2
+        single = arrows[:, arrows.shape[1] // 2:]
+        score, (left, top) = ImageUtils.scale_and_match_template(button, single, scale_range=SPEED_SCALES)
+        if score >= .9:
+            x, y, w, h = SPEED_BUTTON
+            return (x + (left + single.shape[1]/2)*w/button.shape[1],
+                    y + (top + single.shape[0]/2)*h/button.shape[0], 0, 0)
+        return None
+
+    def _check_speed(self, camera):
+        if getattr(self, "speed_checked", True) or not callable(getattr(camera, "take_screenshot", None)):
+            return
+        try:
+            state = self._speed_state(camera)
+        except _FrameUnavailable:
+            state = None
+        if state == 2:
+            self.speed_checked = True
+            log.info(f"{self.name} 已确认战斗 2 倍速")
+        self.single_speed_frames = self.single_speed_frames + 1 if isinstance(state, tuple) else 0
+        if self.single_speed_frames < 2:
+            return
+        self.single_speed_frames = 0
+        pause_ctl.checkpoint()
+        if getattr(self, "room", None):
+            self.check_team_owner()
+        age = getattr(camera, "screenshot_age", None)
+        if not isinstance(age, (int, float)) or not 0 <= age < _STALE_CLICK_SCREENSHOT_AGE:
+            return
+        self.speed_attempts += 1
+        self.speed_checked = self.speed_attempts >= 2
+        log.info(f"{self.name} 连续两帧 1 倍速，尝试切换 {self.speed_attempts}/2")
+        camera.click_element(state, "crop", take_screenshot=False)
+
     def guard_engagement(self, camera, *, transition=False, stellar=False):
         """返回 None 继续原轮询，True 等待下一帧，False 停止本间。"""
         smart = getattr(self, "room", None)
         if not smart and not stellar:
+            self._check_speed(camera)
             return None
         try:
             world = self._overworld(camera)
             self.missing_frames = 0
             if not world:
+                if not smart or not self.auto_battle_detect_enable:
+                    self._check_speed(camera)
                 self.overworld_frames = 0
                 return None
+            self.single_speed_frames = 0
             self.manual_frames = self.auto_clear = self.auto_highlight = 0
             # 两间共用地图图标，只有开怪前的头像仍吻合才能在第一间补攻。
             if transition and (not self.attack_roster or not self._same_roster(camera)):
@@ -272,6 +344,7 @@ class BaseChallenge:
                 if self._overworld(camera) and (not transition or self._same_roster(camera)):
                     camera.press_mouse()
         except _FrameUnavailable:
+            self.single_speed_frames = 0
             self.overworld_frames = 0
             self.missing_frames += 1
             if self.missing_frames >= 3:
@@ -305,12 +378,14 @@ class BaseChallenge:
         except _FrameUnavailable:
             active = False
         if not active:
+            self.single_speed_frames = 0
             self.manual_frames = 0
             self.auto_highlight = 0
             if self.auto_clear < 2:
                 self.auto_clear = 0
             return
         self.combat_seen = True
+        self._check_speed(camera)
         if monotonic() >= self.next_capture:
             self._remember_battle(camera)
         lit = camera.find_element("./assets/images/screen/currency_wars/s2_auto_button.png",

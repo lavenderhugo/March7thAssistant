@@ -575,3 +575,59 @@ def test_drop_title_is_read_after_fade_settles(monkeypatch):
     assert touch.TouchDropHandler().read_drop_name(touch.MATERIAL_TITLE) == "叩问天工的名冶"
     assert ui.take_screenshot.call_count == 5
     ui.get_single_line_text.assert_called_once()
+
+
+@pytest.mark.parametrize("handler_class", [shared.DefaultHandler, shared.DropHandler])
+def test_empty_desktop_collection_merges_fallback(monkeypatch, handler_class):
+    handler = handler_class()
+    monkeypatch.setattr(handler, "_iter_scroll_windows", lambda *_: iter([None]))
+    target = shared.BuildTarget
+    for key in ("_initialized", "_target_instances", "_build_target_name"):
+        monkeypatch.setattr(target, key, getattr(target, key))
+    monkeypatch.setattr(target, "_get_handler", lambda: handler)
+    monkeypatch.setattr(target, "_enter_build_target_page", lambda: True)
+    monkeypatch.setattr(shared, "auto", Mock())
+    monkeypatch.setattr(shared, "get_ui_profile", lambda _: SimpleNamespace(name="desktop"))
+    notify = Mock()
+    monkeypatch.setattr(shared.Base, "send_notification_with_screenshot", notify)
+    target.init_build_targets()
+    notify.assert_called_once()
+    assert "出错" in notify.call_args.args[0] and "回退" in notify.call_args.args[0]
+
+
+@pytest.mark.parametrize("state", ["guide3", "main", "新难度等级解锁", "未知"])
+def test_desktop_exit_checks_landing(monkeypatch, state):
+    camera = Mock()
+    camera.find_element.return_value = False
+    nav = Mock()
+    nav.check_screen.side_effect = lambda key, **kw: key == state and camera.perform_ocr.call_count == 1
+    reopen = Mock(return_value=True)
+    monkeypatch.setattr(shared.BuildTarget, "_enter_build_target_page", reopen)
+    monkeypatch.setattr(shared, "screen", nav)
+    monkeypatch.setattr(shared, "auto", camera)
+    monkeypatch.setattr(shared, "time", Mock())
+
+    def ocr():
+        texts = [state] if state == "未知" or camera.perform_ocr.call_count == 1 else ["培养目标", "进入"]
+        camera.ocr_result = [line(t, 1500, 510) for t in texts]
+
+    camera.perform_ocr.side_effect = ocr
+    assert shared.DefaultHandler._exit_instance("拟造花萼（赤）") == (state != "未知")
+    assert camera.press_key.call_count == 1 + (state == "新难度等级解锁")
+    assert reopen.call_count == int(state in ("guide3", "main"))
+
+
+def test_desktop_reopened_list_never_uses_previous_page_positions(monkeypatch):
+    handler = shared.DefaultHandler()
+    camera = Mock(ocr_result=[line("进入"), line("传送", y=120)])
+    camera.is_text_match.return_value = (True, "进入")
+    camera.calculate_text_position.side_effect = [((10, 40), (20, 60)), ((10, 120), (20, 140))]
+    camera.screenshot = Image.new("RGB", (160, 160), "white")
+    camera.screenshot.paste("black", (0, 0, 80, 160))
+    origin = (320, 240, 160, 160)
+    camera.take_screenshot.return_value = (camera.screenshot.transpose(Image.Transpose.FLIP_LEFT_RIGHT), origin, 1)
+    monkeypatch.setattr(shared, "auto", camera)
+    monkeypatch.setattr(handler, "_get_instance_info", lambda: TARGETS[0])
+    monkeypatch.setattr(handler, "_exit_instance", lambda _: True)
+    assert [item for _, item in handler._capture_items_in_window(0, origin)] == [TARGETS[0], None]
+    camera.click_element_with_pos.assert_called_once()

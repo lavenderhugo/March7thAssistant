@@ -26,9 +26,11 @@ class RewardManager:
             "quest": Quest("每日实训", cfg.reward_quest_enable, "guide2"),
         }
 
-    def check_and_collect_rewards(self):
+    def check_and_collect_rewards(self, *, skip_srpass=False):
         log.hr("开始领取奖励", 0)
         for key in PC_REWARDS:
+            if skip_srpass and key == "srpass":
+                continue
             self.check_and_collect_specific_reward(key)
         return True
 
@@ -63,11 +65,11 @@ class RewardManager:
         return True
 
 
-def start():
+def start(*, skip_srpass=False):
     if not rewards_enabled(cfg):
         log.info("领取奖励未开启")
         return True
-    return RewardManager().check_and_collect_rewards()
+    return RewardManager().check_and_collect_rewards(skip_srpass=skip_srpass)
 
 
 def start_specific(reward_type):

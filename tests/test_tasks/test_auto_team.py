@@ -13,7 +13,7 @@ from module.accounts.layers import make_shared_state_claim
 from tasks import challenge, character_export
 from utils import paths
 from module.team_builder import EncounterConfig
-from module.team_builder.rosters import RosterStore, scan_token
+from module.team_builder.rosters import ROSTER_CACHE_TTL_SECONDS, RosterStore, scan_token
 
 ORIGINAL_EXPORT_RUN = character_export.CharacterExport.run
 
@@ -36,10 +36,12 @@ def world(tmp_path, monkeypatch):
 
     def scan(export):
         env.scans += 1
-        data = dict(schema_version=1, complete=True, characters=[
+        data = dict(schema_version=1, complete=True, walk_complete=True, characters=[
             dict(name=n, level=80) for n in 'Asta JingYuan Tingyun Huohuo FuXuan Bronya Pela Qingque Himeko Herta Gallagher Firefly RuanMei Robin Kafka Bailu'.split()
         ], exported_at=datetime.now(timezone.utc).isoformat(), failed=[],
             account_claim=make_shared_state_claim(env.uid, 'cn'))
+        for row in data["characters"]:
+            row["checked_at"] = data["exported_at"]
         env.edit(data)
         Path(export.output).write_text(json.dumps(data), encoding='utf-8')
         return True
@@ -104,6 +106,8 @@ def test_no_fallback_to_examples(world, bad):
         if bad == 'switch':
             world.uid += 1
         else:
+            if bad == 'partial':
+                del data["walk_complete"]
             data.update({'partial': dict(complete=False), 'empty': dict(characters=[]),
                          'failed': dict(failed=['x']), 'few': dict(characters=data['characters'][:7]),
                          'mismatch': dict(account_claim=make_shared_state_claim('999999999', 'cn'))}[bad])
@@ -126,8 +130,8 @@ def test_refresh_invalid_cache(world, tmp_path, reason):
     cache = RosterStore(world.uid, 'cn').target
     data = json.loads(cache.read_text(encoding='utf-8'))
     if reason in ('expired', 'future'):
-        days = -2 if reason == 'expired' else 1
-        data['exported_at'] = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+        age = ROSTER_CACHE_TTL_SECONDS + 60 if reason == 'expired' else -3600
+        data['exported_at'] = (datetime.now(timezone.utc) - timedelta(seconds=age)).isoformat()
     elif reason == 'unknown':
         del data['account_claim']
     cache.write_text('{' if reason == 'broken' else json.dumps(data), encoding='utf-8')
@@ -556,13 +560,21 @@ def test_smart_stops_before_start_if_selection_not_safe(world, monkeypatch, faul
 
 
 @pytest.mark.parametrize("full", [True, False])
-def test_gui_full_or_incremental_worker(world, monkeypatch, full):
+def test_gui_full_or_smart_worker_forces_refresh(world, monkeypatch, full):
     import module.config
     monkeypatch.setattr(module.config, "cfg", challenge.cfg)
     store = RosterStore(world.uid, "cn")
     original = character_export.CharacterExport.run
 
+    row = dict(name="流萤", path="毁灭", level=80, warnings=[], skills=[{"level": 6}], eidolon=1,
+               light_cone=dict(name="测试", path="毁灭", level=80, superimposition=1),
+               checked_at=datetime.now(timezone.utc).isoformat())
+    store.publish(dict(schema_version=1, complete=True, walk_complete=True, scan_mode="smart", failed=[],
+                       characters=[row], exported_at=row["checked_at"],
+                       account_claim=make_shared_state_claim(world.uid, "cn")), store.revision())
+
     def scan(job):
+        assert not job.previous
         assert job.smart is not full
         job.walk_complete = True
         return original(job)
@@ -904,27 +916,38 @@ def test_enemy_detail_missing_or_unsafe(monkeypatch):
     camera.press_key.assert_called_once_with("esc")
 
 
-def test_enemy_details_once_per_confirmed_floor(world, monkeypatch):
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_enemy_details_once_per_confirmed_floor(world, monkeypatch, confirmed):
+    from module.team_builder.models import EnemyIntel
     from tasks.challenge import weakness
     from tasks.base import task_steps
     monkeypatch.setattr(task_steps, "save_error_screenshot", Mock())
     monkeypatch.setattr(weakness, "read", lambda *_: (frozenset(),) * 2)
     rows = (("Fire", "Physical"), ("Ice", "Lightning"))
-    inspect = Mock(return_value=tuple(EncounterConfig(weaknesses=frozenset(row)) for row in rows))
+    complete = tuple(EncounterConfig(weaknesses=frozenset(row), intel=EnemyIntel(((frozenset(row),),) * 2))
+                     for row in rows)
+    partial = (complete[0], EncounterConfig(weaknesses=frozenset(rows[1])))
+    retry = (EncounterConfig(weaknesses=frozenset({"Ice"})), complete[1])
+    inspect = Mock(side_effect=[complete if confirmed else partial, retry, complete])
     monkeypatch.setattr(weakness, "inspect_enemies", inspect)
     assert challenge.start("memoryofchaos")
     game = world.games[-1]
     attempts = game.attempts(8)
     assert next(attempts)
     game.refresh_teams(game, Mock(), 2)
+    assert game.floor_encounters.waves_confirmed is confirmed
     game.begin_room(1)
     game.battle_failure("出现再来一次", settled=True)
     assert next(attempts)
     game.refresh_teams(game, Mock(), 2)
-    assert inspect.call_count == 1
+    assert inspect.call_count == (1 if confirmed else 2)
+    assert game.floor_encounters.waves_confirmed is True
+    assert game.floor_encounters == complete
+    from module.team_builder import calibration
+    assert game.save_battle.args[1]["intel_fingerprint"] == calibration.intel_fingerprint(complete)
     assert next(game.attempts(10))
     game.refresh_teams(game, Mock(), 2)
-    assert inspect.call_count == 2
+    assert inspect.call_count == (2 if confirmed else 3)
 
 
 def test_two_wave_score_and_cache_separate_same_suggestions():
@@ -1238,12 +1261,22 @@ def test_chaos_unconfirmed_never_records_win(world, monkeypatch, floor):
     game.remember_result.assert_not_called()
 
 
-def test_shared_cache_expires_after_one_day(world):
+def test_failure_cooldown_stays_one_day(tmp_path, monkeypatch):
+    from tasks.challenge import auto_team
+    monkeypatch.setattr(auto_team, "time", lambda: 100000)
+    path = tmp_path / "feedback.json"
+    failed = {str(i): [100000 - age, list("abcd")] for i, age in enumerate((86399, 86400), 1)}
+    path.write_text(json.dumps(dict(key="test", failed=failed)), encoding="utf-8")
+    assert set(auto_team._recent_failures(path, "test")) == {1}
+
+
+def test_shared_cache_expires_at_roster_ttl(world):
     assert challenge.start("memoryofchaos")
     store = RosterStore(world.uid, "cn")
-    for hours, expected in [(23, 1), (24, 2)]:
+    assert ROSTER_CACHE_TTL_SECONDS == 604800
+    for seconds, expected in [(ROSTER_CACHE_TTL_SECONDS - 60, 1), (ROSTER_CACHE_TTL_SECONDS + 60, 2)]:
         data = json.loads(store.target.read_bytes())
-        data["exported_at"] = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        data["exported_at"] = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
         store.publish(data, store.revision())
         assert challenge.start("purefiction") and challenge.start("apocalyptic")
         assert world.scans == expected
